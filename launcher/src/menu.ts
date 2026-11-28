@@ -71,12 +71,14 @@ export function playLabel(v: View): string {
 
 export function homeRows(v: View): Row[] {
   const racing = v.busy && (v.phase === "playing" || v.phase === "launch");
+  const updateAvailable = v.update?.available === true;
   return [
     { id: "play", kind: "action", label: playLabel(v), enabled: !racing, hint: "" },
     { id: "disc", kind: "action", label: "CHOOSE DISC", enabled: !v.busy, hint: "" },
     { id: "settings", kind: "action", label: "SETTINGS", enabled: true, hint: "" },
     { id: "rebuild", kind: "action", label: "REBUILD FROM SCRATCH", enabled: !v.busy && v.has_source, hint: "" },
     { id: "log", kind: "action", label: "SHOW LOG", enabled: v.has_log, hint: "" },
+    { id: "update", kind: "action", label: updateAvailable ? "UPDATE AVAILABLE" : "CHECK FOR UPDATE", enabled: !v.busy, hint: updateAvailable ? "Click to download and install the new version" : "Check GitHub for a newer version of the launcher" },
     { id: "quit", kind: "action", label: "QUIT", enabled: true, hint: "" },
   ];
 }

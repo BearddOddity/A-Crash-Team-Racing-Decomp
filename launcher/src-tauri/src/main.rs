@@ -13,6 +13,7 @@ mod paths;
 mod recipe;
 mod settings;
 mod tasks;
+mod update;
 mod webview;
 
 use serde::Serialize;
@@ -26,6 +27,7 @@ use ini::Ini;
 use paths::{Mode, Paths};
 use settings::{Resolution, Settings, RESOLUTIONS};
 use tasks::{Job, Phase, Worker};
+use update::{check_for_update, apply_update, rollback_update, UpdateInfo};
 
 pub struct Inner {
     pub settings: Settings,
@@ -253,6 +255,21 @@ fn quit(handle: tauri::AppHandle, app: State<'_, App>) {
     handle.exit(0);
 }
 
+#[tauri::command]
+async fn check_update() -> Result<UpdateInfo, String> {
+    check_for_update().await
+}
+
+#[tauri::command]
+async fn install_update(handle: tauri::AppHandle, app: State<'_, App>) -> Result<(), String> {
+    apply_update(handle, &app).await
+}
+
+#[tauri::command]
+async fn rollback_update_cmd(handle: tauri::AppHandle, app: State<'_, App>) -> Result<(), String> {
+    rollback_update(handle, &app).await
+}
+
 /// launcher.ini, ctr_native.ini and the disc already placed in assets\ (an earlier run, a checkout).
 fn load(paths: Paths, work_area: (i32, i32)) -> Shared {
     let launcher = Ini::load(&paths.launcher_ini);
@@ -360,7 +377,10 @@ fn run(paths: Paths) -> tauri::Result<()> {
             start,
             cancel,
             show_log,
-            quit
+            quit,
+            check_update,
+            install_update,
+            rollback_update_cmd
         ])
         .run(tauri::generate_context!())
 }

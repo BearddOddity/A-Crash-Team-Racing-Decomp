@@ -5,7 +5,7 @@
 import "./style.css";
 import { backend, type Backend, type LauncherEvent, type View } from "./api";
 import { Flag } from "./flag";
-import { change, fixRow, homeRows, newProgress, onPhase, onStep, settingsRows, stepRow, TABS, tick, type Row } from "./menu";
+import { change, fixRow, homeRows, newProgress, onPhase, onStep, settingsRows, stepRow, TABS, tick, type Row, type RowKind } from "./menu";
 
 const $ = (id: string) => document.getElementById(id)!;
 const stage = $("stage");
@@ -289,6 +289,8 @@ async function activate(r: Row, dir: 1 | -1) {
       return;
     case "quit":
       return askQuit();
+    case "update":
+      return void checkAndInstallUpdate();
     case "back":
       page = "home";
       return renderPage();
@@ -313,6 +315,54 @@ function askQuit() {
   ], (id) => {
     if (id === "quit") void api.quit();
   });
+}
+
+async function checkAndInstallUpdate() {
+  try {
+    say("Checking for updates...");
+    const updateInfo = await api.checkUpdate();
+    if (!updateInfo.available) {
+      say("You are on the latest version");
+      return;
+    }
+    const rows: Row[] = [
+      { id: "cancel", kind: "action" as RowKind, label: "CANCEL", enabled: true, hint: "" },
+      { id: "install", kind: "action" as RowKind, label: "DOWNLOAD AND INSTALL", enabled: true, hint: "The launcher will download the update and restart" },
+    ];
+    if (updateInfo.can_rollback) {
+      rows.push({ id: "rollback", kind: "action" as RowKind, label: `ROLL BACK TO ${updateInfo.rollback_version.toUpperCase()}`, enabled: true, hint: "Restore the previous version you had before updating" });
+    }
+    openDialog(
+      "UPDATE AVAILABLE",
+      `Version ${updateInfo.latest_version} is available (you have ${updateInfo.current_version}).\n\n${updateInfo.release_notes.slice(0, 500)}${updateInfo.release_notes.length > 500 ? "..." : ""}`,
+      rows,
+      async (id) => {
+        if (id === "cancel") return;
+        if (id === "rollback") {
+          try {
+            say("Rolling back...");
+            await api.rollbackUpdate();
+            say("Rolled back. Restarting...");
+            setTimeout(() => api.quit(), 1500);
+          } catch (e) {
+            say(String(e));
+          }
+          return;
+        }
+        if (id !== "install") return;
+        say("Downloading update...");
+        try {
+          await api.installUpdate();
+          say("Update installed. Restarting...");
+          setTimeout(() => api.quit(), 1500);
+        } catch (e) {
+          say(String(e));
+        }
+      }
+    );
+  } catch (e) {
+    say(String(e));
+  }
 }
 
 // ------------------------------------------------------------------------------------------------- dialog

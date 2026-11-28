@@ -83,6 +83,18 @@ export interface DiscInfo {
   detail: string;
 }
 
+export interface UpdateInfo {
+  available: boolean;
+  current_version: string;
+  latest_version: string;
+  release_notes: string;
+  download_url: string;
+  /** whether a rollback to the previous version is possible */
+  can_rollback: boolean;
+  /** the version that would be restored on rollback */
+  rollback_version: string;
+}
+
 export interface View {
   mode: "package" | "dev" | "prebuilt";
   has_source: boolean;
@@ -103,6 +115,8 @@ export interface View {
   /** the skin folders found under mods\, by racer */
   skins_found: Skin[];
   version: string;
+  /** update information from GitHub */
+  update?: UpdateInfo;
 }
 
 export type LauncherEvent =
@@ -127,6 +141,9 @@ export interface Backend {
   quit(): Promise<void>;
   pickDisc(): Promise<string | null>;
   pickCover(): Promise<string | null>;
+  checkUpdate(): Promise<UpdateInfo>;
+  installUpdate(): Promise<void>;
+  rollbackUpdate(): Promise<void>;
   onEvent(cb: (e: LauncherEvent) => void): void;
   onConfirmClose(cb: () => void): void;
   onDrop(cb: (kind: DropKind, paths: string[]) => void): void;
@@ -148,6 +165,9 @@ function tauriBackend(): Backend {
     showLog: () => invoke<void>("show_log"),
     openMods: () => invoke<View>("open_mods"),
     quit: () => invoke<void>("quit"),
+    checkUpdate: () => invoke<UpdateInfo>("check_update"),
+    installUpdate: () => invoke<void>("install_update"),
+    rollbackUpdate: () => invoke<void>("rollback_update_cmd"),
     pickDisc: async () =>
       picked(
         await open({
