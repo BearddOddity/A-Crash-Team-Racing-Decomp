@@ -545,7 +545,7 @@ u32 main(void)
 
 			// Start new frame (ClearOTagR)
 #ifdef CTR_NATIVE
-			MainFrame_ResetDB(MAIN_GAME_TRACKER);
+			MainFrame_ResetDB(MAIN_GAME_TRACKER, MAIN_GAMEPADS);
 #else
 			// retail passes the gamepads too
 			((void (*)(struct GameTracker *, struct GamepadSystem *))MainFrame_ResetDB)(MAIN_GAME_TRACKER, MAIN_GAMEPADS);

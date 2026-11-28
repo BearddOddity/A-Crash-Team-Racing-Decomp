@@ -13,6 +13,7 @@ mod paths;
 mod recipe;
 mod settings;
 mod tasks;
+mod update;
 mod webview;
 
 use serde::Serialize;
@@ -26,6 +27,7 @@ use ini::Ini;
 use paths::{Mode, Paths};
 use settings::{Resolution, Settings, RESOLUTIONS};
 use tasks::{Job, Phase, Worker};
+use update::{check_for_update, apply_update, rollback_update, UpdateInfo};
 
 pub struct Inner {
     pub settings: Settings,
@@ -64,6 +66,10 @@ struct View {
     busy: bool,
     has_log: bool,
     has_game: bool,
+    /// The mod folders under the data folder's mods\.
+    mods_found: Vec<String>,
+    /// The skin folders under mods\, each with the racer it dresses.
+    skins_found: Vec<settings::Skin>,
     version: &'static str,
 }
 
@@ -84,6 +90,8 @@ fn view(app: &Shared) -> View {
         busy: app.busy.load(Ordering::SeqCst),
         has_log: app.paths.newest_log().is_some(),
         has_game: app.paths.game_exe().is_some(),
+        mods_found: settings::find_mods(&app.paths.mods_dir()),
+        skins_found: settings::find_skins(&app.paths.mods_dir()),
         version: env!("CARGO_PKG_VERSION"),
     }
 }
@@ -152,9 +160,48 @@ fn save_settings(app: State<'_, App>, settings: Settings) -> View {
     s.tidy();
     let mut ini = Ini::load(&app.paths.game_ini);
     s.save(&mut ini);
+    settings::write_mods_folder(&mut ini, &s, &app.paths.mods_dir());
     let _ = ini.save(&app.paths.game_ini);
     app.inner.lock().unwrap().settings = s;
     view(&app)
+}
+
+/// What the mods folder holds, written there the first time it is opened (never over the player's own).
+const MODS_README: &str = "\
+Crash Team Racing mods
+======================
+
+Every mod is opt-in: turn it on in the launcher's Settings > Mods. Your disc is never changed:
+a mod is read beside it while you play, and with every mod off you play the original game.
+
+A mod that replaces files: a folder in here holding them, named as CTR-tools extracts them
+(bigfile.txt in this folder lists the names), or bigfile\\NNN.bin by BIGFILE index.
+Turned-on mods load in order, a later one winning.
+
+A skin or costume: a folder in here holding
+  mod.ini     kind = skin
+              character = crash   (crash, cortex, tiny, coco, ngin, dingo, polar, pura,
+                                   pinstripe, papu, roo, joe, ntropy, pen, fake, oxide)
+              name = Gold Crash
+  model.ctr   the racer's model, as CTR-tools writes a .ctr
+Pick it per racer in Settings > Mods; Original puts the disc's racer back.
+With Costumes in game on, L1 / R1 on the character select screen tries every skin on too.
+";
+
+#[tauri::command]
+fn open_mods(app: State<'_, App>) -> Result<View, String> {
+    let dir = app.paths.mods_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not make the mods folder: {e}"))?;
+    let readme = dir.join("README.txt");
+    if !readme.exists() {
+        let _ = std::fs::write(&readme, MODS_README);
+    }
+    // The game reads it from where the launcher says, wherever the build runs from.
+    let mut ini = Ini::load(&app.paths.game_ini);
+    ini.set("mods", "mods_dir", &dir.display().to_string());
+    let _ = ini.save(&app.paths.game_ini);
+    open_with_default(&dir).map_err(|e| format!("Could not open the mods folder: {e}"))?;
+    Ok(view(&app))
 }
 
 #[tauri::command]
@@ -208,6 +255,56 @@ fn quit(handle: tauri::AppHandle, app: State<'_, App>) {
     handle.exit(0);
 }
 
+/// The update work blocks (HTTP, file copies): it runs on tauri's blocking pool, never on the async
+/// runtime itself, where reqwest's blocking client would panic.
+async fn blocking<T: Send + 'static>(f: fn() -> Result<T, String>) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| format!("the update stopped: {e}"))?
+}
+
+fn set_status(app: &App, status: &str) {
+    let mut inner = app.inner.lock().unwrap();
+    inner.status = status.into();
+    inner.detail = String::new();
+}
+
+#[tauri::command]
+async fn check_update() -> Result<UpdateInfo, String> {
+    blocking(check_for_update).await
+}
+
+#[tauri::command]
+async fn install_update(app: State<'_, App>) -> Result<(), String> {
+    if app.busy.load(Ordering::SeqCst) {
+        return Err("Wait until the build or the race is over, then update".into());
+    }
+    blocking(apply_update).await?;
+    set_status(&app, "Update installed. Restart to apply.");
+    Ok(())
+}
+
+#[tauri::command]
+async fn rollback_update_cmd(app: State<'_, App>) -> Result<(), String> {
+    if app.busy.load(Ordering::SeqCst) {
+        return Err("Wait until the build or the race is over, then roll back".into());
+    }
+    blocking(rollback_update).await?;
+    set_status(&app, "Rolled back to previous version. Restart to apply.");
+    Ok(())
+}
+
+/// After an update or a rollback: starts the launcher now in place (the new one) and closes this one.
+#[tauri::command]
+fn restart_launcher(handle: tauri::AppHandle, app: State<'_, App>) -> Result<(), String> {
+    if app.busy.load(Ordering::SeqCst) {
+        return Err("Wait until the build or the race is over".into());
+    }
+    update::relaunch()?;
+    handle.exit(0);
+    Ok(())
+}
+
 /// launcher.ini, ctr_native.ini and the disc already placed in assets\ (an earlier run, a checkout).
 fn load(paths: Paths, work_area: (i32, i32)) -> Shared {
     let launcher = Ini::load(&paths.launcher_ini);
@@ -258,6 +355,7 @@ fn exe_dir() -> PathBuf {
 
 fn main() {
     let dir = exe_dir();
+    update::init();
     let paths = Paths::find(&dir);
     // The window needs WebView2: Windows' own, else the one in webview2\ beside the launcher (webview.rs).
     webview::new_log(&paths.log_dir);
@@ -311,10 +409,15 @@ fn run(paths: Paths) -> tauri::Result<()> {
             choose_disc,
             set_cover,
             save_settings,
+            open_mods,
             start,
             cancel,
             show_log,
-            quit
+            quit,
+            check_update,
+            install_update,
+            rollback_update_cmd,
+            restart_launcher
         ])
         .run(tauri::generate_context!())
 }

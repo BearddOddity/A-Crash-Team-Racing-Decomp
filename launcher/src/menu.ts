@@ -1,6 +1,6 @@
 // What each menu holds and how it moves: no DOM here, so bun test can hold it to the rules.
 
-import type { Phase, Resolution, Settings, View } from "./api";
+import type { Phase, Resolution, Settings, Skin, View } from "./api";
 
 export type RowKind = "action" | "toggle" | "choice" | "tabs";
 
@@ -14,16 +14,46 @@ export interface Row {
   hint: string;
 }
 
-export const TABS = ["DISPLAY", "GRAPHICS", "CONTROLS", "EXTRAS", "CHEATS"];
+export const TABS = ["DISPLAY", "GRAPHICS", "CONTROLS", "EXTRAS", "CHEATS", "MODS"];
 
 export const UPSCALE = ["SHARP PIXELS", "SMOOTH", "FSR 1"];
 export const SHARPNESS = ["LOW", "MEDIUM", "HIGH"];
 export const ANTIALIASING = ["OFF", "FXAA"];
-export const CRT = ["OFF", "SCANLINES", "CURVED CRT"];
+export const CRT = ["OFF", "SCANLINES", "CURVED CRT", "TRUE CRT"];
+export const DITHER = ["OFF", "PS1", "FINE"];
+const DITHER_HINT = [
+  "No dithering: smooth colour gradients with no pattern over them.",
+  "The PlayStation's own dither pattern, the size of its pixels.",
+  "The same pattern on your screen's own pixels: barely visible at high resolutions.",
+];
 export const BRIGHTNESS = ["DARKER", "DARK", "NORMAL", "BRIGHT", "BRIGHTER"];
 export const MAX_RENDER_SCALE = 8;
+export const WIDESCREEN = ["OFF  4:3", "STRETCHED", "TRUE WIDESCREEN"];
+const WIDESCREEN_HINT = [
+  "The original 4:3 picture, with bars at the sides of a wider screen.",
+  "The 4:3 picture stretched to fill the screen, as before.",
+  "Fills the screen without stretching: the race shows more to the left and right.",
+];
+
+export function widescreenIndex(s: Settings): number {
+  return !s.widescreen ? 0 : s.true_widescreen ? 2 : 1;
+}
+export const FOV = { min: 60, max: 120, step: 5, ps1: 90 };
+export const CAMERA_DISTANCE = { min: 50, max: 200, step: 10, ps1: 100 };
+
+export function fovLabel(n: number): string {
+  return n === FOV.ps1 ? `${n}°  PS1` : `${n}°`;
+}
+
+export function cameraDistanceLabel(n: number): string {
+  return n === CAMERA_DISTANCE.ps1 ? `${n}%  PS1` : `${n}%`;
+}
+
+/** Internal resolutions in menu order: 1X (the PS1's) to 8X, then NATIVE (0: the screen's own size). */
+export const RENDER_SCALES = [1, 2, 3, 4, 5, 6, 7, 8, 0];
 
 export function renderScaleLabel(n: number): string {
+  if (n === 0) return "NATIVE";
   return n <= 1 ? "1X  PS1" : `${n}X`;
 }
 
@@ -41,14 +71,55 @@ export function playLabel(v: View): string {
 
 export function homeRows(v: View): Row[] {
   const racing = v.busy && (v.phase === "playing" || v.phase === "launch");
+  const updateAvailable = v.update?.available === true;
   return [
     { id: "play", kind: "action", label: playLabel(v), enabled: !racing, hint: "" },
     { id: "disc", kind: "action", label: "CHOOSE DISC", enabled: !v.busy, hint: "" },
     { id: "settings", kind: "action", label: "SETTINGS", enabled: true, hint: "" },
     { id: "rebuild", kind: "action", label: "REBUILD FROM SCRATCH", enabled: !v.busy && v.has_source, hint: "" },
     { id: "log", kind: "action", label: "SHOW LOG", enabled: v.has_log, hint: "" },
+    { id: "update", kind: "action", label: updateAvailable ? "UPDATE AVAILABLE" : "CHECK FOR UPDATE", enabled: !v.busy, hint: updateAvailable ? "Click to download and install the new version" : "Check GitHub for a newer version of the launcher" },
     { id: "quit", kind: "action", label: "QUIT", enabled: true, hint: "" },
   ];
+}
+
+/** A mod's row id: this, then its folder name. */
+export const MOD = "mod:";
+/** A racer's skin row id: this, then the racer's own name; a skin whose folder is gone: SKIN_GONE, then the folder. */
+export const SKIN = "skin:";
+export const SKIN_GONE = "skingone:";
+
+/** The 16 racers a skin can dress, by the game's own names, in its order (platform/native_skins.c). */
+export const CHARACTERS = ["crash", "cortex", "tiny", "coco", "ngin", "dingo", "polar", "pura", "pinstripe", "papu", "roo", "joe", "ntropy", "pen", "fake", "oxide"];
+export const RACER_NAMES: Record<string, string> = {
+  crash: "CRASH",
+  cortex: "CORTEX",
+  tiny: "TINY",
+  coco: "COCO",
+  ngin: "N. GIN",
+  dingo: "DINGODILE",
+  polar: "POLAR",
+  pura: "PURA",
+  pinstripe: "PINSTRIPE",
+  papu: "PAPU PAPU",
+  roo: "RIPPER ROO",
+  joe: "KOMODO JOE",
+  ntropy: "N. TROPY",
+  pen: "PENTA PENGUIN",
+  fake: "FAKE CRASH",
+  oxide: "N. OXIDE",
+};
+
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/** The skin a racer wears: the last one on for it, as the game reads the list. */
+export function wornSkin(s: Settings, found: Skin[], character: string): Skin | undefined {
+  let worn: Skin | undefined;
+  for (const folder of s.skins) {
+    const k = found.find((f) => same(f.folder, folder));
+    if (k && k.character === character) worn = k;
+  }
+  return worn;
 }
 
 export function resolutionIndex(s: Settings, list: Resolution[]): number {
@@ -69,7 +140,7 @@ function toggle(id: keyof Settings, label: string, s: Settings, hint: string, en
 export function settingsRows(v: View, tab: number): Row[] {
   const s = v.settings;
   const rows: Row[] = [
-    { id: "tabs", kind: "tabs", label: TABS[tab], enabled: true, hint: "Left and right switch between Display, Graphics, Controls, Extras and Cheats." },
+    { id: "tabs", kind: "tabs", label: TABS[tab], enabled: true, hint: "Left and right switch between Display, Graphics, Controls, Extras, Cheats and Mods." },
   ];
   if (tab === 0) {
     rows.push(
@@ -82,9 +153,39 @@ export function settingsRows(v: View, tab: number): Row[] {
         hint: "The game's window: 16:9, 16:10, 4:3 or 21:9. A size set by hand in ctr_native.ini stays until you pick another.",
       },
       toggle("fullscreen", "FULLSCREEN", s, "The whole screen, no window border. Alt + Enter switches while you play."),
-      toggle("widescreen", "WIDESCREEN", s, "Fill a 16:9 or 16:10 screen. Off: the original 4:3 picture with bars."),
+      {
+        id: "widescreen",
+        kind: "choice",
+        label: "WIDESCREEN",
+        value: WIDESCREEN[widescreenIndex(s)],
+        enabled: true,
+        hint: WIDESCREEN_HINT[widescreenIndex(s)],
+      },
+      toggle(
+        "hud_widescreen",
+        "WIDESCREEN HUD",
+        s,
+        "With true widescreen, the lap count, map, speedometer and the rest keep their PlayStation shape in their corners. Off, they stretch with the picture.",
+        s.widescreen && s.true_widescreen,
+      ),
       toggle("vsync", "VSYNC", s, "No tearing: every frame waits for the screen's refresh."),
       toggle("intscale", "PIXEL-PERFECT", s, "Whole-number scaling: every scanline the same height."),
+      {
+        id: "fov",
+        kind: "choice",
+        label: "FIELD OF VIEW",
+        value: fovLabel(s.fov),
+        enabled: true,
+        hint: "How wide the race camera sees. 90° is the PlayStation's; wider shows more of the track around you.",
+      },
+      {
+        id: "camera_distance",
+        kind: "choice",
+        label: "CAMERA DISTANCE",
+        value: cameraDistanceLabel(s.camera_distance),
+        enabled: true,
+        hint: "How far behind your kart the race camera sits. 100% is the PlayStation's.",
+      },
     );
   } else if (tab === 1) {
     rows.push(
@@ -94,7 +195,7 @@ export function settingsRows(v: View, tab: number): Row[] {
         label: "INTERNAL RESOLUTION",
         value: renderScaleLabel(s.renderscale),
         enabled: true,
-        hint: "The 3D is drawn at the PlayStation's own size times this, then scaled to your window: 2X and up are sharper and cost more. A build of the game from before this setting draws at 1X.",
+        hint: "The 3D is drawn at the PlayStation's own size times this, then scaled to your window: 2X and up are sharper and cost more. Native draws it at your screen's own resolution, pixel for pixel.",
       },
       { id: "upscale", kind: "choice", label: "UPSCALING", value: UPSCALE[s.upscale], enabled: true, hint: UPSCALE_HINT[s.upscale] },
       {
@@ -112,10 +213,11 @@ export function settingsRows(v: View, tab: number): Row[] {
         label: "CRT EFFECT",
         value: CRT[s.crt],
         enabled: true,
-        hint: "The look of a 1999 TV: scanlines, and with Curved CRT an aperture mask, a curved screen and dark corners.",
+        hint: "The look of a 1999 TV: scanlines, and with Curved CRT an aperture mask, a curved screen and dark corners. True CRT draws each line as a TV's beam does: thin where it is dark, wide and glowing where it is bright, through an aperture grille.",
       },
       { id: "brightness", kind: "choice", label: "BRIGHTNESS", value: BRIGHTNESS[s.brightness + 2], enabled: true, hint: "Lifts or lowers the whole picture." },
       toggle("texfilter", "TEXTURE FILTER", s, "Smooths the 3D textures (the PlayStation drew them unfiltered)."),
+      { id: "dither", kind: "choice", label: "DITHERING", value: DITHER[s.dither], enabled: true, hint: DITHER_HINT[s.dither] },
     );
   } else if (tab === 3) {
     rows.push(
@@ -137,6 +239,44 @@ export function settingsRows(v: View, tab: number): Row[] {
       toggle("cheat_super_hard", "SUPER HARD", s, "The toughest AI the game has."),
       toggle("cheat_hard_adventure", "HARD ADVENTURE", s, "Harder AI in Adventure mode."),
     );
+  } else if (tab === 5) {
+    rows.push({
+      id: "openmods",
+      kind: "action",
+      label: "OPEN MODS FOLDER",
+      enabled: true,
+      hint: "Each mod is a folder in here, holding the files it replaces as CTR-tools names them (or bigfile\\NNN.bin), or a skin: a mod.ini with kind = skin and character = crash, and its model.ctr. Your disc is never changed: a mod you turn on is read over it while you play, a later one winning, and with every mod off you play the original.",
+    });
+    for (const name of v.mods_found) {
+      const on = s.mods.some((m) => m.toLowerCase() === name.toLowerCase());
+      rows.push({ id: MOD + name, kind: "toggle", label: name.toUpperCase(), value: onOff(on), enabled: true, hint: `Loads the files in mods\\${name} over the disc's.` });
+    }
+    for (const name of s.mods.filter((m) => !v.mods_found.some((f) => f.toLowerCase() === m.toLowerCase())))
+      rows.push({ id: MOD + name, kind: "toggle", label: name.toUpperCase(), value: "MISSING", enabled: true, hint: `mods\\${name} is not there any more. Turn it off to forget it.` });
+    if (v.skins_found.length > 0)
+      rows.push(
+        toggle(
+          "costume_pick",
+          "COSTUMES IN GAME",
+          s,
+          "On the character select screen, L1 and R1 (Shift on the keyboard) try on every skin in your mods folder for the racer you highlight, Original among them. Each player picks their own.",
+        ),
+      );
+    for (const character of CHARACTERS.filter((c) => v.skins_found.some((k) => k.character === c))) {
+      const on = wornSkin(s, v.skins_found, character);
+      rows.push({
+        id: SKIN + character,
+        kind: "choice",
+        label: `${RACER_NAMES[character]} SKIN`,
+        value: on ? on.name.toUpperCase() : "ORIGINAL",
+        enabled: true,
+        hint: on
+          ? `${RACER_NAMES[character]} wears ${on.name} (mods\\${on.folder}). Original puts the disc's ${RACER_NAMES[character]} back.`
+          : `${RACER_NAMES[character]} as the disc has them. Left and right try on a skin from your mods folder.`,
+      });
+    }
+    for (const name of s.skins.filter((m) => !v.skins_found.some((k) => k.folder.toLowerCase() === m.toLowerCase())))
+      rows.push({ id: SKIN_GONE + name, kind: "toggle", label: name.toUpperCase(), value: "MISSING", enabled: true, hint: `The skin in mods\\${name} is not there any more. Turn it off to forget it.` });
   } else if (tab === 2) {
     rows.push(
       toggle("keyboard", "KEYBOARD", s, "Arrows steer · C gas · X brake · V item · Shift hop · Enter start · Space select."),
@@ -171,7 +311,7 @@ function wrap(i: number, n: number): number {
 }
 
 /** A toggle flipped or a choice moved by `dir`; something always drives the kart. */
-export function change(s: Settings, id: string, dir: 1 | -1, list: Resolution[]): Settings {
+export function change(s: Settings, id: string, dir: 1 | -1, list: Resolution[], skins: Skin[] = []): Settings {
   const n: Settings = { ...s };
   switch (id) {
     case "resolution": {
@@ -190,16 +330,54 @@ export function change(s: Settings, id: string, dir: 1 | -1, list: Resolution[])
     case "aa":
       n.aa = wrap(s.aa + dir, ANTIALIASING.length);
       break;
+    case "dither":
+      n.dither = wrap(s.dither + dir, DITHER.length);
+      break;
     case "crt":
       n.crt = wrap(s.crt + dir, CRT.length);
       break;
     case "brightness":
       n.brightness = Math.min(2, Math.max(-2, s.brightness + dir));
       break;
+    case "widescreen": {
+      const at = wrap(widescreenIndex(s) + dir, WIDESCREEN.length);
+      n.widescreen = at > 0;
+      n.true_widescreen = at === 2 || (at === 0 && s.true_widescreen);
+      break;
+    }
+    case "fov":
+      n.fov = Math.min(FOV.max, Math.max(FOV.min, s.fov + dir * FOV.step));
+      break;
+    case "camera_distance":
+      n.camera_distance = Math.min(CAMERA_DISTANCE.max, Math.max(CAMERA_DISTANCE.min, s.camera_distance + dir * CAMERA_DISTANCE.step));
+      break;
     case "renderscale":
-      n.renderscale = Math.min(MAX_RENDER_SCALE, Math.max(1, s.renderscale + dir));
+      {
+        const at = Math.max(0, RENDER_SCALES.indexOf(s.renderscale));
+        n.renderscale = RENDER_SCALES[Math.min(RENDER_SCALES.length - 1, Math.max(0, at + dir))];
+      }
       break;
     default: {
+      if (id.startsWith(SKIN)) {
+        const character = id.slice(SKIN.length);
+        const options = [undefined, ...skins.filter((k) => k.character === character)];
+        const worn = wornSkin(s, skins, character);
+        const at = Math.max(0, options.findIndex((k) => k?.folder === worn?.folder));
+        const next = options[wrap(at + dir, options.length)];
+        n.skins = s.skins.filter((m) => !skins.some((k) => k.character === character && same(k.folder, m)));
+        if (next) n.skins.push(next.folder);
+        break;
+      }
+      if (id.startsWith(SKIN_GONE)) {
+        n.skins = s.skins.filter((m) => !same(m, id.slice(SKIN_GONE.length)));
+        break;
+      }
+      if (id.startsWith(MOD)) {
+        const name = id.slice(MOD.length);
+        const on = s.mods.some((m) => m.toLowerCase() === name.toLowerCase());
+        n.mods = on ? s.mods.filter((m) => m.toLowerCase() !== name.toLowerCase()) : [...s.mods, name];
+        break;
+      }
       const key = id as keyof Settings;
       if (typeof s[key] === "boolean") (n as unknown as Record<string, boolean>)[key] = !s[key];
     }

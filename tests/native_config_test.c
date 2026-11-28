@@ -4,6 +4,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 static int s_failures;
 
@@ -62,6 +63,10 @@ int main(void)
 	EXPECT(c.brightness == -1);
 	EXPECT(c.integerScale == 1);
 	EXPECT(c.vibration == 0);
+	NativeConfig_ParseText(&c, "crt=true\n");
+	EXPECT(c.crt == NATIVE_CRT_TRUE);
+	NativeConfig_ParseText(&c, "crt=2\n");
+	EXPECT(c.crt == NATIVE_CRT_CURVED);
 	NativeConfig_ParseText(&c, "upscale=1\ncrt=bogus\nbrightness=9\n");
 	EXPECT(c.upscale == NATIVE_UPSCALE_SMOOTH);
 	EXPECT(c.crt == NATIVE_CRT_CURVED);
@@ -131,6 +136,65 @@ int main(void)
 		NativeConfig_ApplyArgs(&c, 3, argv);
 		EXPECT(c.skipIntro == 0 && c.unlockAll == 0 && c.cheats == 0);
 	}
+
+	// Camera: the PS1's 90 degrees and 100% by default, hand edits kept in range.
+	NativeConfig_SetDefaults(&c);
+	EXPECT(c.fov == 90 && c.cameraDistance == 100);
+	NativeConfig_ParseText(&c, "[camera]\nfov=105\ncamera_distance=150\n");
+	EXPECT(c.fov == 105 && c.cameraDistance == 150);
+	NativeConfig_ParseText(&c, "fov=400\ncamera_distance=1\n");
+	EXPECT(c.fov == 120 && c.cameraDistance == 50);
+
+	// True widescreen: on by default, stretch by hand.
+	NativeConfig_SetDefaults(&c);
+	EXPECT(c.trueWidescreen == 1);
+	NativeConfig_ParseText(&c, "true_widescreen=0\n");
+	EXPECT(c.trueWidescreen == 0);
+	EXPECT(c.hudWidescreen == 1);
+	NativeConfig_ParseText(&c, "[video]\nhud_widescreen = 0\n");
+	EXPECT(c.hudWidescreen == 0);
+
+	// Dithering: the PS1's by default.
+	NativeConfig_SetDefaults(&c);
+	EXPECT(c.dither == NATIVE_DITHER_PS1);
+	NativeConfig_ParseText(&c, "dither=off\n");
+	EXPECT(c.dither == NATIVE_DITHER_OFF);
+	NativeConfig_ParseText(&c, "dither=fine\n");
+	EXPECT(c.dither == NATIVE_DITHER_FINE);
+
+	// Mods: none by default; the launcher's list; a replay reads only the disc.
+	{
+		char *argv[] = {"ctr_native", "--record"};
+		NativeConfig_SetDefaults(&c);
+		EXPECT(c.mods[0] == '\0');
+		NativeConfig_ParseText(&c, "[mods]\nmods = HD Karts, Night Tracks ; comment\n");
+		EXPECT(strcmp(c.mods, "HD Karts, Night Tracks") == 0);
+		{
+			char *stretch[] = {"ctr_native", "--stretch"};
+			NativeConfig_ApplyArgs(&c, 2, stretch);
+			EXPECT(strcmp(c.mods, "HD Karts, Night Tracks") == 0);
+		}
+		NativeConfig_ParseText(&c, "skins = Gold Crash, Pink Coco\ncostumes = Robo Crash\n");
+		EXPECT(strcmp(c.costumes, "Robo Crash") == 0);
+		EXPECT(strcmp(c.skins, "Gold Crash, Pink Coco") == 0);
+		NativeConfig_ApplyArgs(&c, 2, argv);
+		EXPECT(c.mods[0] == '\0');
+		EXPECT(c.skins[0] == '\0');
+		EXPECT(c.costumes[0] == '\0');
+		{
+			char *noMods[] = {"ctr_native", "--no-mods"};
+			NativeConfig_ParseText(&c, "mods = A\nskins = B\n");
+			NativeConfig_ApplyArgs(&c, 2, noMods);
+			EXPECT((c.mods[0] == '\0') && (c.skins[0] == '\0'));
+		}
+	}
+
+	// Native resolution.
+	NativeConfig_SetDefaults(&c);
+	NativeConfig_ParseText(&c, "render_scale=native\n");
+	EXPECT(c.renderScale == NATIVE_CONFIG_RENDER_SCALE_NATIVE);
+	NativeConfig_ParseText(&c, "render_scale=0\n");
+	EXPECT(c.renderScale == 0);
 
 	// A missing file leaves the defaults.
 	NativeConfig_SetDefaults(&c);

@@ -11,6 +11,8 @@
 #define NATIVE_CONFIG_MAX_WIDTH   7680
 #define NATIVE_CONFIG_MAX_HEIGHT  4320
 #define NATIVE_CONFIG_MAX_RENDER_SCALE 8
+// render_scale = native (0): the 3D at the size the frame is shown at on the screen.
+#define NATIVE_CONFIG_RENDER_SCALE_NATIVE 0
 
 struct NativeConfig
 {
@@ -19,6 +21,11 @@ struct NativeConfig
 	int fullscreen;
 	// 1: the PSX frame fills the window's aspect (16:9, 16:10). 0: 4:3, pillarboxed.
 	int widescreen;
+	// With widescreen: 1 (true widescreen) the 3D sees more to the sides instead of the 4:3 picture being
+	// stretched; 0 stretches it as before.
+	int trueWidescreen;
+	// With true widescreen: the HUD keeps its shape (1) or is stretched with the 4:3 picture (0).
+	int hudWidescreen;
 	int keyboard;
 	int controller;
 	// Controller families the game opens when controller support is on.
@@ -35,7 +42,9 @@ struct NativeConfig
 	int textureFilter; // bilinear texture filtering in 3D (the PSX had none)
 	int brightness;   // -2 .. 2
 	int integerScale; // whole-number scaling only (sharp pixels, bars around)
-	// Internal resolution: the 3D is drawn at the PSX display size times this (1 = the PlayStation's own).
+	int dither;       // NATIVE_DITHER_*
+	// Internal resolution: the 3D is drawn at the PSX display size times this (1 = the PlayStation's own), or at
+	// the screen's own size with NATIVE_CONFIG_RENDER_SCALE_NATIVE.
 	int renderScale;
 
 	// Extras (the launcher's Extras tab): opt-in changes to how the game plays. All off by default, so the
@@ -43,7 +52,28 @@ struct NativeConfig
 	int skipIntro; // boot past the Naughty Dog crate and the "Sony Computer Entertainment presents" voice
 	int unlockAll; // every character, track, battle arena and the scrapbook, as the game's own unlock codes do
 	int cheats;    // NATIVE_CHEAT_* bits: the game's own main-menu cheat codes, always on
+
+	// Camera (Display tab). The race camera's horizontal field of view in degrees for one player, the PS1's
+	// 90 by default (split screen views scale with it), and its distance behind the kart in percent.
+	int fov;
+	int cameraDistance;
+
+	// Mods (platform/native_mods.c): the folders under mods/ to read, comma separated, a later one winning.
+	// Empty: the game reads only the disc.
+	char mods[512];
+	// Where the mod folders are: mods/ beside the game by default; the launcher names its data folder's.
+	char modsDir[512];
+	// Skins (platform/native_skins.c): the skin folders under mods/ to put on their racers, comma separated.
+	char skins[512];
+	// Costumes: skin folders read too, worn only when picked on the character select screen.
+	char costumes[1024];
 };
+
+#define NATIVE_CONFIG_FOV_DEFAULT 90
+#define NATIVE_CONFIG_FOV_MIN     60
+#define NATIVE_CONFIG_FOV_MAX     120
+#define NATIVE_CONFIG_CAMERA_DISTANCE_MIN 50
+#define NATIVE_CONFIG_CAMERA_DISTANCE_MAX 200
 
 // The game's main-menu cheat codes, by their ctr_native.ini key (cheat_<name>).
 enum
@@ -74,6 +104,13 @@ enum
 
 enum
 {
+	NATIVE_DITHER_OFF,
+	NATIVE_DITHER_PS1,  // the PlayStation's 4x4 pattern, one step per PS1 pixel
+	NATIVE_DITHER_FINE, // the same pattern on the screen's own pixels
+};
+
+enum
+{
 	NATIVE_AA_OFF,
 	NATIVE_AA_FXAA,
 };
@@ -83,6 +120,7 @@ enum
 	NATIVE_CRT_OFF,
 	NATIVE_CRT_SCANLINES,
 	NATIVE_CRT_CURVED, // scanlines, a shadow mask, curvature and a vignette
+	NATIVE_CRT_TRUE,   // a TV's beam: scanlines as wide as the picture is bright, an aperture grille, glow, a curved screen
 };
 
 extern struct NativeConfig g_nativeConfig;

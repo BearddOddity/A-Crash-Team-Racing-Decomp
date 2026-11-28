@@ -14,6 +14,8 @@ function settings(over: Partial<Settings> = {}): Settings {
     height: 1080,
     fullscreen: false,
     widescreen: true,
+    true_widescreen: true,
+    hud_widescreen: true,
     vsync: true,
     intscale: false,
     upscale: 0,
@@ -22,12 +24,15 @@ function settings(over: Partial<Settings> = {}): Settings {
     crt: 0,
     brightness: 0,
     texfilter: false,
+    dither: 1,
     renderscale: 1,
     keyboard: true,
     controller: true,
     xbox: true,
     playstation: true,
     vibration: true,
+    fov: 90,
+    camera_distance: 100,
     skip_intro: false,
     unlock_all: false,
     cheat_wumpa: false,
@@ -42,6 +47,9 @@ function settings(over: Partial<Settings> = {}): Settings {
     cheat_one_lap: false,
     cheat_super_hard: false,
     cheat_hard_adventure: false,
+    mods: [],
+    skins: [],
+    costume_pick: false,
     ...over,
   };
 }
@@ -62,6 +70,8 @@ function view(over: Partial<View> = {}): View {
     busy: false,
     has_log: false,
     has_game: false,
+    mods_found: [],
+    skins_found: [],
     version: "1.0.0",
     ...over,
   };
@@ -85,17 +95,22 @@ describe("home menu", () => {
 });
 
 describe("moving through a menu", () => {
-  const rows = homeRows(view()); // play, disc, settings, rebuild, log (off), quit
+  const rows = homeRows(view()); // play, disc, settings, rebuild, log (off), update, quit
 
   test("skips a row that can't be picked and wraps at both ends", () => {
     expect(stepRow(rows, 3, 1)).toBe(5);
-    expect(stepRow(rows, 5, 1)).toBe(0);
-    expect(stepRow(rows, 0, -1)).toBe(5);
+    expect(stepRow(rows, 6, 1)).toBe(0);
+    expect(stepRow(rows, 0, -1)).toBe(6);
     expect(stepRow(rows, 5, -1)).toBe(3);
   });
 
+  test("the update row checks when nothing is known, and says so when one is waiting", () => {
+    expect(rows.find((r) => r.id === "update")!.label).toBe("CHECK FOR UPDATE");
+    expect(homeRows(view({ busy: true, phase: "build" })).find((r) => r.id === "update")!.enabled).toBe(false);
+  });
+
   test("a selection that went out of range or onto a greyed row is moved", () => {
-    expect(fixRow(rows, 99)).toBe(5);
+    expect(fixRow(rows, 99)).toBe(6);
     expect(fixRow(rows, 4)).toBe(5);
     expect(fixRow(rows, -3)).toBe(0);
     expect(fixRow([], 2)).toBe(0);
@@ -104,12 +119,43 @@ describe("moving through a menu", () => {
 
 describe("settings", () => {
   test("each tab starts with the tabs row and ends with Back", () => {
-    for (const tab of [0, 1, 2, 3, 4]) {
+    for (const tab of [0, 1, 2, 3, 4, 5]) {
       const rows = settingsRows(view(), tab);
       expect(rows[0].kind).toBe("tabs");
       expect(rows[rows.length - 1].id).toBe("back");
       for (const r of rows) expect(r.hint.length).toBeGreaterThan(0);
     }
+  });
+
+  test("dithering cycles off, PS1, fine", () => {
+    expect(settingsRows(view(), 1).find((r) => r.id === "dither")!.value).toBe("PS1");
+    expect(change(settings(), "dither", 1, RES).dither).toBe(2);
+    expect(change(settings(), "dither", -1, RES).dither).toBe(0);
+  });
+
+  test("widescreen goes 4:3, stretched, true", () => {
+    expect(settingsRows(view(), 0).find((r) => r.id === "widescreen")!.value).toBe("TRUE WIDESCREEN");
+    const off = change(settings(), "widescreen", 1, RES);
+    expect([off.widescreen, off.true_widescreen]).toEqual([false, true]);
+    const stretched = change(off, "widescreen", 1, RES);
+    expect([stretched.widescreen, stretched.true_widescreen]).toEqual([true, false]);
+    const back = change(stretched, "widescreen", 1, RES);
+    expect([back.widescreen, back.true_widescreen]).toEqual([true, true]);
+  });
+
+  test("the widescreen HUD is offered with true widescreen only, and flips", () => {
+    expect(settingsRows(view(), 0).find((r) => r.id === "hud_widescreen")!.enabled).toBe(true);
+    expect(settingsRows(view({ settings: settings({ true_widescreen: false }) }), 0).find((r) => r.id === "hud_widescreen")!.enabled).toBe(false);
+    expect(change(settings(), "hud_widescreen", 1, RES).hud_widescreen).toBe(false);
+  });
+
+  test("field of view and camera distance step and stop at their ends", () => {
+    expect(settingsRows(view(), 0).find((r) => r.id === "fov")!.value).toBe("90°  PS1");
+    expect(change(settings(), "fov", 1, RES).fov).toBe(95);
+    expect(change(settings({ fov: 120 }), "fov", 1, RES).fov).toBe(120);
+    expect(change(settings({ fov: 60 }), "fov", -1, RES).fov).toBe(60);
+    expect(change(settings(), "camera_distance", -1, RES).camera_distance).toBe(90);
+    expect(change(settings({ camera_distance: 200 }), "camera_distance", 1, RES).camera_distance).toBe(200);
   });
 
   test("every extra and cheat starts off and flips", () => {
@@ -120,6 +166,48 @@ describe("settings", () => {
         expect((on as unknown as Record<string, boolean>)[r.id]).toBe(true);
       }
     }
+  });
+
+  test("mods are offered by folder, turn on in the order picked and a gone one can be turned off", () => {
+    const v = view({ mods_found: ["HD Karts", "Night"], settings: settings({ mods: ["Gone"] }) });
+    const rows = settingsRows(v, 5);
+    expect(rows[1].id).toBe("openmods");
+    expect(rows.filter((r) => r.kind === "toggle").map((r) => [r.label, r.value])).toEqual([
+      ["HD KARTS", "OFF"],
+      ["NIGHT", "OFF"],
+      ["GONE", "MISSING"],
+    ]);
+    const night = change(v.settings, "mod:Night", 1, RES);
+    expect(night.mods).toEqual(["Gone", "Night"]);
+    expect(change(night, "mod:hd karts", 1, RES).mods).toEqual(["Gone", "Night", "hd karts"]);
+    expect(change(night, "mod:gone", 1, RES).mods).toEqual(["Night"]);
+    expect(v.settings.mods).toEqual(["Gone"]);
+  });
+
+  test("a skin is tried on per racer, Original takes it off, and only one per racer is on", () => {
+    const found = [
+      { folder: "Gold", character: "crash", name: "Gold Crash" },
+      { folder: "Robot", character: "crash", name: "Robo Crash" },
+      { folder: "Pink", character: "coco", name: "Pink Coco" },
+    ];
+    const v = view({ skins_found: found, settings: settings({ skins: ["Pink", "Gone"] }) });
+    const rows = settingsRows(v, 5);
+    expect(rows.find((r) => r.id === "costume_pick")!.value).toBe("OFF");
+    expect(change(v.settings, "costume_pick", 1, RES, found).costume_pick).toBe(true);
+    expect(settingsRows(view(), 5).some((r) => r.id === "costume_pick")).toBe(false);
+    expect(rows.filter((r) => r.id.startsWith("skin")).map((r) => [r.id, r.label, r.value])).toEqual([
+      ["skin:crash", "CRASH SKIN", "ORIGINAL"],
+      ["skin:coco", "COCO SKIN", "PINK COCO"],
+      ["skingone:Gone", "GONE", "MISSING"],
+    ]);
+    const gold = change(v.settings, "skin:crash", 1, RES, found);
+    expect(gold.skins).toEqual(["Pink", "Gone", "Gold"]);
+    const robot = change(gold, "skin:crash", 1, RES, found);
+    expect(robot.skins).toEqual(["Pink", "Gone", "Robot"]);
+    expect(change(robot, "skin:crash", 1, RES, found).skins).toEqual(["Pink", "Gone"]);
+    expect(change(v.settings, "skin:crash", -1, RES, found).skins).toEqual(["Pink", "Gone", "Robot"]);
+    expect(change(v.settings, "skin:coco", 1, RES, found).skins).toEqual(["Gone"]);
+    expect(change(v.settings, "skingone:gone", 1, RES, found).skins).toEqual(["Pink"]);
   });
 
   test("FSR sharpness is offered only with FSR, pad types only with controllers", () => {
@@ -146,12 +234,14 @@ describe("settings", () => {
 
   test("choices wrap, brightness stops at its ends, toggles flip", () => {
     expect(change(settings({ upscale: 2 }), "upscale", 1, RES).upscale).toBe(0);
-    expect(change(settings({ crt: 0 }), "crt", -1, RES).crt).toBe(2);
+    expect(change(settings({ crt: 0 }), "crt", -1, RES).crt).toBe(3);
     expect(change(settings({ brightness: 2 }), "brightness", 1, RES).brightness).toBe(2);
     expect(change(settings({ brightness: -2 }), "brightness", -1, RES).brightness).toBe(-2);
     expect(change(settings({ renderscale: 1 }), "renderscale", -1, RES).renderscale).toBe(1);
     expect(change(settings({ renderscale: 7 }), "renderscale", 1, RES).renderscale).toBe(8);
-    expect(change(settings({ renderscale: 8 }), "renderscale", 1, RES).renderscale).toBe(8);
+    expect(change(settings({ renderscale: 8 }), "renderscale", 1, RES).renderscale).toBe(0);
+    expect(change(settings({ renderscale: 0 }), "renderscale", 1, RES).renderscale).toBe(0);
+    expect(change(settings({ renderscale: 0 }), "renderscale", -1, RES).renderscale).toBe(8);
     expect(change(settings(), "vsync", 1, RES).vsync).toBe(false);
   });
 

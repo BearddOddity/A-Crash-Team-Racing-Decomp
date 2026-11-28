@@ -5,7 +5,7 @@
 import "./style.css";
 import { backend, type Backend, type LauncherEvent, type View } from "./api";
 import { Flag } from "./flag";
-import { change, fixRow, homeRows, newProgress, onPhase, onStep, settingsRows, stepRow, TABS, tick, type Row } from "./menu";
+import { change, fixRow, homeRows, newProgress, onPhase, onStep, settingsRows, stepRow, TABS, tick, type Row, type RowKind } from "./menu";
 
 const $ = (id: string) => document.getElementById(id)!;
 const stage = $("stage");
@@ -197,9 +197,12 @@ function update() {
 /** The selected row's highlight: one bar per menu that moves, so its pulse never restarts. */
 function placeHilite() {
   const bar = $("hilite");
-  const h = page === "home" ? 42 : 38;
+  // Both menus use 38px rows: the home menu's seven rows (with CHECK FOR UPDATE) fit above the status box.
+  const h = 38;
   bar.style.top = `${10 + currentSel() * h}px`;
   bar.style.height = `${h}px`;
+  // A long tab (CHEATS) scrolls inside its box: keep the chosen row in sight.
+  ($("rows").children[currentSel()] as HTMLElement | undefined)?.scrollIntoView({ block: "nearest" });
 }
 
 function drawProgress() {
@@ -279,8 +282,18 @@ async function activate(r: Row, dir: 1 | -1) {
       return void startTask(false, true);
     case "log":
       return void api.showLog().catch((e) => say(String(e)));
+    case "openmods":
+      try {
+        v = await api.openMods();
+        update();
+      } catch (e) {
+        say(String(e));
+      }
+      return;
     case "quit":
       return askQuit();
+    case "update":
+      return void checkAndInstallUpdate();
     case "back":
       page = "home";
       return renderPage();
@@ -289,7 +302,7 @@ async function activate(r: Row, dir: 1 | -1) {
       return update();
     default:
       if (r.kind === "toggle" || r.kind === "choice") {
-        v.settings = change(v.settings, r.id, dir, v.resolutions);
+        v.settings = change(v.settings, r.id, dir, v.resolutions, v.skins_found);
         update();
         v = await api.saveSettings(v.settings);
         update();
@@ -305,6 +318,47 @@ function askQuit() {
   ], (id) => {
     if (id === "quit") void api.quit();
   });
+}
+
+async function checkAndInstallUpdate() {
+  try {
+    say("Checking for updates...");
+    const info = await api.checkUpdate();
+    // Rollback is offered whenever an earlier launcher was kept, update or not.
+    if (!info.available && !info.can_rollback) {
+      say(`You have the latest launcher (${info.current_version})`);
+      return;
+    }
+    const rows: Row[] = [{ id: "cancel", kind: "action" as RowKind, label: "CANCEL", enabled: true, hint: "" }];
+    if (info.available) {
+      rows.push({ id: "install", kind: "action" as RowKind, label: "DOWNLOAD AND INSTALL", enabled: true, hint: "" });
+    }
+    if (info.can_rollback) {
+      rows.push({ id: "rollback", kind: "action" as RowKind, label: `ROLL BACK TO ${info.rollback_version.toUpperCase()}`, enabled: true, hint: "" });
+    }
+    const notes = info.release_notes.length > 400 ? `${info.release_notes.slice(0, 400)}...` : info.release_notes;
+    const text = info.available
+      ? `Version ${info.latest_version} is available (you have ${info.current_version}). The launcher restarts once it is in.${notes ? `\n\n${notes}` : ""}`
+      : `You have the latest launcher (${info.current_version}). Rolling back puts ${info.rollback_version} back and restarts.${notes ? `\n\n${notes}` : ""}`;
+    openDialog(info.available ? "UPDATE AVAILABLE" : "LAUNCHER VERSION", text, rows, (id) => {
+      if (id === "install") void runUpdate("Downloading the update...", "Update installed. Restarting...", () => api.installUpdate());
+      if (id === "rollback") void runUpdate("Rolling back...", "Rolled back. Restarting...", () => api.rollbackUpdate());
+    });
+  } catch (e) {
+    say(String(e));
+  }
+}
+
+/** Installs or rolls back, then starts the launcher again: the new one is in place of this one. */
+async function runUpdate(doing: string, done: string, work: () => Promise<void>) {
+  try {
+    say(doing);
+    await work();
+    say(done);
+    setTimeout(() => void api.restartLauncher().catch((e) => say(String(e))), 1200);
+  } catch (e) {
+    say(String(e));
+  }
 }
 
 // ------------------------------------------------------------------------------------------------- dialog
@@ -325,7 +379,7 @@ function drawDialog() {
   m.hidden = false;
   m.innerHTML = `<section class="box">
       <div class="boxTitle">${gt(d.title)}</div><div class="rule"></div>
-      <div class="small" style="padding:12px 26px 0">${esc(d.text)}</div>
+      <div class="small" style="padding:12px 26px 0;white-space:pre-line;max-height:180px;overflow-y:auto">${esc(d.text)}</div>
       <div class="menu"><div class="hilite" style="top:${10 + d.sel * 42}px;height:42px"></div>
       ${d.rows.map((r, i) => `<div class="row${i === d.sel ? " sel" : ""}" data-i="${i}">${gt(r.label)}</div>`).join("")}</div>
     </section>`;

@@ -31,6 +31,8 @@ export function demoBackend(q: URLSearchParams): Backend {
     height: 1080,
     fullscreen: false,
     widescreen: true,
+    true_widescreen: true,
+    hud_widescreen: true,
     vsync: true,
     intscale: false,
     upscale: 2,
@@ -39,12 +41,15 @@ export function demoBackend(q: URLSearchParams): Backend {
     crt: 0,
     brightness: 0,
     texfilter: false,
+    dither: 1,
     renderscale: 2,
     keyboard: true,
     controller: true,
     xbox: true,
     playstation: true,
     vibration: true,
+    fov: 90,
+    camera_distance: 100,
     skip_intro: false,
     unlock_all: false,
     cheat_wumpa: false,
@@ -59,6 +64,9 @@ export function demoBackend(q: URLSearchParams): Backend {
     cheat_one_lap: false,
     cheat_super_hard: false,
     cheat_hard_adventure: false,
+    mods: [],
+    skins: [],
+    costume_pick: false,
   };
   const hasDisc = q.get("disc") !== "0";
   const v: View = {
@@ -76,6 +84,8 @@ export function demoBackend(q: URLSearchParams): Backend {
     busy: false,
     has_log: true,
     has_game: true,
+    mods_found: ["HD Karts", "Night Tracks"],
+    skins_found: [{ folder: "Gold Crash", character: "crash", name: "Gold Crash" }, { folder: "Pink Coco", character: "coco", name: "Pink Coco" }],
     version: "1.0.0",
   };
   let timer = 0;
@@ -140,9 +150,23 @@ export function demoBackend(q: URLSearchParams): Backend {
       finish(false, "Stopped", "The build was cancelled.");
     },
     showLog: async () => {},
+    openMods: async () => structuredClone(v),
     quit: async () => {},
     pickDisc: async () => "D:\\Games\\PS1\\Crash Team Racing (USA)\\Crash Team Racing (USA).cue",
     pickCover: async () => null,
+    // ?update=1 shows an update waiting, ?rollback=1 a kept earlier launcher
+    checkUpdate: async () => ({
+      available: q.has("update"),
+      current_version: "1.0.0",
+      latest_version: q.has("update") ? "1.0.1" : "1.0.0",
+      release_notes: q.has("update") ? "Settings page fits; update and rollback work." : "",
+      download_url: q.has("update") ? "https://example.invalid/CTR-Launcher.zip" : "",
+      can_rollback: q.has("rollback"),
+      rollback_version: q.has("rollback") ? "0.9.0" : "",
+    }),
+    installUpdate: async () => {},
+    rollbackUpdate: async () => {},
+    restartLauncher: async () => {},
     onEvent: (cb) => void listeners.push(cb),
     onConfirmClose: () => {},
     onDrop: () => {},

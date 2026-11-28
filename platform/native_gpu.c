@@ -11,6 +11,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "platform/native_extras.h"
 #include "platform/native_log.h"
 #include "platform/native_perf.h"
 #include "platform/native_renderer.h"
@@ -256,6 +257,28 @@ void LineSwapSourceVerts(VERTTYPE **p0, VERTTYPE **p1, u8 **c0, u8 **c1)
 	}
 }
 
+// The HUD laid out for widescreen (native_extras.c NativeHud_*): the packet being parsed, when it is a HUD
+// element's, is drawn narrower about the element's own x.
+static int s_nativeHudActive;
+static float s_nativeHudAnchorX;
+static float s_nativeHudScaleX = 1.0f;
+
+internal void NativeGpu_HudSquash(GrVertex *vertex, int count)
+{
+	float ofsX, ofsY;
+
+	if (!s_nativeHudActive)
+	{
+		return;
+	}
+	DrawEnvOffset(&ofsX, &ofsY);
+	for (int i = 0; i < count; i++)
+	{
+		const float anchor = s_nativeHudAnchorX + ofsX;
+		vertex[i].x = anchor + (vertex[i].x - anchor) * s_nativeHudScaleX;
+	}
+}
+
 void MakeLineArray(GrVertex *vertex, VERTTYPE *p0, VERTTYPE *p1)
 {
 	const VERTTYPE dx = p1[0] - p0[0];
@@ -294,6 +317,8 @@ void MakeLineArray(GrVertex *vertex, VERTTYPE *p0, VERTTYPE *p1)
 		vertex[3].x = vertex[0].x + 1;
 		vertex[3].y = vertex[0].y;
 	} // TODO diagonal line alignment
+
+	NativeGpu_HudSquash(vertex, 4);
 }
 
 void MakeVertexTriangle(GrVertex *vertex, VERTTYPE *p0, VERTTYPE *p1, VERTTYPE *p2)
@@ -315,6 +340,8 @@ void MakeVertexTriangle(GrVertex *vertex, VERTTYPE *p0, VERTTYPE *p1, VERTTYPE *
 
 	vertex[2].x = p2[0] + ofsX;
 	vertex[2].y = p2[1] + ofsY;
+
+	NativeGpu_HudSquash(vertex, 3);
 }
 
 void MakeVertexQuad(GrVertex *vertex, VERTTYPE *p0, VERTTYPE *p1, VERTTYPE *p2, VERTTYPE *p3)
@@ -340,6 +367,8 @@ void MakeVertexQuad(GrVertex *vertex, VERTTYPE *p0, VERTTYPE *p1, VERTTYPE *p2, 
 
 	vertex[3].x = p3[0] + ofsX;
 	vertex[3].y = p3[1] + ofsY;
+
+	NativeGpu_HudSquash(vertex, 4);
 }
 
 void MakeVertexRect(GrVertex *vertex, VERTTYPE *p0, s16 w, s16 h)
@@ -362,6 +391,8 @@ void MakeVertexRect(GrVertex *vertex, VERTTYPE *p0, s16 w, s16 h)
 
 	vertex[3].x = vertex[0].x + w;
 	vertex[3].y = vertex[0].y;
+
+	NativeGpu_HudSquash(vertex, 4);
 }
 
 void MakeTexcoordQuad(GrVertex *vertex, u8 *uv0, u8 *uv1, u8 *uv2, u8 *uv3, s16 page, s16 clut, u8 dither)
@@ -1844,6 +1875,8 @@ int ParsePrimitive(P_TAG *polyTag)
 {
 	const int primType = polyTag->code & 0xF0;
 
+	s_nativeHudActive = NativeHud_Lookup(polyTag, &s_nativeHudAnchorX, &s_nativeHudScaleX);
+
 	int primLength = 0;
 	bool handledZeroLength = false;
 
@@ -1980,6 +2013,8 @@ int ParsePrimitive(P_TAG *polyTag)
 int ParseTaglessPrimitive(u32 *command)
 {
 	const u32 code = *command;
+
+	s_nativeHudActive = 0;
 	const int primType = (code >> 24) & 0xF0;
 
 	if (code == 0)
