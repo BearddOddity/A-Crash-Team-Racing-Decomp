@@ -48,6 +48,7 @@ function settings(over: Partial<Settings> = {}): Settings {
     cheat_hard_adventure: false,
     mods: [],
     skins: [],
+    costume_pick: false,
     ...over,
   };
 }
@@ -179,6 +180,9 @@ describe("settings", () => {
     ];
     const v = view({ skins_found: found, settings: settings({ skins: ["Pink", "Gone"] }) });
     const rows = settingsRows(v, 5);
+    expect(rows.find((r) => r.id === "costume_pick")!.value).toBe("OFF");
+    expect(change(v.settings, "costume_pick", 1, RES, found).costume_pick).toBe(true);
+    expect(settingsRows(view(), 5).some((r) => r.id === "costume_pick")).toBe(false);
     expect(rows.filter((r) => r.id.startsWith("skin")).map((r) => [r.id, r.label, r.value])).toEqual([
       ["skin:crash", "CRASH SKIN", "ORIGINAL"],
       ["skin:coco", "COCO SKIN", "PINK COCO"],

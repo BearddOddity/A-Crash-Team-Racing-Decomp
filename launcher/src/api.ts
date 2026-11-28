@@ -55,6 +55,8 @@ export interface Settings {
   mods: string[];
   /** skins put on their racers, folder names under mods\ (mod.ini kind = skin), in order (a later one wins) */
   skins: string[];
+  /** L1 / R1 on the character select screen tries on every skin found for the highlighted racer */
+  costume_pick: boolean;
 }
 
 /** a skin folder under mods\: a racer's model in place of the disc's while it is on */

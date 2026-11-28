@@ -167,11 +167,13 @@ int main(void)
 			NativeConfig_ApplyArgs(&c, 2, stretch);
 			EXPECT(strcmp(c.mods, "HD Karts, Night Tracks") == 0);
 		}
-		NativeConfig_ParseText(&c, "skins = Gold Crash, Pink Coco\n");
+		NativeConfig_ParseText(&c, "skins = Gold Crash, Pink Coco\ncostumes = Robo Crash\n");
+		EXPECT(strcmp(c.costumes, "Robo Crash") == 0);
 		EXPECT(strcmp(c.skins, "Gold Crash, Pink Coco") == 0);
 		NativeConfig_ApplyArgs(&c, 2, argv);
 		EXPECT(c.mods[0] == '\0');
 		EXPECT(c.skins[0] == '\0');
+		EXPECT(c.costumes[0] == '\0');
 		{
 			char *noMods[] = {"ctr_native", "--no-mods"};
 			NativeConfig_ParseText(&c, "mods = A\nskins = B\n");

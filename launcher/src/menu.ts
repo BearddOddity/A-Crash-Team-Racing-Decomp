@@ -244,6 +244,15 @@ export function settingsRows(v: View, tab: number): Row[] {
     }
     for (const name of s.mods.filter((m) => !v.mods_found.some((f) => f.toLowerCase() === m.toLowerCase())))
       rows.push({ id: MOD + name, kind: "toggle", label: name.toUpperCase(), value: "MISSING", enabled: true, hint: `mods\\${name} is not there any more. Turn it off to forget it.` });
+    if (v.skins_found.length > 0)
+      rows.push(
+        toggle(
+          "costume_pick",
+          "COSTUMES IN GAME",
+          s,
+          "On the character select screen, L1 and R1 (Shift on the keyboard) try on every skin in your mods folder for the racer you highlight, Original among them. Each player picks their own.",
+        ),
+      );
     for (const character of CHARACTERS.filter((c) => v.skins_found.some((k) => k.character === c))) {
       const on = wornSkin(s, v.skins_found, character);
       rows.push({

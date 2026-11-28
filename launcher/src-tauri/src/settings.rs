@@ -68,6 +68,8 @@ pub struct Settings {
     pub mods: Vec<String>,
     /// Skins put on their racers, folder names under mods\ (mod.ini kind = skin), in order (a later one wins).
     pub skins: Vec<String>,
+    /// Costumes on the character select screen: L1 / R1 tries on every skin found for the highlighted racer.
+    pub costume_pick: bool,
     /// Extras, off unless the player turns them on: [extras] in ctr_native.ini (platform/native_extras.c).
     pub skip_intro: bool,
     pub unlock_all: bool,
@@ -171,6 +173,15 @@ pub fn find_mods(dir: &std::path::Path) -> Vec<String> {
     mod_folders(dir).into_iter().filter(|m| !read_mod_ini(dir, m).is_some_and(|(kind, _, _)| is_skin_kind(&kind))).collect()
 }
 
+/// Where the game finds the mods, and the costumes it offers on the select screen: every skin found there now,
+/// when the player turned the costume pick on, else none.
+pub fn write_mods_folder(ini: &mut Ini, s: &Settings, dir: &std::path::Path) {
+    ini.set("mods", "mods_dir", &dir.display().to_string());
+    let costumes: Vec<String> =
+        if s.costume_pick { find_skins(dir).into_iter().map(|k| k.folder).collect() } else { Vec::new() };
+    ini.set("mods", "costumes", &costumes.join(", "));
+}
+
 /// The skin folders under `dir`, sorted by racer (the game's order), then by name.
 pub fn find_skins(dir: &std::path::Path) -> Vec<Skin> {
     let mut skins: Vec<Skin> = mod_folders(dir).iter().filter_map(|m| read_skin(dir, m)).collect();
@@ -220,6 +231,7 @@ impl Settings {
                 .get("mods", "skins")
                 .map(|v| v.split(',').map(|m| m.trim().to_string()).filter(|m| is_mod_name(m)).collect())
                 .unwrap_or_default(),
+            costume_pick: ini.get_bool("mods", "costume_pick", false),
             skip_intro: ini.get_bool("extras", "skip_intro", false),
             unlock_all: ini.get_bool("extras", "unlock_all", false),
             cheat_wumpa: ini.get_bool("extras", "cheat_wumpa", false),
@@ -311,6 +323,7 @@ impl Settings {
         ini.set("camera", "camera_distance", &self.camera_distance.to_string());
         ini.set("mods", "mods", &self.mods.join(", "));
         ini.set("mods", "skins", &self.skins.join(", "));
+        ini.set("mods", "costume_pick", b(self.costume_pick));
         ini.set("extras", "skip_intro", b(self.skip_intro));
         ini.set("extras", "unlock_all", b(self.unlock_all));
         ini.set("extras", "cheat_wumpa", b(self.cheat_wumpa));
@@ -395,6 +408,14 @@ mod tests {
         let mut s = Settings::load(&Ini::parse("[mods]\nskins = Gold, Gold, ../x\n"), (1920, 1080));
         s.tidy();
         assert_eq!(s.skins, vec!["Gold"]);
+        let mut out = Ini::parse("");
+        write_mods_folder(&mut out, &s, &dir);
+        assert_eq!(out.get("mods", "costumes").as_deref(), Some(""));
+        s.costume_pick = true;
+        s.save(&mut out);
+        write_mods_folder(&mut out, &s, &dir);
+        assert_eq!(out.get("mods", "costumes").as_deref(), Some("Gold, Pink"));
+        assert!(Settings::load(&out, (1920, 1080)).costume_pick);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
