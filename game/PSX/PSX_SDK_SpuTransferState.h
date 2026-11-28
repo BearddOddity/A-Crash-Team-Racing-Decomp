@@ -6,7 +6,7 @@
 
 extern s32 psxSpuTransferModeRaw;
 extern s32 psxSpuTransferMode;
-extern volatile SpuTransferCallbackProc psxSpuTransferCallback;
+extern SpuTransferCallbackProc psxSpuTransferCallback;
 
 #ifdef CTR_NATIVE
 #define SPU_TRANSFER_STATE(type, owner, page, offset) (&(owner))

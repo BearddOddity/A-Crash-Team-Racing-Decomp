@@ -4,6 +4,8 @@
 #include <platform/native_renderer_types.h>
 
 int NativeRenderer_InitialiseRender(char *windowName, int width, int height, int fullscreen);
+// The aspect the PSX frame is shown at (the window's own by default); bars fill the rest.
+void NativeRenderer_SetAspect(int width, int height);
 int NativeRenderer_InitialisePSX(void);
 void NativeRenderer_Shutdown(void);
 void NativeRenderer_ResetDevice(void);
@@ -16,6 +18,8 @@ void NativeRenderer_SwapWindow(void);
 void NativeRenderer_StoreFrameBuffer(int x, int y, int w, int h);
 void NativeRenderer_PresentVRAMDisplay(void);
 void NativeRenderer_PresentVRAMRect(int x, int y, int w, int h);
+int NativeRenderer_GetRenderScale(void);
+void NativeRenderer_PresentMainTarget(void);
 void NativeRenderer_SaveVRAM(const char *outputFileName, int x, int y, int width, int height, int readFromFramebuffer);
 void NativeRenderer_Clear(int x, int y, int w, int h, u8 r, u8 g, u8 b);
 void NativeRenderer_ClearVRAM(int x, int y, int w, int h, u8 r, u8 g, u8 b);

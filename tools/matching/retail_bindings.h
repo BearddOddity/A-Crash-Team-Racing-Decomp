@@ -60,6 +60,9 @@
 #define GAME_CHARACTER_METADATA                              ctr_characterMetadata
 #define GAME_CHARACTER_IDS                                   ctr_characterIDs
 #define GAME_HUD_LAYOUTS                                     ctr_hudLayouts
+// CAM_ThTick's zoom table and end-of-race camera sizes, each reached by its own lui as retail does
+#define GAME_CAMERA_ZOOM_DATA                                ctr_cameraZoomData
+#define GAME_EOR_CAMERA_SIZES                                ctr_eorCameraSizes
 // NOTE(aalhendi): Retain the page owner separately from the indexed table;
 // unsplit loads otherwise merge these address producers in the HUD loop.
 #define GAME_LOAD_UI_COLOR_TABLE(result) \
@@ -203,6 +206,8 @@ extern s32 ctr_languageStringCount asm("sdata_static+420");
 extern char **ctr_languageStrings asm(RETAIL_LANGUAGE_STRINGS_ASM_NAME);
 extern s16 ctr_positionSuffixIndices[8] asm("data+23196");
 extern s16 ctr_battleScoreColors[4][4] asm("data+23212");
+extern struct ZoomData ctr_cameraZoomData[] asm("data+1480");
+extern s16 ctr_eorCameraSizes[] asm("data+1552");
 extern s16 ctr_data_font_charPixWidth[] asm("data+6592");
 extern s16 ctr_data_font_charPixHeight[] asm("data+6600");
 // NOTE(aalhendi): Unspecified string extents retain absolute resident addresses.
@@ -237,13 +242,15 @@ extern char ctr_sdata_s_printDividing[] asm("sdata_static+1456");
 extern char ctr_sdata_s_longInt[] asm("sdata_static+1460");
 // NOTE(aalhendi): Keep the four-byte quantity buffer absolute under G8.
 extern char ctr_sdata_s_spacebar[] asm("sdata_static+1464");
-extern __typeof__(sdata_static.TurboDisplayPos_Only1P) ctr_sdata_TurboDisplayPos_Only1P asm("sdata_static+828");
+// UI_RenderFrame_Racing's score and time-crate formats, reached by lui as retail does
 extern char ctr_sdata_s_subtractLongInt[] asm("sdata_static+1476");
 extern char ctr_sdata_s_additionLongInt[] asm("sdata_static+1484");
 extern char ctr_sdata_s_subtractInt[] asm("sdata_static+1492");
+// and its turbo counter formats
 extern char ctr_sdata_s_999[] asm("sdata_static+1496");
 extern char ctr_sdata_s_intSpace[] asm("sdata_static+1504");
 extern char ctr_sdata_s_str[] asm("sdata_static+1508");
+extern __typeof__(sdata_static.TurboDisplayPos_Only1P) ctr_sdata_TurboDisplayPos_Only1P asm("sdata_static+828");
 extern struct MetaDataCHAR ctr_characterMetadata[16] asm(RETAIL_CHARACTER_METADATA_ASM_NAME);
 extern s16 ctr_characterIDs[8] asm(RETAIL_CHARACTER_IDS_ASM_NAME);
 // NOTE(aalhendi): The owned HUD-layout pointer table is indexed by player count minus one.
@@ -257,7 +264,6 @@ extern struct AdventureCup ctr_data_AdvCups[5] asm("data+14196");
 extern s16 ctr_data_rankIconsCurr[8] asm("data+22824");
 extern __typeof__(data.rankIconsDesired) ctr_data_rankIconsDesired asm("data+22808");
 extern s16 ctr_data_rankIconsTransitionTimer[8] asm("data+22840");
-extern s16 ctr_data_EndOfRace_Camera_Size[] asm("data+1552");
 extern s32 ctr_data_RelicTime[54] asm("data+22944");
 extern Point ctr_data_speedometerBG_vertData[2][14] asm("data+23244");
 extern u16 ctr_sdata_finalLapTextTimer[4] asm("sdata_static+820");
