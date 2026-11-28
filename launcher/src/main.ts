@@ -279,6 +279,14 @@ async function activate(r: Row, dir: 1 | -1) {
       return void startTask(false, true);
     case "log":
       return void api.showLog().catch((e) => say(String(e)));
+    case "openmods":
+      try {
+        v = await api.openMods();
+        update();
+      } catch (e) {
+        say(String(e));
+      }
+      return;
     case "quit":
       return askQuit();
     case "back":

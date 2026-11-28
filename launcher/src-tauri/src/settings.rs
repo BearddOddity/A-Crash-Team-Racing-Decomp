@@ -64,6 +64,8 @@ pub struct Settings {
     pub vibration: bool,
     pub fov: i32,
     pub camera_distance: i32,
+    /// Mods the game reads, folder names under the data folder's mods\, in order (a later one wins).
+    pub mods: Vec<String>,
     /// Extras, off unless the player turns them on: [extras] in ctr_native.ini (platform/native_extras.c).
     pub skip_intro: bool,
     pub unlock_all: bool,
@@ -89,6 +91,27 @@ pub fn default_resolution(work_w: i32, work_h: i32) -> (i32, i32) {
         .find(|r| r.w <= work_w && r.h + 40 <= work_h && r.aspect != "21:9" && r.aspect != "4:3")
         .map(|r| (r.w, r.h))
         .unwrap_or((RESOLUTIONS[0].w, RESOLUTIONS[0].h))
+}
+
+/// A mod is a folder right under mods\: no path, nothing the game's list splits on.
+pub fn is_mod_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && !name.contains("..")
+        && !name.chars().any(|c| matches!(c, '/' | '\\' | ':' | ',' | ';' | '#' | '\r' | '\n'))
+}
+
+/// The mod folders under `dir`, sorted.
+pub fn find_mods(dir: &std::path::Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut mods: Vec<String> = entries
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| is_mod_name(n))
+        .collect();
+    mods.sort_by_key(|n| n.to_lowercase());
+    mods
 }
 
 fn choice(ini: &Ini, section: &str, key: &str, words: &[&str], default: usize) -> usize {
@@ -125,6 +148,10 @@ impl Settings {
             vibration: ini.get_bool("input", "vibration", true),
             fov: ini.get_int("camera", "fov", FOV.2 as i64) as i32,
             camera_distance: ini.get_int("camera", "camera_distance", CAMERA_DISTANCE.2 as i64) as i32,
+            mods: ini
+                .get("mods", "mods")
+                .map(|v| v.split(',').map(|m| m.trim().to_string()).filter(|m| is_mod_name(m)).collect())
+                .unwrap_or_default(),
             skip_intro: ini.get_bool("extras", "skip_intro", false),
             unlock_all: ini.get_bool("extras", "unlock_all", false),
             cheat_wumpa: ini.get_bool("extras", "cheat_wumpa", false),
@@ -178,6 +205,9 @@ impl Settings {
             self.width = RESOLUTIONS[0].w;
             self.height = RESOLUTIONS[0].h;
         }
+        self.mods.retain(|m| is_mod_name(m));
+        let mut seen = std::collections::HashSet::new();
+        self.mods.retain(|m| seen.insert(m.to_lowercase()));
         if !self.keyboard && !self.controller {
             self.keyboard = true;
         }
@@ -208,6 +238,7 @@ impl Settings {
         ini.set("graphics", "render_scale", &scale);
         ini.set("camera", "fov", &self.fov.to_string());
         ini.set("camera", "camera_distance", &self.camera_distance.to_string());
+        ini.set("mods", "mods", &self.mods.join(", "));
         ini.set("extras", "skip_intro", b(self.skip_intro));
         ini.set("extras", "unlock_all", b(self.unlock_all));
         ini.set("extras", "cheat_wumpa", b(self.cheat_wumpa));
@@ -260,6 +291,26 @@ mod tests {
         assert_eq!(out.get("extras", "skip_intro").as_deref(), Some("1"));
         assert_eq!(out.get("extras", "cheat_one_lap").as_deref(), Some("1"));
         assert_eq!(Settings::load(&out, (1, 1)), s);
+    }
+
+    #[test]
+    fn mods_round_trip_and_stay_folder_names() {
+        let ini = Ini::parse("[mods]\nmods = HD Karts, ..\\evil, Night, HD Karts\n");
+        let mut s = Settings::load(&ini, (1920, 1080));
+        assert_eq!(s.mods, vec!["HD Karts", "Night"]);
+        s.mods.push("hd karts".into());
+        s.mods.push("../up".into());
+        s.tidy();
+        assert_eq!(s.mods, vec!["HD Karts", "Night"]);
+        let mut out = Ini::parse("");
+        s.save(&mut out);
+        assert_eq!(out.get("mods", "mods").as_deref(), Some("HD Karts, Night"));
+        let dir = std::env::temp_dir().join(format!("ctr-mods-test-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("b mod")).unwrap();
+        std::fs::create_dir_all(dir.join("A")).unwrap();
+        std::fs::write(dir.join("bigfile.txt"), "000=x").unwrap();
+        assert_eq!(find_mods(&dir), vec!["A", "b mod"]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

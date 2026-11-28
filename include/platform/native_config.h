@@ -55,6 +55,12 @@ struct NativeConfig
 	// 90 by default (split screen views scale with it), and its distance behind the kart in percent.
 	int fov;
 	int cameraDistance;
+
+	// Mods (platform/native_mods.c): the folders under mods/ to read, comma separated, a later one winning.
+	// Empty: the game reads only the disc.
+	char mods[512];
+	// Where the mod folders are: mods/ beside the game by default; the launcher names its data folder's.
+	char modsDir[512];
 };
 
 #define NATIVE_CONFIG_FOV_DEFAULT 90

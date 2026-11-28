@@ -51,6 +51,8 @@ export interface Settings {
   cheat_one_lap: boolean;
   cheat_super_hard: boolean;
   cheat_hard_adventure: boolean;
+  /** mods the game reads, folder names under the data folder's mods\, in order (a later one wins) */
+  mods: string[];
 }
 
 export interface Resolution {
@@ -82,6 +84,8 @@ export interface View {
   busy: boolean;
   has_log: boolean;
   has_game: boolean;
+  /** the mod folders found under the data folder's mods\ */
+  mods_found: string[];
   version: string;
 }
 
@@ -103,6 +107,7 @@ export interface Backend {
   start(play: boolean, clean: boolean): Promise<void>;
   cancel(): Promise<void>;
   showLog(): Promise<void>;
+  openMods(): Promise<View>;
   quit(): Promise<void>;
   pickDisc(): Promise<string | null>;
   pickCover(): Promise<string | null>;
@@ -125,6 +130,7 @@ function tauriBackend(): Backend {
     start: (play, clean) => invoke<void>("start", { play, clean }),
     cancel: () => invoke<void>("cancel"),
     showLog: () => invoke<void>("show_log"),
+    openMods: () => invoke<View>("open_mods"),
     quit: () => invoke<void>("quit"),
     pickDisc: async () =>
       picked(
