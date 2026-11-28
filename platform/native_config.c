@@ -21,6 +21,8 @@ void NativeConfig_SetDefaults(struct NativeConfig *config)
 	config->widescreen = 0;
 #endif
 	config->fullscreen = 0;
+	config->trueWidescreen = 1;
+	config->hudWidescreen = 1;
 	config->keyboard = 1;
 	config->controller = 1;
 	config->xboxControllers = 1;
@@ -34,10 +36,17 @@ void NativeConfig_SetDefaults(struct NativeConfig *config)
 	config->textureFilter = 0;
 	config->brightness = 0;
 	config->integerScale = 0;
+	config->dither = NATIVE_DITHER_PS1;
 	config->renderScale = 1;
 	config->skipIntro = 0;
 	config->unlockAll = 0;
 	config->cheats = 0;
+	config->fov = NATIVE_CONFIG_FOV_DEFAULT;
+	config->cameraDistance = 100;
+	config->mods[0] = '\0';
+	config->skins[0] = '\0';
+	config->costumes[0] = '\0';
+	snprintf(config->modsDir, sizeof(config->modsDir), "%s", "mods");
 }
 
 const char *const g_nativeCheatKeys[NATIVE_CHEAT_COUNT] = {
@@ -125,8 +134,9 @@ static int NativeConfig_ParseSigned(const char *value, int *out)
 
 static const char *const s_upscaleWords[] = {"sharp", "smooth", "fsr"};
 static const char *const s_aaWords[] = {"off", "fxaa"};
-static const char *const s_crtWords[] = {"off", "scanlines", "curved"};
+static const char *const s_crtWords[] = {"off", "scanlines", "curved", "true"};
 static const char *const s_sharpWords[] = {"low", "medium", "high"};
+static const char *const s_ditherWords[] = {"off", "ps1", "fine"};
 
 static int NativeConfig_ParseResolution(const char *value, int *width, int *height)
 {
@@ -207,7 +217,7 @@ static void NativeConfig_SetKey(struct NativeConfig *config, const char *key, co
 	}
 	else if (NativeConfig_EqualsNoCase(key, "crt"))
 	{
-		NativeConfig_ParseChoice(value, s_crtWords, 3, &config->crt);
+		NativeConfig_ParseChoice(value, s_crtWords, 4, &config->crt);
 	}
 	else if (NativeConfig_EqualsNoCase(key, "texture_filter"))
 	{
@@ -224,10 +234,53 @@ static void NativeConfig_SetKey(struct NativeConfig *config, const char *key, co
 	else if (NativeConfig_EqualsNoCase(key, "render_scale"))
 	{
 		int number;
-		if (NativeConfig_ParseInt(value, &number))
+		if (NativeConfig_EqualsNoCase(value, "native"))
+		{
+			config->renderScale = NATIVE_CONFIG_RENDER_SCALE_NATIVE;
+		}
+		else if (NativeConfig_ParseInt(value, &number))
 		{
 			config->renderScale = number;
 		}
+	}
+	else if (NativeConfig_EqualsNoCase(key, "mods_dir"))
+	{
+		if (value[0] != '\0')
+		{
+			snprintf(config->modsDir, sizeof(config->modsDir), "%s", value);
+		}
+	}
+	else if (NativeConfig_EqualsNoCase(key, "costumes"))
+	{
+		snprintf(config->costumes, sizeof(config->costumes), "%s", value);
+	}
+	else if (NativeConfig_EqualsNoCase(key, "skins"))
+	{
+		snprintf(config->skins, sizeof(config->skins), "%s", value);
+	}
+	else if (NativeConfig_EqualsNoCase(key, "mods"))
+	{
+		snprintf(config->mods, sizeof(config->mods), "%s", value);
+	}
+	else if (NativeConfig_EqualsNoCase(key, "dither"))
+	{
+		NativeConfig_ParseChoice(value, s_ditherWords, 3, &config->dither);
+	}
+	else if (NativeConfig_EqualsNoCase(key, "hud_widescreen"))
+	{
+		NativeConfig_ParseBool(value, &config->hudWidescreen);
+	}
+	else if (NativeConfig_EqualsNoCase(key, "true_widescreen"))
+	{
+		NativeConfig_ParseBool(value, &config->trueWidescreen);
+	}
+	else if (NativeConfig_EqualsNoCase(key, "fov"))
+	{
+		NativeConfig_ParseInt(value, &config->fov);
+	}
+	else if (NativeConfig_EqualsNoCase(key, "camera_distance"))
+	{
+		NativeConfig_ParseInt(value, &config->cameraDistance);
 	}
 	else if (NativeConfig_EqualsNoCase(key, "skip_intro"))
 	{
@@ -270,7 +323,7 @@ static char *NativeConfig_Trim(char *s)
 
 int NativeConfig_ParseText(struct NativeConfig *config, const char *text)
 {
-	char line[512];
+	char line[1100];
 	const char *p = text;
 
 	while (*p != '\0')
@@ -436,7 +489,22 @@ void NativeConfig_ApplyArgs(struct NativeConfig *config, int argc, char **argv)
 		}
 		else if ((strcmp(arg, "--crt") == 0) && (next != NULL))
 		{
-			NativeConfig_ParseChoice(next, s_crtWords, 3, &config->crt);
+			NativeConfig_ParseChoice(next, s_crtWords, 4, &config->crt);
+			i++;
+		}
+		else if (strcmp(arg, "--no-mods") == 0)
+		{
+			config->mods[0] = '\0';
+			config->skins[0] = '\0';
+			config->costumes[0] = '\0';
+		}
+		else if (strcmp(arg, "--stretch") == 0)
+		{
+			config->trueWidescreen = 0;
+		}
+		else if ((strcmp(arg, "--fov") == 0) && (next != NULL))
+		{
+			NativeConfig_ParseInt(next, &config->fov);
 			i++;
 		}
 		else if (strcmp(arg, "--skip-intro") == 0)
@@ -449,6 +517,12 @@ void NativeConfig_ApplyArgs(struct NativeConfig *config, int argc, char **argv)
 			config->skipIntro = 0;
 			config->unlockAll = 0;
 			config->cheats = 0;
+			config->fov = NATIVE_CONFIG_FOV_DEFAULT;
+			config->cameraDistance = 100;
+			config->trueWidescreen = 0;
+			config->mods[0] = '\0';
+			config->skins[0] = '\0';
+			config->costumes[0] = '\0';
 		}
 		else if ((strcmp(arg, "--render-scale") == 0) && (next != NULL))
 		{
@@ -534,7 +608,19 @@ void NativeConfig_Clamp(struct NativeConfig *config)
 	{
 		config->brightness = 2;
 	}
-	if (config->renderScale < 1)
+	if ((config->fov < NATIVE_CONFIG_FOV_MIN) || (config->fov > NATIVE_CONFIG_FOV_MAX))
+	{
+		config->fov = (config->fov < NATIVE_CONFIG_FOV_MIN) ? NATIVE_CONFIG_FOV_MIN : NATIVE_CONFIG_FOV_MAX;
+	}
+	if (config->cameraDistance < NATIVE_CONFIG_CAMERA_DISTANCE_MIN)
+	{
+		config->cameraDistance = NATIVE_CONFIG_CAMERA_DISTANCE_MIN;
+	}
+	if (config->cameraDistance > NATIVE_CONFIG_CAMERA_DISTANCE_MAX)
+	{
+		config->cameraDistance = NATIVE_CONFIG_CAMERA_DISTANCE_MAX;
+	}
+	if (config->renderScale < 0)
 	{
 		config->renderScale = 1;
 	}

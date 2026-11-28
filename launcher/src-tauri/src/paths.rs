@@ -62,6 +62,11 @@ impl Paths {
         }
     }
 
+    /// Mod folders the game reads (platform/native_mods.c), beside the game's data.
+    pub fn mods_dir(&self) -> PathBuf {
+        self.data_root.join("mods")
+    }
+
     pub fn assets(&self) -> PathBuf {
         self.data_root.join("assets")
     }

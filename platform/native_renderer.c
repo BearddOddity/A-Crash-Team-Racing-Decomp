@@ -108,10 +108,13 @@ struct NativeRenderTarget
 
 global_variable struct NativeRenderTarget s_mainRenderTarget;
 // Internal resolution: the main target is the PS1 display size times g_nativeConfig.renderScale (1 = the
-// PlayStation's own). s_boundTargetScale is the scale of the framebuffer drawn to now: scissor and clear boxes
+// PlayStation's own). s_boundScaleX/Y are the scale of the framebuffer drawn to now: scissor and clear boxes
 // are given in PS1 display pixels and are multiplied by it. s_presentMainTarget: the frame being presented is the
 // main target at that scale, not its PS1-sized VRAM copy.
-global_variable int s_boundTargetScale = 1;
+// With render_scale = native (0) the main target is the size the frame is shown at instead, so the scale is a
+// fraction and differs across and down: s_boundScaleX and s_boundScaleY.
+global_variable float s_boundScaleX = 1.0f;
+global_variable float s_boundScaleY = 1.0f;
 global_variable int s_presentMainTarget = 0;
 global_variable struct NativeRenderTarget s_offscreenRenderTarget;
 
@@ -460,6 +463,12 @@ internal void NativeRenderer_SetPresentationAspect(int width, int height)
 	s_presentAspectH = height / divisor;
 }
 
+void NativeRenderer_GetPresentAspect(int *width, int *height)
+{
+	*width = s_presentAspectW;
+	*height = s_presentAspectH;
+}
+
 void NativeRenderer_SetAspect(int width, int height)
 {
 	NativeRenderer_SetPresentationAspect(width, height);
@@ -588,15 +597,28 @@ internal void NativeRenderer_BindMainRenderTarget(void)
 		height = activeDrawEnv.clip.h;
 	}
 
-	const int scale = NativeRenderer_GetRenderScale();
-	NativeRenderer_EnsureRenderTarget(&s_mainRenderTarget, width * scale, height * scale);
+	int targetW = width * NativeRenderer_GetRenderScale();
+	int targetH = height * NativeRenderer_GetRenderScale();
+	if (g_nativeConfig.renderScale == 0)
+	{
+		// Native: as many pixels as the frame covers on the screen, never fewer than the PS1's.
+		targetW = (s_presentViewport.w > width) ? s_presentViewport.w : width;
+		targetH = (s_presentViewport.h > height) ? s_presentViewport.h : height;
+	}
+	NativeRenderer_EnsureRenderTarget(&s_mainRenderTarget, targetW, targetH);
 	glBindFramebuffer(GL_FRAMEBUFFER, s_mainRenderTarget.framebuffer);
-	s_boundTargetScale = scale;
+	s_boundScaleX = (float)s_mainRenderTarget.width / (float)width;
+	s_boundScaleY = (float)s_mainRenderTarget.height / (float)height;
 }
 
 int NativeRenderer_GetRenderScale(void)
 {
 	return g_nativeConfig.renderScale > 1 ? g_nativeConfig.renderScale : 1;
+}
+
+int NativeRenderer_UsesMainTarget(void)
+{
+	return (g_nativeConfig.renderScale > 1) || (g_nativeConfig.renderScale == 0);
 }
 
 internal void NativeRenderer_DrawVRAMRegion(int x, int y, int width, int height)
@@ -618,7 +640,18 @@ internal void NativeRenderer_LoadRenderTargetFromVRAM(struct NativeRenderTarget 
 
 	NativeRenderer_UpdateVRAM();
 	glBindFramebuffer(GL_FRAMEBUFFER, target->framebuffer);
-	s_boundTargetScale = (target == &s_mainRenderTarget) ? NativeRenderer_GetRenderScale() : 1;
+	if (target == &s_mainRenderTarget)
+	{
+		const int dispW = (activeDispEnv.disp.w > 0) ? activeDispEnv.disp.w : activeDrawEnv.clip.w;
+		const int dispH = (activeDispEnv.disp.h > 0) ? activeDispEnv.disp.h : activeDrawEnv.clip.h;
+		s_boundScaleX = (dispW > 0) ? (float)target->width / (float)dispW : 1.0f;
+		s_boundScaleY = (dispH > 0) ? (float)target->height / (float)dispH : 1.0f;
+	}
+	else
+	{
+		s_boundScaleX = 1.0f;
+		s_boundScaleY = 1.0f;
+	}
 	glDisable(GL_BLEND);
 	glDisable(GL_SCISSOR_TEST);
 	glDisable(GL_STENCIL_TEST);
@@ -798,8 +831,11 @@ GLint u_psxTextureOutputStpLoc;
 	"		+2.0,  -2.0,  +3.0,  -1.0,\n"                              \
 	"		-3.0,  +1.0,  -4.0,  +0.0,\n"                              \
 	"		+3.0,  -1.0,  +2.0,  -2.0) / 255.0;\n"                     \
+	"	uniform int ditherMode;\n"                                 \
 	"	vec4 dither(vec4 color) {\n"                                \
-	"		ivec2 dc = ivec2(mod(floor(v_ditherCoord), 4.0));\n"       \
+	"		if(ditherMode == 0) { return color; }\n"                  \
+	"		vec2 dp = (ditherMode == 2) ? gl_FragCoord.xy : v_ditherCoord;\n" \
+	"		ivec2 dc = ivec2(mod(floor(dp), 4.0));\n"                \
 	"		color.xyz += vec3(c_dither[dc.x][dc.y] * v_texcoord.w);\n" \
 	"		return color;\n"                                           \
 	"	}\n"
@@ -1093,6 +1129,18 @@ internal void NativeRenderer_CompilePSXShader(GTEShader *sh, const char *source)
 	sh->psxSemiTransPassLoc = glGetUniformLocation(sh->shader, "psxSemiTransPass");
 	sh->psxDrawMaskSetLoc = glGetUniformLocation(sh->shader, "psxDrawMaskSet");
 	sh->psxTextureOutputStpLoc = glGetUniformLocation(sh->shader, "psxTextureOutputStp");
+
+	// Graphics' dithering, fixed for the run: 0 off, 1 the PS1's 4x4 pattern on its own pixels, 2 the same pattern
+	// on the screen's pixels (finer at high resolutions).
+	const GLint ditherModeLoc = glGetUniformLocation(sh->shader, "ditherMode");
+	if (ditherModeLoc >= 0)
+	{
+		GLint previous = 0;
+		glGetIntegerv(GL_CURRENT_PROGRAM, &previous);
+		glUseProgram(sh->shader);
+		glUniform1i(ditherModeLoc, g_nativeConfig.dither);
+		glUseProgram((GLuint)previous);
+	}
 }
 
 internal void NativeRenderer_InitialisePSXShaders(void)
@@ -1375,8 +1423,8 @@ void NativeRenderer_SetupClipMode(const RECT16 *rect, const DISPENV *displayEnv,
 	const float crw = clipRectW * viewportW;
 	const float crh = clipRectH * viewportH;
 
-	const float s = (float)s_boundTargetScale;
-	glScissor(crx * s, (flipOffset - cry) * s, crw * s, crh * s);
+	glScissor((GLint)(crx * s_boundScaleX + 0.5f), (GLint)((flipOffset - cry) * s_boundScaleY + 0.5f), (GLsizei)(crw * s_boundScaleX + 0.5f),
+	          (GLsizei)(crh * s_boundScaleY + 0.5f));
 }
 
 internal void NativeRenderer_SetShader(const ShaderID shader)
@@ -1746,8 +1794,8 @@ void NativeRenderer_Clear(int x, int y, int w, int h, u8 r, u8 g, u8 b)
 	glGetIntegerv(GL_SCISSOR_BOX, previousScissorBox);
 
 	glEnable(GL_SCISSOR_TEST);
-	glScissor(scissorX * s_boundTargetScale, scissorY * s_boundTargetScale, scissorW * s_boundTargetScale,
-	          scissorH * s_boundTargetScale);
+	glScissor((GLint)(scissorX * s_boundScaleX + 0.5f), (GLint)(scissorY * s_boundScaleY + 0.5f), (GLsizei)(scissorW * s_boundScaleX + 0.5f),
+	          (GLsizei)(scissorH * s_boundScaleY + 0.5f));
 	glClearColor(NativeRenderer_PSXColorComponentFloat(r), NativeRenderer_PSXColorComponentFloat(g), NativeRenderer_PSXColorComponentFloat(b), 0.0f);
 	glClear(GL_COLOR_BUFFER_BIT);
 
@@ -1999,7 +2047,8 @@ internal void NativeRenderer_GpuPackTextureToVRAM(TextureID sourceTexture, int x
 	if (s_previousOffscreenState)
 	{
 		glBindFramebuffer(GL_FRAMEBUFFER, s_offscreenRenderTarget.framebuffer);
-		s_boundTargetScale = 1;
+		s_boundScaleX = 1.0f;
+		s_boundScaleY = 1.0f;
 		glViewport(0, 0, s_offscreenRenderTarget.width, s_offscreenRenderTarget.height);
 	}
 	else
@@ -2316,7 +2365,7 @@ global_variable const char *ctr_post_final_shader = NATIVE_POST_VERTEX
 	"uniform vec2 inSize;\n"  // the texture read here
 	"uniform vec2 srcSize;\n" // the PSX frame (for scanlines)
 	"uniform float rcas;\n"   // 0 off, else exp2(-sharpness stops)
-	"uniform int crt;\n"      // 0 off, 1 scanlines, 2 curved
+	"uniform int crt;\n"      // 0 off, 1 scanlines, 2 curved, 3 true CRT
 	"uniform float gamma;\n"
 	"vec3 load(ivec2 p) { return texelFetch(s_texture, clamp(p, ivec2(0), ivec2(inSize) - 1), 0).rgb; }\n"
 	"vec3 sharpened(vec2 uv) {\n"
@@ -2332,14 +2381,51 @@ global_variable const char *ctr_post_final_shader = NATIVE_POST_VERTEX
 	"\tfloat lobe = max(-(0.25 - (1.0 / 16.0)), min(max(lobeRGB.r, max(lobeRGB.g, lobeRGB.b)), 0.0)) * rcas;\n"
 	"\treturn (lobe * (b + d + f + h) + e) / (4.0 * lobe + 1.0);\n"
 	"}\n"
+	// True CRT: the picture as a TV's electron beam draws it, in linear light. Each of the PSX frame's lines is
+	// a beam softened across (a TV's limited bandwidth) and a Gaussian down, wider where it is brighter, so dark
+	// lines show the black between them and bright ones bloom into it; an aperture grille of the screen's own
+	// pixels, a little glow around the bright parts, a curved screen with rounded corners.
+	"vec3 crtLinear(vec2 p) { vec3 c = texture2D(s_texture, p).rgb; return c * c; }\n"
+	"vec3 crtLine(float x, float line) {\n"
+	"\tfloat y = (line + 0.5) / srcSize.y;\n"
+	"\tfloat dx = 0.6 / srcSize.x;\n"
+	"\treturn crtLinear(vec2(x - dx, y)) * 0.25 + crtLinear(vec2(x, y)) * 0.5 + crtLinear(vec2(x + dx, y)) * 0.25;\n"
+	"}\n"
+	"vec3 crtBeam(vec3 color, float distance) {\n"
+	"\tvec3 sigma = mix(vec3(0.24), vec3(0.46), sqrt(clamp(color, 0.0, 1.0)));\n"
+	"\tvec3 d = vec3(distance) / sigma;\n"
+	"\treturn color * exp(-0.5 * d * d) / (sigma * 2.5066);\n"
+	"}\n"
+	"vec3 trueCrt(vec2 uv) {\n"
+	"\tfloat pos = uv.y * srcSize.y - 0.5;\n"
+	"\tfloat line = floor(pos);\n"
+	"\tfloat f = pos - line;\n"
+	"\tvec3 light = crtBeam(crtLine(uv.x, line), f) + crtBeam(crtLine(uv.x, line + 1.0), 1.0 - f);\n"
+	"\tvec2 g = vec2(2.5 / srcSize.x, 2.5 / srcSize.y);\n"
+	"\tvec3 glow = crtLinear(uv + vec2(g.x, 0.0)) + crtLinear(uv - vec2(g.x, 0.0)) + crtLinear(uv + vec2(0.0, g.y)) + crtLinear(uv - vec2(0.0, g.y));\n"
+	"\tlight += glow * 0.02;\n"
+	"\tint m = int(mod(gl_FragCoord.x, 3.0));\n"
+	"\tvec3 mask = vec3(0.72);\n"
+	"\tif (m == 0) mask.r = 1.0; else if (m == 1) mask.g = 1.0; else mask.b = 1.0;\n"
+	"\tlight *= mask * 1.22;\n"
+	"\treturn sqrt(clamp(light, 0.0, 1.0));\n"
+	"}\n"
 	"void main() {\n"
 	"\tvec2 uv = v_uv;\n"
-	"\tif (crt == 2) {\n"
+	"\tif (crt >= 2) {\n"
 	"\t\tvec2 c = uv * 2.0 - 1.0;\n"
 	"\t\tc.x *= 1.0 + c.y * c.y * 0.045;\n"
 	"\t\tc.y *= 1.0 + c.x * c.x * 0.065;\n"
 	"\t\tuv = c * 0.5 + 0.5;\n"
 	"\t\tif (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) { fragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }\n"
+	"\t}\n"
+	"\tif (crt == 3) {\n"
+	"\t\tvec2 corner = max(abs(uv * 2.0 - 1.0) - vec2(0.94), vec2(0.0));\n"
+	"\t\tfloat edge = 1.0 - smoothstep(0.045, 0.06, length(corner));\n"
+	"\t\tfloat vig = 16.0 * uv.x * uv.y * (1.0 - uv.x) * (1.0 - uv.y);\n"
+	"\t\tvec3 tv = trueCrt(uv) * pow(clamp(vig, 0.0, 1.0), 0.12) * edge;\n"
+	"\t\tfragColor = vec4(pow(clamp(tv, 0.0, 1.0), vec3(gamma)), 1.0);\n"
+	"\t\treturn;\n"
 	"\t}\n"
 	"\tvec3 color = (rcas > 0.0) ? sharpened(uv) : texture2D(s_texture, uv).rgb;\n"
 	"\tif (crt != 0) {\n"
@@ -2531,7 +2617,8 @@ internal int NativeRenderer_PresentPostFx(int displayX, int displayY, int displa
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 	}
-	s_boundTargetScale = 1;
+	s_boundScaleX = 1.0f;
+		s_boundScaleY = 1.0f;
 	glBindTexture(GL_TEXTURE_2D, 0);
 	glEnable(GL_STENCIL_TEST);
 	return 1;
@@ -2590,7 +2677,8 @@ void NativeRenderer_PresentVRAMRect(int displayX, int displayY, int displayW, in
 			NativeRenderer_DrawVRAMRegion(displayX, displayY, displayW, displayH);
 		}
 		glBindFramebuffer(GL_FRAMEBUFFER, 0);
-		s_boundTargetScale = 1;
+		s_boundScaleX = 1.0f;
+		s_boundScaleY = 1.0f;
 	}
 	glBindVertexArray(0);
 

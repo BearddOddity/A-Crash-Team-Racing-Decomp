@@ -64,6 +64,10 @@ struct View {
     busy: bool,
     has_log: bool,
     has_game: bool,
+    /// The mod folders under the data folder's mods\.
+    mods_found: Vec<String>,
+    /// The skin folders under mods\, each with the racer it dresses.
+    skins_found: Vec<settings::Skin>,
     version: &'static str,
 }
 
@@ -84,6 +88,8 @@ fn view(app: &Shared) -> View {
         busy: app.busy.load(Ordering::SeqCst),
         has_log: app.paths.newest_log().is_some(),
         has_game: app.paths.game_exe().is_some(),
+        mods_found: settings::find_mods(&app.paths.mods_dir()),
+        skins_found: settings::find_skins(&app.paths.mods_dir()),
         version: env!("CARGO_PKG_VERSION"),
     }
 }
@@ -152,9 +158,48 @@ fn save_settings(app: State<'_, App>, settings: Settings) -> View {
     s.tidy();
     let mut ini = Ini::load(&app.paths.game_ini);
     s.save(&mut ini);
+    settings::write_mods_folder(&mut ini, &s, &app.paths.mods_dir());
     let _ = ini.save(&app.paths.game_ini);
     app.inner.lock().unwrap().settings = s;
     view(&app)
+}
+
+/// What the mods folder holds, written there the first time it is opened (never over the player's own).
+const MODS_README: &str = "\
+Crash Team Racing mods
+======================
+
+Every mod is opt-in: turn it on in the launcher's Settings > Mods. Your disc is never changed:
+a mod is read beside it while you play, and with every mod off you play the original game.
+
+A mod that replaces files: a folder in here holding them, named as CTR-tools extracts them
+(bigfile.txt in this folder lists the names), or bigfile\\NNN.bin by BIGFILE index.
+Turned-on mods load in order, a later one winning.
+
+A skin or costume: a folder in here holding
+  mod.ini     kind = skin
+              character = crash   (crash, cortex, tiny, coco, ngin, dingo, polar, pura,
+                                   pinstripe, papu, roo, joe, ntropy, pen, fake, oxide)
+              name = Gold Crash
+  model.ctr   the racer's model, as CTR-tools writes a .ctr
+Pick it per racer in Settings > Mods; Original puts the disc's racer back.
+With Costumes in game on, L1 / R1 on the character select screen tries every skin on too.
+";
+
+#[tauri::command]
+fn open_mods(app: State<'_, App>) -> Result<View, String> {
+    let dir = app.paths.mods_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not make the mods folder: {e}"))?;
+    let readme = dir.join("README.txt");
+    if !readme.exists() {
+        let _ = std::fs::write(&readme, MODS_README);
+    }
+    // The game reads it from where the launcher says, wherever the build runs from.
+    let mut ini = Ini::load(&app.paths.game_ini);
+    ini.set("mods", "mods_dir", &dir.display().to_string());
+    let _ = ini.save(&app.paths.game_ini);
+    open_with_default(&dir).map_err(|e| format!("Could not open the mods folder: {e}"))?;
+    Ok(view(&app))
 }
 
 #[tauri::command]
@@ -311,6 +356,7 @@ fn run(paths: Paths) -> tauri::Result<()> {
             choose_disc,
             set_cover,
             save_settings,
+            open_mods,
             start,
             cancel,
             show_log,

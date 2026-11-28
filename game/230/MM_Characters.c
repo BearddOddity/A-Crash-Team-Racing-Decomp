@@ -1,5 +1,9 @@
 #include <common.h>
 
+#if defined(CTR_NATIVE) && defined(CTR_INTERNAL)
+#include <platform/native_skins.h>
+#endif
+
 enum
 {
 	MM_CHARACTER_SELECT_SCREEN_W = 0x200,
@@ -56,6 +60,9 @@ enum
 	MM_CHARACTER_SELECT_SELECTED_BORDER_SHRINK_W = 6,
 	MM_CHARACTER_SELECT_SELECTED_BORDER_SHRINK_H = 4,
 	MM_CHARACTER_SELECT_4P_NAME_BOTTOM_OFFSET = -6,
+#if defined(CTR_NATIVE) && defined(CTR_INTERNAL)
+	MM_CHARACTER_SELECT_COSTUME_ABOVE_NAME = 10,
+#endif
 	MM_CHARACTER_SELECT_COLOR_PHASE_FRAME_STEP = 0x100,
 	MM_CHARACTER_SELECT_COLOR_PHASE_PLAYER_STEP = 0x400,
 	MM_CHARACTER_SELECT_COLOR_TRIG_MASK = 0x3ff,
@@ -219,6 +226,18 @@ struct Model *MM_Characters_GetModelByName(const char *name)
 	struct Model **modelList;
 	struct Model *model;
 	struct Level *level1 = GAME_TRACKER->level1;
+#if defined(CTR_NATIVE) && defined(CTR_INTERNAL)
+	static int s_findingDiscModel;
+
+	// Native: the window shows the costume the player has picked (platform/native_skins.c).
+	if (!s_findingDiscModel && NativeSkins_Wears(name))
+	{
+		s_findingDiscModel = 1;
+		model = MM_Characters_GetModelByName(name);
+		s_findingDiscModel = 0;
+		return (struct Model *)NativeSkins_ForModel(name, model);
+	}
+#endif
 
 	model = NULL;
 
@@ -1019,6 +1038,17 @@ dontDrawSelectCharacter:
 
 		preInputCharacterMeta = &MM_ACTIVE_CHARACTER_SELECT_META[(s16)candidateIcon];
 
+#if defined(CTR_NATIVE) && defined(CTR_INTERNAL)
+		// Native: L1 / R1 tries on the highlighted racer's costumes, Original among them, until the player picks.
+		if ((MM_CHARACTER_SELECT_MENU_STATE == IN_MENU) && ((MM_GAME_BUTTON_TAPS[playerIndex] & (BTN_L1 | BTN_R1)) != 0) &&
+		    ((((s32)(s16)MM_CHARACTER_SELECT_FLAGS >> playerIndex) & 1) == 0) &&
+		    NativeSkins_Cycle(GAME_CHARACTER_METADATA[preInputCharacterMeta->characterID].name_Debug,
+		                      ((MM_GAME_BUTTON_TAPS[playerIndex] & BTN_R1) != 0) ? 1 : -1))
+		{
+			OtherFX_Play(0, 1);
+		}
+#endif
+
 		if ((MM_CHARACTER_SELECT_MENU_STATE == IN_MENU) &&
 		    // If you press the D-Pad, or Cross, Square, Triangle, Circle
 		    (((button = MM_GAME_BUTTON_TAPS[playerIndex]) & (MM_CHARACTER_SELECT_INPUT_DPAD | MM_CHARACTER_SELECT_INPUT_MENU)) != 0))
@@ -1517,6 +1547,17 @@ outerPlayerLoopComplete:
 
 				// draw string
 				DecalFont_DrawLine(*characterNameSlot, namePosX, namePosY, fontType, (JUSTIFY_CENTER | ORANGE));
+#if defined(CTR_NATIVE) && defined(CTR_INTERNAL)
+				{
+					// Native: the costume this racer wears, over its name, when it has any to pick from.
+					const char *costume = NativeSkins_WornLabel(GAME_CHARACTER_METADATA[preInputCharacterMeta->characterID].name_Debug);
+					if (costume != NULL)
+					{
+						DecalFont_DrawLine((char *)costume, namePosX, namePosY - MM_CHARACTER_SELECT_COSTUME_ABOVE_NAME, FONT_SMALL,
+						                   (JUSTIFY_CENTER | WHITE));
+					}
+				}
+#endif
 			}
 
 			// spin the character

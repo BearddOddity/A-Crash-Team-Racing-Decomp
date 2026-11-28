@@ -7,7 +7,8 @@ use crate::ini::Ini;
 pub const UPSCALE: [&str; 3] = ["sharp", "smooth", "fsr"];
 pub const SHARPNESS: [&str; 3] = ["low", "medium", "high"];
 pub const ANTIALIASING: [&str; 2] = ["off", "fxaa"];
-pub const CRT: [&str; 3] = ["off", "scanlines", "curved"];
+pub const CRT: [&str; 4] = ["off", "scanlines", "curved", "true"];
+pub const DITHER: [&str; 3] = ["off", "ps1", "fine"];
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq)]
 pub struct Resolution {
@@ -32,12 +33,21 @@ pub const RESOLUTIONS: [Resolution; 10] = [
 /// The game's own limit (NATIVE_CONFIG_MAX_RENDER_SCALE).
 pub const MAX_RENDER_SCALE: i32 = 8;
 
+/// The race camera's field of view in degrees (NATIVE_CONFIG_FOV_*): the PS1's 90 by default.
+pub const FOV: (i32, i32, i32) = (60, 120, 90);
+/// The race camera's distance behind the kart in percent (NATIVE_CONFIG_CAMERA_DISTANCE_*).
+pub const CAMERA_DISTANCE: (i32, i32, i32) = (50, 200, 100);
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Settings {
     pub width: i32,
     pub height: i32,
     pub fullscreen: bool,
     pub widescreen: bool,
+    /// With widescreen: the 3D sees more to the sides; false stretches the 4:3 picture.
+    pub true_widescreen: bool,
+    /// with true widescreen: the HUD keeps its shape, each piece in its corner (or stretches with the picture)
+    pub hud_widescreen: bool,
     pub vsync: bool,
     pub intscale: bool,
     pub upscale: usize,
@@ -46,6 +56,7 @@ pub struct Settings {
     pub crt: usize,
     pub brightness: i32,
     pub texfilter: bool,
+    pub dither: usize,
     /// Internal resolution: the 3D drawn at the PlayStation's size times this, 1 (its own) to 8.
     pub renderscale: i32,
     pub keyboard: bool,
@@ -53,6 +64,14 @@ pub struct Settings {
     pub xbox: bool,
     pub playstation: bool,
     pub vibration: bool,
+    pub fov: i32,
+    pub camera_distance: i32,
+    /// Mods the game reads, folder names under the data folder's mods\, in order (a later one wins).
+    pub mods: Vec<String>,
+    /// Skins put on their racers, folder names under mods\ (mod.ini kind = skin), in order (a later one wins).
+    pub skins: Vec<String>,
+    /// Costumes on the character select screen: L1 / R1 tries on every skin found for the highlighted racer.
+    pub costume_pick: bool,
     /// Extras, off unless the player turns them on: [extras] in ctr_native.ini (platform/native_extras.c).
     pub skip_intro: bool,
     pub unlock_all: bool,
@@ -80,6 +99,98 @@ pub fn default_resolution(work_w: i32, work_h: i32) -> (i32, i32) {
         .unwrap_or((RESOLUTIONS[0].w, RESOLUTIONS[0].h))
 }
 
+/// A mod is a folder right under mods\: no path, nothing the game's list splits on.
+pub fn is_mod_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && !name.contains("..")
+        && !name.chars().any(|c| matches!(c, '/' | '\\' | ':' | ',' | ';' | '#' | '\r' | '\n'))
+}
+
+/// The 16 racers a skin can dress, by the game's own names (platform/native_skins.c), in its order.
+pub const CHARACTERS: [&str; 16] = [
+    "crash", "cortex", "tiny", "coco", "ngin", "dingo", "polar", "pura", "pinstripe", "papu", "roo", "joe", "ntropy",
+    "pen", "fake", "oxide",
+];
+
+/// A skin folder found under mods\: a racer's model in place of the disc's, while it is turned on.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Skin {
+    /// the folder's name, as [mods] skins lists it
+    pub folder: String,
+    /// the racer it dresses, one of CHARACTERS
+    pub character: String,
+    /// mod.ini's name, else the folder's
+    pub name: String,
+}
+
+/// mod.ini's kind, character and name, lowercased but the name.
+fn read_mod_ini(dir: &std::path::Path, folder: &str) -> Option<(String, String, String)> {
+    let text = std::fs::read_to_string(dir.join(folder).join("mod.ini")).ok()?;
+    let (mut kind, mut character, mut name) = (String::new(), String::new(), String::new());
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with(';') || line.starts_with('#') {
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else { continue };
+        let v = v.trim().to_string();
+        match k.trim().to_ascii_lowercase().as_str() {
+            "kind" => kind = v.to_ascii_lowercase(),
+            "character" => character = v.to_ascii_lowercase(),
+            "name" => name = v,
+            _ => {}
+        }
+    }
+    Some((kind, character, name))
+}
+
+fn is_skin_kind(kind: &str) -> bool {
+    kind == "skin" || kind == "costume"
+}
+
+/// mod.ini's skin: kind = skin (or costume), character = one of CHARACTERS.
+fn read_skin(dir: &std::path::Path, folder: &str) -> Option<Skin> {
+    let (kind, character, name) = read_mod_ini(dir, folder)?;
+    if !is_skin_kind(&kind) || !CHARACTERS.contains(&character.as_str()) {
+        return None;
+    }
+    Some(Skin { folder: folder.to_string(), character, name: if name.is_empty() { folder.to_string() } else { name } })
+}
+
+fn mod_folders(dir: &std::path::Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut mods: Vec<String> = entries
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| is_mod_name(n))
+        .collect();
+    mods.sort_by_key(|n| n.to_lowercase());
+    mods
+}
+
+/// The mod folders under `dir` that replace the disc's files (no skin, a broken one either), sorted.
+pub fn find_mods(dir: &std::path::Path) -> Vec<String> {
+    mod_folders(dir).into_iter().filter(|m| !read_mod_ini(dir, m).is_some_and(|(kind, _, _)| is_skin_kind(&kind))).collect()
+}
+
+/// Where the game finds the mods, and the costumes it offers on the select screen: every skin found there now,
+/// when the player turned the costume pick on, else none.
+pub fn write_mods_folder(ini: &mut Ini, s: &Settings, dir: &std::path::Path) {
+    ini.set("mods", "mods_dir", &dir.display().to_string());
+    let costumes: Vec<String> =
+        if s.costume_pick { find_skins(dir).into_iter().map(|k| k.folder).collect() } else { Vec::new() };
+    ini.set("mods", "costumes", &costumes.join(", "));
+}
+
+/// The skin folders under `dir`, sorted by racer (the game's order), then by name.
+pub fn find_skins(dir: &std::path::Path) -> Vec<Skin> {
+    let mut skins: Vec<Skin> = mod_folders(dir).iter().filter_map(|m| read_skin(dir, m)).collect();
+    skins.sort_by_key(|s| (CHARACTERS.iter().position(|c| *c == s.character), s.name.to_lowercase()));
+    skins
+}
+
 fn choice(ini: &Ini, section: &str, key: &str, words: &[&str], default: usize) -> usize {
     ini.get(section, key)
         .and_then(|v| words.iter().position(|w| w.eq_ignore_ascii_case(v.trim())))
@@ -93,6 +204,8 @@ impl Settings {
             height: ini.get_int("video", "height", default.1 as i64) as i32,
             fullscreen: ini.get_bool("video", "fullscreen", false),
             widescreen: ini.get_bool("video", "widescreen", true),
+            true_widescreen: ini.get_bool("video", "true_widescreen", true),
+            hud_widescreen: ini.get_bool("video", "hud_widescreen", true),
             vsync: ini.get_bool("video", "vsync", false),
             intscale: ini.get_bool("graphics", "integer_scale", false),
             upscale: choice(ini, "graphics", "upscale", &UPSCALE, 0),
@@ -101,12 +214,27 @@ impl Settings {
             crt: choice(ini, "graphics", "crt", &CRT, 0),
             brightness: ini.get_int("graphics", "brightness", 0) as i32,
             texfilter: ini.get_bool("graphics", "texture_filter", false),
-            renderscale: ini.get_int("graphics", "render_scale", 1) as i32,
+            dither: choice(ini, "graphics", "dither", &DITHER, 1),
+            renderscale: match ini.get("graphics", "render_scale") {
+                Some(v) if v.trim().eq_ignore_ascii_case("native") => 0,
+                _ => ini.get_int("graphics", "render_scale", 1) as i32,
+            },
             keyboard: ini.get_bool("input", "keyboard", true),
             controller: ini.get_bool("input", "controller", true),
             xbox: ini.get_bool("input", "xbox", true),
             playstation: ini.get_bool("input", "playstation", true),
             vibration: ini.get_bool("input", "vibration", true),
+            fov: ini.get_int("camera", "fov", FOV.2 as i64) as i32,
+            camera_distance: ini.get_int("camera", "camera_distance", CAMERA_DISTANCE.2 as i64) as i32,
+            mods: ini
+                .get("mods", "mods")
+                .map(|v| v.split(',').map(|m| m.trim().to_string()).filter(|m| is_mod_name(m)).collect())
+                .unwrap_or_default(),
+            skins: ini
+                .get("mods", "skins")
+                .map(|v| v.split(',').map(|m| m.trim().to_string()).filter(|m| is_mod_name(m)).collect())
+                .unwrap_or_default(),
+            costume_pick: ini.get_bool("mods", "costume_pick", false),
             skip_intro: ini.get_bool("extras", "skip_intro", false),
             unlock_all: ini.get_bool("extras", "unlock_all", false),
             cheat_wumpa: ini.get_bool("extras", "cheat_wumpa", false),
@@ -144,14 +272,28 @@ impl Settings {
         if self.crt >= CRT.len() {
             self.crt = 0;
         }
+        if self.dither >= DITHER.len() {
+            self.dither = 1;
+        }
         if !(-2..=2).contains(&self.brightness) {
             self.brightness = 0;
         }
-        self.renderscale = self.renderscale.clamp(1, MAX_RENDER_SCALE);
+        // 0 = native: the screen's own size.
+        if self.renderscale != 0 {
+            self.renderscale = self.renderscale.clamp(1, MAX_RENDER_SCALE);
+        }
+        self.fov = self.fov.clamp(FOV.0, FOV.1);
+        self.camera_distance = self.camera_distance.clamp(CAMERA_DISTANCE.0, CAMERA_DISTANCE.1);
         if self.width < 320 || self.height < 240 {
             self.width = RESOLUTIONS[0].w;
             self.height = RESOLUTIONS[0].h;
         }
+        self.mods.retain(|m| is_mod_name(m));
+        let mut seen = std::collections::HashSet::new();
+        self.mods.retain(|m| seen.insert(m.to_lowercase()));
+        self.skins.retain(|m| is_mod_name(m));
+        let mut seen = std::collections::HashSet::new();
+        self.skins.retain(|m| seen.insert(m.to_lowercase()));
         if !self.keyboard && !self.controller {
             self.keyboard = true;
         }
@@ -163,6 +305,8 @@ impl Settings {
         ini.set("video", "height", &self.height.to_string());
         ini.set("video", "fullscreen", b(self.fullscreen));
         ini.set("video", "widescreen", b(self.widescreen));
+        ini.set("video", "true_widescreen", b(self.true_widescreen));
+        ini.set("video", "hud_widescreen", b(self.hud_widescreen));
         ini.set("input", "keyboard", b(self.keyboard));
         ini.set("input", "controller", b(self.controller));
         ini.set("input", "xbox", b(self.xbox));
@@ -175,8 +319,15 @@ impl Settings {
         ini.set("graphics", "crt", CRT[self.crt]);
         ini.set("graphics", "brightness", &self.brightness.to_string());
         ini.set("graphics", "texture_filter", b(self.texfilter));
+        ini.set("graphics", "dither", DITHER[self.dither]);
         ini.set("graphics", "integer_scale", b(self.intscale));
-        ini.set("graphics", "render_scale", &self.renderscale.to_string());
+        let scale = if self.renderscale == 0 { "native".to_string() } else { self.renderscale.to_string() };
+        ini.set("graphics", "render_scale", &scale);
+        ini.set("camera", "fov", &self.fov.to_string());
+        ini.set("camera", "camera_distance", &self.camera_distance.to_string());
+        ini.set("mods", "mods", &self.mods.join(", "));
+        ini.set("mods", "skins", &self.skins.join(", "));
+        ini.set("mods", "costume_pick", b(self.costume_pick));
         ini.set("extras", "skip_intro", b(self.skip_intro));
         ini.set("extras", "unlock_all", b(self.unlock_all));
         ini.set("extras", "cheat_wumpa", b(self.cheat_wumpa));
@@ -219,12 +370,57 @@ mod tests {
         assert_eq!(out.get("graphics", "render_scale").as_deref(), Some("8"));
         assert!(out.text().contains("; kept"));
         assert_eq!(out.get("extras", "unlock_all").as_deref(), Some("0"));
+        assert_eq!(out.get("camera", "fov").as_deref(), Some("90"));
         s.skip_intro = true;
+        s.fov = 300; // a hand edit past the end
+        s.tidy();
+        assert_eq!(s.fov, 120);
         s.cheat_one_lap = true;
         s.save(&mut out);
         assert_eq!(out.get("extras", "skip_intro").as_deref(), Some("1"));
         assert_eq!(out.get("extras", "cheat_one_lap").as_deref(), Some("1"));
         assert_eq!(Settings::load(&out, (1, 1)), s);
+    }
+
+    #[test]
+    fn mods_round_trip_and_stay_folder_names() {
+        let ini = Ini::parse("[mods]\nmods = HD Karts, ..\\evil, Night, HD Karts\n");
+        let mut s = Settings::load(&ini, (1920, 1080));
+        assert_eq!(s.mods, vec!["HD Karts", "Night"]);
+        s.mods.push("hd karts".into());
+        s.mods.push("../up".into());
+        s.tidy();
+        assert_eq!(s.mods, vec!["HD Karts", "Night"]);
+        let mut out = Ini::parse("");
+        s.save(&mut out);
+        assert_eq!(out.get("mods", "mods").as_deref(), Some("HD Karts, Night"));
+        let dir = std::env::temp_dir().join(format!("ctr-mods-test-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("b mod")).unwrap();
+        std::fs::create_dir_all(dir.join("A")).unwrap();
+        std::fs::write(dir.join("bigfile.txt"), "000=x").unwrap();
+        assert_eq!(find_mods(&dir), vec!["A", "b mod"]);
+        std::fs::create_dir_all(dir.join("Gold")).unwrap();
+        std::fs::write(dir.join("Gold").join("mod.ini"), "; mine\nkind = Skin\ncharacter = Crash\nname = Gold Crash\n").unwrap();
+        std::fs::create_dir_all(dir.join("Pink")).unwrap();
+        std::fs::write(dir.join("Pink").join("mod.ini"), "kind=costume\ncharacter=coco\n").unwrap();
+        std::fs::create_dir_all(dir.join("Spyro")).unwrap();
+        std::fs::write(dir.join("Spyro").join("mod.ini"), "kind=skin\ncharacter=spyro\n").unwrap();
+        assert_eq!(find_mods(&dir), vec!["A", "b mod"]);
+        let skins = find_skins(&dir);
+        assert_eq!(skins.iter().map(|s| (s.folder.as_str(), s.character.as_str(), s.name.as_str())).collect::<Vec<_>>(),
+            vec![("Gold", "crash", "Gold Crash"), ("Pink", "coco", "Pink")]);
+        let mut s = Settings::load(&Ini::parse("[mods]\nskins = Gold, Gold, ../x\n"), (1920, 1080));
+        s.tidy();
+        assert_eq!(s.skins, vec!["Gold"]);
+        let mut out = Ini::parse("");
+        write_mods_folder(&mut out, &s, &dir);
+        assert_eq!(out.get("mods", "costumes").as_deref(), Some(""));
+        s.costume_pick = true;
+        s.save(&mut out);
+        write_mods_folder(&mut out, &s, &dir);
+        assert_eq!(out.get("mods", "costumes").as_deref(), Some("Gold, Pink"));
+        assert!(Settings::load(&out, (1920, 1080)).costume_pick);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

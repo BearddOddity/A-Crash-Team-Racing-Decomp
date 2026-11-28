@@ -13,6 +13,10 @@ export interface Settings {
   height: number;
   fullscreen: boolean;
   widescreen: boolean;
+  /** with widescreen: the 3D sees more to the sides (true) or the 4:3 picture is stretched (false) */
+  true_widescreen: boolean;
+  /** with true widescreen: the HUD keeps its shape, each piece in its corner (false: stretched with the picture) */
+  hud_widescreen: boolean;
   vsync: boolean;
   intscale: boolean;
   upscale: number;
@@ -21,6 +25,8 @@ export interface Settings {
   crt: number;
   brightness: number;
   texfilter: boolean;
+  /** 0 off, 1 the PS1's, 2 fine (on the screen's own pixels) */
+  dither: number;
   /** internal resolution: the 3D at the PlayStation's size times this, 1 to 8 */
   renderscale: number;
   keyboard: boolean;
@@ -28,6 +34,10 @@ export interface Settings {
   xbox: boolean;
   playstation: boolean;
   vibration: boolean;
+  /** the race camera's field of view in degrees, 60 to 120 (90 = the PS1's) */
+  fov: number;
+  /** the race camera's distance behind the kart in percent, 50 to 200 */
+  camera_distance: number;
   /** Extras: off unless the player turns them on (ctr_native.ini's [extras], platform/native_extras.c) */
   skip_intro: boolean;
   unlock_all: boolean;
@@ -43,6 +53,20 @@ export interface Settings {
   cheat_one_lap: boolean;
   cheat_super_hard: boolean;
   cheat_hard_adventure: boolean;
+  /** mods the game reads, folder names under the data folder's mods\, in order (a later one wins) */
+  mods: string[];
+  /** skins put on their racers, folder names under mods\ (mod.ini kind = skin), in order (a later one wins) */
+  skins: string[];
+  /** L1 / R1 on the character select screen tries on every skin found for the highlighted racer */
+  costume_pick: boolean;
+}
+
+/** a skin folder under mods\: a racer's model in place of the disc's while it is on */
+export interface Skin {
+  folder: string;
+  /** the game's own name for the racer: crash, cortex, ... */
+  character: string;
+  name: string;
 }
 
 export interface Resolution {
@@ -74,6 +98,10 @@ export interface View {
   busy: boolean;
   has_log: boolean;
   has_game: boolean;
+  /** the mod folders found under the data folder's mods\ */
+  mods_found: string[];
+  /** the skin folders found under mods\, by racer */
+  skins_found: Skin[];
   version: string;
 }
 
@@ -95,6 +123,7 @@ export interface Backend {
   start(play: boolean, clean: boolean): Promise<void>;
   cancel(): Promise<void>;
   showLog(): Promise<void>;
+  openMods(): Promise<View>;
   quit(): Promise<void>;
   pickDisc(): Promise<string | null>;
   pickCover(): Promise<string | null>;
@@ -117,6 +146,7 @@ function tauriBackend(): Backend {
     start: (play, clean) => invoke<void>("start", { play, clean }),
     cancel: () => invoke<void>("cancel"),
     showLog: () => invoke<void>("show_log"),
+    openMods: () => invoke<View>("open_mods"),
     quit: () => invoke<void>("quit"),
     pickDisc: async () =>
       picked(

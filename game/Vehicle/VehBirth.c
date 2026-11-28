@@ -1,5 +1,9 @@
 #include "VehCommon.h"
 
+#if defined(CTR_NATIVE) && defined(CTR_INTERNAL)
+#include <platform/native_skins.h>
+#endif
+
 enum
 {
 	VEH_BIRTH_ADV_RETURN_LEVEL_COUNT = 0x14,
@@ -594,6 +598,18 @@ struct Model *VehBirth_GetModelByName(char *searchName)
 	register struct Model **loadedModels CTR_PSX_REGISTER("$2");
 	struct Model *extraModel;
 	struct Model **models;
+#if defined(CTR_NATIVE) && defined(CTR_INTERNAL)
+	static int s_findingDiscModel;
+
+	// Native: a skin turned on for this racer is drawn in place of the disc's model (platform/native_skins.c).
+	if (!s_findingDiscModel && NativeSkins_Wears(searchName))
+	{
+		s_findingDiscModel = 1;
+		m = VehBirth_GetModelByName(searchName);
+		s_findingDiscModel = 0;
+		return (struct Model *)NativeSkins_ForModel(searchName, m);
+	}
+#endif
 
 	m = NULL;
 	i = (s32)(size_t)m;
