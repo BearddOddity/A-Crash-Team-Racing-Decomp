@@ -134,7 +134,7 @@ static int NativeConfig_ParseSigned(const char *value, int *out)
 
 static const char *const s_upscaleWords[] = {"sharp", "smooth", "fsr"};
 static const char *const s_aaWords[] = {"off", "fxaa"};
-static const char *const s_crtWords[] = {"off", "scanlines", "curved"};
+static const char *const s_crtWords[] = {"off", "scanlines", "curved", "true"};
 static const char *const s_sharpWords[] = {"low", "medium", "high"};
 static const char *const s_ditherWords[] = {"off", "ps1", "fine"};
 
@@ -217,7 +217,7 @@ static void NativeConfig_SetKey(struct NativeConfig *config, const char *key, co
 	}
 	else if (NativeConfig_EqualsNoCase(key, "crt"))
 	{
-		NativeConfig_ParseChoice(value, s_crtWords, 3, &config->crt);
+		NativeConfig_ParseChoice(value, s_crtWords, 4, &config->crt);
 	}
 	else if (NativeConfig_EqualsNoCase(key, "texture_filter"))
 	{
@@ -489,7 +489,7 @@ void NativeConfig_ApplyArgs(struct NativeConfig *config, int argc, char **argv)
 		}
 		else if ((strcmp(arg, "--crt") == 0) && (next != NULL))
 		{
-			NativeConfig_ParseChoice(next, s_crtWords, 3, &config->crt);
+			NativeConfig_ParseChoice(next, s_crtWords, 4, &config->crt);
 			i++;
 		}
 		else if (strcmp(arg, "--no-mods") == 0)

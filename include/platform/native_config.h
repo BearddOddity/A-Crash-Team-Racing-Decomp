@@ -120,6 +120,7 @@ enum
 	NATIVE_CRT_OFF,
 	NATIVE_CRT_SCANLINES,
 	NATIVE_CRT_CURVED, // scanlines, a shadow mask, curvature and a vignette
+	NATIVE_CRT_TRUE,   // a TV's beam: scanlines as wide as the picture is bright, an aperture grille, glow, a curved screen
 };
 
 extern struct NativeConfig g_nativeConfig;

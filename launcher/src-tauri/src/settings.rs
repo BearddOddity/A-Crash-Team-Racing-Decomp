@@ -7,7 +7,7 @@ use crate::ini::Ini;
 pub const UPSCALE: [&str; 3] = ["sharp", "smooth", "fsr"];
 pub const SHARPNESS: [&str; 3] = ["low", "medium", "high"];
 pub const ANTIALIASING: [&str; 2] = ["off", "fxaa"];
-pub const CRT: [&str; 3] = ["off", "scanlines", "curved"];
+pub const CRT: [&str; 4] = ["off", "scanlines", "curved", "true"];
 pub const DITHER: [&str; 3] = ["off", "ps1", "fine"];
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq)]

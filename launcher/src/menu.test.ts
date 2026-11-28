@@ -229,7 +229,7 @@ describe("settings", () => {
 
   test("choices wrap, brightness stops at its ends, toggles flip", () => {
     expect(change(settings({ upscale: 2 }), "upscale", 1, RES).upscale).toBe(0);
-    expect(change(settings({ crt: 0 }), "crt", -1, RES).crt).toBe(2);
+    expect(change(settings({ crt: 0 }), "crt", -1, RES).crt).toBe(3);
     expect(change(settings({ brightness: 2 }), "brightness", 1, RES).brightness).toBe(2);
     expect(change(settings({ brightness: -2 }), "brightness", -1, RES).brightness).toBe(-2);
     expect(change(settings({ renderscale: 1 }), "renderscale", -1, RES).renderscale).toBe(1);
