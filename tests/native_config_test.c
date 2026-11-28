@@ -63,6 +63,10 @@ int main(void)
 	EXPECT(c.brightness == -1);
 	EXPECT(c.integerScale == 1);
 	EXPECT(c.vibration == 0);
+	NativeConfig_ParseText(&c, "crt=true\n");
+	EXPECT(c.crt == NATIVE_CRT_TRUE);
+	NativeConfig_ParseText(&c, "crt=2\n");
+	EXPECT(c.crt == NATIVE_CRT_CURVED);
 	NativeConfig_ParseText(&c, "upscale=1\ncrt=bogus\nbrightness=9\n");
 	EXPECT(c.upscale == NATIVE_UPSCALE_SMOOTH);
 	EXPECT(c.crt == NATIVE_CRT_CURVED);
