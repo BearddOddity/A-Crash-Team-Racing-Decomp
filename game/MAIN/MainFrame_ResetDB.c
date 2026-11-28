@@ -19,7 +19,7 @@ static void MainFrame_RegisterGpuLinkRanges(struct GameTracker *gGT)
 	for (s32 i = 0; i < 2; i++)
 	{
 		struct DB *db = &gGT->db[i];
-		NativeGpuLinks_RegisterRangeChecked(primLabels[i], db->primMem.start, NativePrimMem_LinkBytes(&db->primMem));
+		NativeGpuLinks_RegisterRangeChecked(primLabels[i], db->primMem.start, db->primMem.capacityBytes);
 		NativeGpuLinks_RegisterRangeChecked(otLabels[i], db->otMem.start, db->otMem.capacityBytes);
 	}
 
@@ -31,19 +31,17 @@ static void MainFrame_RegisterGpuLinkRanges(struct GameTracker *gGT)
 }
 #endif
 
-void MainFrame_ResetDB(struct GameTracker *gGT)
+void MainFrame_ResetDB(struct GameTracker *gGT, struct GamepadSystem *gGamepads)
 {
 	s32 i;
 	register struct GameTracker *frameTracker CTR_PSX_REGISTER("$6");
+	(void)gGamepads;
 
 	LOAD_Hub_Main(MAIN_FRAME_BIGFILE1);
 	gGT->swapchainIndex = 1 - gGT->swapchainIndex;
 	gGT->backBuffer = &gGT->db[gGT->swapchainIndex];
 	gGT->frameTimer_MainFrame_ResetDB++;
 	gGT->backBuffer->blurCameraMask = 0;
-#ifdef CTR_NATIVE
-	NativePrimMem_NoteFrame(&gGT->backBuffer->primMem);
-#endif
 	gGT->backBuffer->primMem.cursor = gGT->backBuffer->primMem.start;
 	gGT->backBuffer->primMem.primitiveCount = 0;
 	gGT->backBuffer->otMem.cursor = gGT->backBuffer->otMem.start;
