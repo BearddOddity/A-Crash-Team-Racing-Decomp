@@ -46,6 +46,8 @@ pub struct Settings {
     pub widescreen: bool,
     /// With widescreen: the 3D sees more to the sides; false stretches the 4:3 picture.
     pub true_widescreen: bool,
+    /// with true widescreen: the HUD keeps its shape, each piece in its corner (or stretches with the picture)
+    pub hud_widescreen: bool,
     pub vsync: bool,
     pub intscale: bool,
     pub upscale: usize,
@@ -203,6 +205,7 @@ impl Settings {
             fullscreen: ini.get_bool("video", "fullscreen", false),
             widescreen: ini.get_bool("video", "widescreen", true),
             true_widescreen: ini.get_bool("video", "true_widescreen", true),
+            hud_widescreen: ini.get_bool("video", "hud_widescreen", true),
             vsync: ini.get_bool("video", "vsync", false),
             intscale: ini.get_bool("graphics", "integer_scale", false),
             upscale: choice(ini, "graphics", "upscale", &UPSCALE, 0),
@@ -303,6 +306,7 @@ impl Settings {
         ini.set("video", "fullscreen", b(self.fullscreen));
         ini.set("video", "widescreen", b(self.widescreen));
         ini.set("video", "true_widescreen", b(self.true_widescreen));
+        ini.set("video", "hud_widescreen", b(self.hud_widescreen));
         ini.set("input", "keyboard", b(self.keyboard));
         ini.set("input", "controller", b(self.controller));
         ini.set("input", "xbox", b(self.xbox));

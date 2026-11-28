@@ -984,6 +984,7 @@ void MainFrame_RenderFrame(struct GameTracker *gGT, struct GamepadSystem *gGamep
 	(void)gGamepads;
 #ifdef CTR_NATIVE
 	NativeExtras_WideOff();
+	NativeHud_FrameStart();
 #endif
 
 	MAINFRAME_PERF_BEGIN(NATIVE_PERF_BUCKET_MAINFRAME_SETUP);

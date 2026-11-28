@@ -1,5 +1,16 @@
 #include <common.h>
 
+// Native: each HUD element between these is laid out for widescreen (platform/native_extras.c NativeHud_*),
+// drawn narrower about its x; on the PlayStation they are nothing.
+#if defined(CTR_NATIVE) && defined(CTR_INTERNAL)
+#include <platform/native_extras.h>
+#define UI_HUD_BEGIN(anchorX) NativeHud_Begin(anchorX)
+#define UI_HUD_END() NativeHud_End()
+#else
+#define UI_HUD_BEGIN(anchorX)
+#define UI_HUD_END()
+#endif
+
 // To do: add a header
 
 // CTR_NATIVE only adds an ST1 map-metadata null guard below.
@@ -146,7 +157,9 @@ void UI_RenderFrame_Racing()
 	// and not in time trial
 	if ((raceMode1 & (RELIC_RACE | TIME_TRIAL | BATTLE_MODE)) == 0)
 	{
+		UI_HUD_BEGIN(0);
 		UI_DrawRankedDrivers();
+		UI_HUD_END();
 	}
 
 	// pointer to first Player thread
@@ -172,6 +185,7 @@ void UI_RenderFrame_Racing()
 					// if "Time on clock" last 0xXX u8 is greater than 0x80 and less than 0xFF
 					if ((gGT->elapsedEventTime & 0x80) != 0)
 					{
+						UI_HUD_BEGIN(pb->rect.x + (pb->rect.w >> 1));
 						DecalFont_DrawLine(GAME_LANGUAGE_STRINGS[LNG_WRONG_WAY],
 
 						                   // midpointX
@@ -181,6 +195,7 @@ void UI_RenderFrame_Racing()
 						                   pb->rect.y + (pb->rect.h >> 1) - 0x1e,
 
 						                   FONT_BIG, (JUSTIFY_CENTER | ORANGE));
+						UI_HUD_END();
 					}
 
 					// The text will not show if the last u8 is more than 0x00 and less than 0x7F.
@@ -202,10 +217,18 @@ void UI_RenderFrame_Racing()
 			    // if want to draw speedometer
 			    ((GAME_SDATA_NAME(HudAndDebugFlags) & 8) != 0))
 			{
+				UI_HUD_BEGIN(hudLoop[UI_HUD_SLOT_SPEEDOMETER].x);
 				UI_DrawSpeedNeedle(hudLoop[UI_HUD_SLOT_SPEEDOMETER].x, hudLoop[UI_HUD_SLOT_SPEEDOMETER].y, playerStruct);
+				UI_HUD_END();
+				UI_HUD_BEGIN(hudLoop[UI_HUD_SLOT_JUMP_METER].x);
 				UI_JumpMeter_Draw(hudLoop[UI_HUD_SLOT_JUMP_METER].x, hudLoop[UI_HUD_SLOT_JUMP_METER].y, playerStruct);
+				UI_HUD_END();
+				UI_HUD_BEGIN(hudLoop[UI_HUD_SLOT_SLIDE_METER].x);
 				UI_DrawSlideMeter(hudLoop[UI_HUD_SLOT_SLIDE_METER].x, hudLoop[UI_HUD_SLOT_SLIDE_METER].y, playerStruct);
+				UI_HUD_END();
+				UI_HUD_BEGIN(hudLoop[UI_HUD_SLOT_SPEEDOMETER].x);
 				UI_DrawSpeedBG(hudLoop[UI_HUD_SLOT_SPEEDOMETER].x, hudLoop[UI_HUD_SLOT_SPEEDOMETER].y, playerStruct);
+				UI_HUD_END();
 			}
 
 			if ((playerStruct->actionsFlagSet & ACTION_RACE_FINISHED) == 0)
@@ -214,20 +237,26 @@ void UI_RenderFrame_Racing()
 				if ((raceMode1 & BATTLE_MODE) == 0)
 				{
 					// Draw powerslide meter
+					UI_HUD_BEGIN(hudLoop[UI_HUD_SLOT_SLIDE_METER].x);
 					UI_DrawSlideMeter(hudLoop[UI_HUD_SLOT_SLIDE_METER].x, hudLoop[UI_HUD_SLOT_SLIDE_METER].y, playerStruct);
+					UI_HUD_END();
 				}
 
 				// If you are not in Time Trial or Relic Race
 				if ((raceMode1 & (TIME_TRIAL | RELIC_RACE)) == 0)
 				{
+					UI_HUD_BEGIN(hudLoop[UI_HUD_SLOT_WUMPA_COUNT].x);
 					UI_DrawNumWumpa(hudLoop[UI_HUD_SLOT_WUMPA_COUNT].x, hudLoop[UI_HUD_SLOT_WUMPA_COUNT].y, playerStruct);
+					UI_HUD_END();
 				}
 			}
 
 			// If you're in a Relic Race
 			if ((raceMode1 & RELIC_RACE) != 0)
 			{
+				UI_HUD_BEGIN(hudLoop[UI_HUD_SLOT_TIMEBOX].x);
 				UI_DrawNumTimebox(hudLoop[UI_HUD_SLOT_TIMEBOX].x, hudLoop[UI_HUD_SLOT_TIMEBOX].y, playerStruct);
+				UI_HUD_END();
 			}
 
 			// If game is not paused
@@ -372,8 +401,10 @@ void UI_RenderFrame_Racing()
 				if ((playerStruct->actionsFlagSet & ACTION_RACE_FINISHED) == 0)
 				{
 					// Draw weapon and number of wumpa fruit in HUD
+					UI_HUD_BEGIN(hudLoop[UI_HUD_SLOT_WEAPON].x);
 					UI_Weapon_DrawSelf(hudLoop[UI_HUD_SLOT_WEAPON].x, hudLoop[UI_HUD_SLOT_WEAPON].y, hudLoop[UI_HUD_SLOT_WEAPON].scale,
 					                   playerStruct);
+					UI_HUD_END();
 				}
 			}
 
@@ -437,14 +468,18 @@ void UI_RenderFrame_Racing()
 			{
 				if ((playerStruct->actionsFlagSet & ACTION_RACE_FINISHED) == 0)
 				{
+					UI_HUD_BEGIN(hudLoop[UI_HUD_SLOT_LAP_COUNT].x);
 					UI_DrawLapCount(hudLoop[UI_HUD_SLOT_LAP_COUNT].x, hudLoop[UI_HUD_SLOT_LAP_COUNT].y,
 					                (u32)hudLoop[UI_HUD_SLOT_LAP_COUNT].scale, playerStruct);
+					UI_HUD_END();
 				}
 			}
 			else
 			{
 				// Draw how many points or lifes the player has
+				UI_HUD_BEGIN(hudLoop[UI_HUD_SLOT_BATTLE_SCORE].x);
 				UI_DrawBattleScores((int)hudLoop[UI_HUD_SLOT_BATTLE_SCORE].x, (int)hudLoop[UI_HUD_SLOT_BATTLE_SCORE].y, playerStruct);
+				UI_HUD_END();
 			}
 
 			if (((raceMode1 & (ARCADE_MODE | ADVENTURE_MODE)) != 0) && ((playerStruct->actionsFlagSet & ACTION_RACE_FINISHED) != 0))
@@ -468,7 +503,9 @@ void UI_RenderFrame_Racing()
 				{
 					// retail sets the suffix call up in each case and shares only the call itself
 					sVar17 = 0;
+					UI_HUD_BEGIN(hudLoop[UI_HUD_SLOT_RANK].x);
 					UI_DrawPosSuffix(hudLoop[UI_HUD_SLOT_RANK].x, hudLoop[UI_HUD_SLOT_RANK].y, playerStruct, 0);
+					UI_HUD_END();
 				}
 				else
 				{
@@ -479,8 +516,10 @@ void UI_RenderFrame_Racing()
 					}
 
 					sVar17 = ((gGT->timer & 1) == 0) << 2;
+					UI_HUD_BEGIN(hudLoop[UI_HUD_SLOT_RANK].x);
 					UI_DrawPosSuffix(hudLoop[UI_HUD_SLOT_RANK].x, hudLoop[UI_HUD_SLOT_RANK].y, playerStruct,
 					                 (u16)sVar17);
+					UI_HUD_END();
 				}
 
 				if (numPlyr > 2)
@@ -488,6 +527,7 @@ void UI_RenderFrame_Racing()
 					u32 **colorBase = GAME_DATA_NAME(ptrColor);
 					u32 **colorSlot = colorBase + sVar17;
 					// retail reads the icon and each color word straight from their tables, in the call itself
+					UI_HUD_BEGIN(hudLoop[UI_HUD_SLOT_BIG1].x);
 					DecalHUD_DrawPolyGT4(
 					    // icon pointer, specifically for the big rank icons that start at 0x19
 					    gGT->ptrIcons[(int)playerStruct->driverRank + 0x19],
@@ -502,6 +542,7 @@ void UI_RenderFrame_Racing()
 					    ColorCode_Load(&(*colorSlot)[2]), ColorCode_Load(&(*colorSlot)[3]),
 
 					    0, FP(1.0));
+					UI_HUD_END();
 				}
 			}
 
@@ -514,11 +555,14 @@ void UI_RenderFrame_Racing()
 				suffix = (u32)((gGT->timer & 1) == 0) << 2;
 
 				// Draw the "st", "nd", "rd" suffix after "1st, 2nd, 3rd, etc"
+				UI_HUD_BEGIN(hudLoop[UI_HUD_SLOT_RANK].x);
 				UI_DrawPosSuffix(hudLoop[UI_HUD_SLOT_RANK].x, hudLoop[UI_HUD_SLOT_RANK].y, playerStruct, (s16)suffix);
+				UI_HUD_END();
 
 				colorSlot = &GAME_DATA_NAME(ptrColor)[suffix];
 				// retail sets this call's arguments up again here and shares only the call itself;
 				// the icon is the rank icon of each battle team after battle is over
+				UI_HUD_BEGIN(hudLoop[UI_HUD_SLOT_BIG1].x);
 				DecalHUD_DrawPolyGT4(
 				    gGT->ptrIcons[gGT->battleSetup.finishedRankOfEachTeam[playerStruct->BattleHUD.teamID] + 0x19],
 				    (int)hudLoop[UI_HUD_SLOT_BIG1].x, (int)hudLoop[UI_HUD_SLOT_BIG1].y, &gGT->backBuffer->primMem,
@@ -526,6 +570,7 @@ void UI_RenderFrame_Racing()
 				    ColorCode_Load(&(*colorSlot)[1]),
 				    ColorCode_Load(&(*colorSlot)[2]),
 				    ColorCode_Load(&(*colorSlot)[3]), 0, FP(1.0));
+				UI_HUD_END();
 			}
 		LAB_80053af4:
 
@@ -543,15 +588,19 @@ void UI_RenderFrame_Racing()
 			if ((playerStruct->numWumpas >= DRIVER_WUMPA_JUICED_COUNT) && ((playerStruct->actionsFlagSet & ACTION_RACE_FINISHED) == 0))
 			{
 				// draw shining background behind wumpa fruit
+				UI_HUD_BEGIN(hudLoop[UI_HUD_SLOT_RACING_WEAPON_BG].x);
 				UI_Weapon_DrawBG(hudLoop[UI_HUD_SLOT_RACING_WEAPON_BG].x, hudLoop[UI_HUD_SLOT_RACING_WEAPON_BG].y,
 				                 hudLoop[UI_HUD_SLOT_RACING_WEAPON_BG].scale, playerStruct);
+				UI_HUD_END();
 
 				// If your weapon is not "no weapon"
 				if (playerStruct->heldItemID != HELD_ITEM_NONE)
 				{
 					// draw shining background behind weapon
+					UI_HUD_BEGIN(hudLoop[UI_HUD_SLOT_BATTLE_WEAPON_BG].x);
 					UI_Weapon_DrawBG(hudLoop[UI_HUD_SLOT_BATTLE_WEAPON_BG].x, hudLoop[UI_HUD_SLOT_BATTLE_WEAPON_BG].y,
 					                 hudLoop[UI_HUD_SLOT_BATTLE_WEAPON_BG].scale, playerStruct);
+					UI_HUD_END();
 				}
 			}
 
@@ -577,7 +626,9 @@ void UI_RenderFrame_Racing()
 	{
 		playerStruct = clockGT->drivers[0];
 
+		UI_HUD_BEGIN(0x14);
 		UI_DrawRaceClock(0x14, 8, UI_RACE_CLOCK_SHOW_CURRENT_TIME, playerStruct);
+		UI_HUD_END();
 
 		turboThread = 0;
 		turboThreadObject = 0;
@@ -671,6 +722,7 @@ void UI_RenderFrame_Racing()
 				}
 
 				i = DecalFont_GetLineWidth(GAME_LANGUAGE_STRINGS[LNG_TURBOS], 1);
+				UI_HUD_BEGIN(turboCountPos.x);
 
 				// Draw the string
 				DecalFont_DrawLine(turboText, (int)(((u32)(u16)turboCountPos.x - i) * 0x10000) >> 0x10, (int)turboCountPos.y, FONT_BIG,
@@ -720,6 +772,7 @@ void UI_RenderFrame_Racing()
 #else
 				addPolyG4(turboOT, TurboCounterBar);
 #endif
+				UI_HUD_END();
 			}
 		}
 	}
@@ -731,7 +784,9 @@ void UI_RenderFrame_Racing()
 		if ((clockGT->gameMode1 & TIME_LIMIT) != 0)
 		{
 			// draw countdown clock
+			UI_HUD_BEGIN(0xd7);
 			UI_DrawLimitClock(0xd7, 0x68, 2);
+			UI_HUD_END();
 		}
 	}
 
@@ -746,6 +801,8 @@ void UI_RenderFrame_Racing()
 		{
 			mapThread = gGT->threadBuckets[PLAYER].thread;
 			local_30[0] = 0;
+
+			UI_HUD_BEGIN((numPlyr == 1) ? 500 : 440);
 
 			UI_Map_DrawDrivers(levPtrMap, mapThread, local_30);
 			UI_Map_DrawDrivers(levPtrMap, gGT->threadBuckets[ROBOT].thread, local_30);
@@ -769,6 +826,7 @@ void UI_RenderFrame_Racing()
 					               gGT->pushBuffer_UI.ptrOT, 1);
 				}
 			}
+			UI_HUD_END();
 		}
 	}
 
@@ -804,19 +862,23 @@ void UI_RenderFrame_Racing()
 			    ((raceMode1 & BATTLE_MODE) == 0))
 			{
 				// retail sets each case's call up whole and shares only the call itself
+				UI_HUD_BEGIN(pb->rect.x + (pb->rect.w >> 1));
 				DecalFont_DrawLine(GAME_LANGUAGE_STRINGS[LNG_FINISHED],
 				                   pb->rect.x + (pb->rect.w >> 1),        // midpointX
 				                   pb->rect.y + (pb->rect.h >> 1) - 0x1e, // midpointY
 				                   FONT_BIG, (JUSTIFY_CENTER | ORANGE));
+				UI_HUD_END();
 			}
 
 			// If you came in last place, or you're in battle
 			else
 			{
+				UI_HUD_BEGIN(pb->rect.x + (pb->rect.w >> 1));
 				DecalFont_DrawLine(GAME_LANGUAGE_STRINGS[LNG_LOSER],
 				                   pb->rect.x + (pb->rect.w >> 1),        // midpointX
 				                   pb->rect.y + (pb->rect.h >> 1) - 0x1e, // midpointY
 				                   FONT_BIG, (JUSTIFY_CENTER | ORANGE));
+				UI_HUD_END();
 			}
 
 			if (
@@ -877,9 +939,15 @@ void UI_RenderFrame_AdvHub(void)
 	player = gGT->drivers[0];
 	hudStructPtr = GAME_HUD_LAYOUTS[gGT->numPlyrCurrGame - 1];
 
+	UI_HUD_BEGIN(hudStructPtr[UI_HUD_SLOT_RELIC].x + 0x10);
 	UI_DrawNumRelic(hudStructPtr[UI_HUD_SLOT_RELIC].x + 0x10, hudStructPtr[UI_HUD_SLOT_RELIC].y - 10, player);
+	UI_HUD_END();
+	UI_HUD_BEGIN(hudStructPtr[UI_HUD_SLOT_KEY].x + 0x10);
 	UI_DrawNumKey(hudStructPtr[UI_HUD_SLOT_KEY].x + 0x10, hudStructPtr[UI_HUD_SLOT_KEY].y - 10, player);
+	UI_HUD_END();
+	UI_HUD_BEGIN(hudStructPtr[UI_HUD_SLOT_TROPHY].x + 0x10);
 	UI_DrawNumTrophy(hudStructPtr[UI_HUD_SLOT_TROPHY].x + 0x10, hudStructPtr[UI_HUD_SLOT_TROPHY].y - 10, player);
+	UI_HUD_END();
 }
 
 void UI_RenderFrame_CrystChall(void)
@@ -901,23 +969,39 @@ void UI_RenderFrame_CrystChall(void)
 		UI_JumpMeter_Update(player);
 	}
 
+	UI_HUD_BEGIN(hudStructPtr[UI_HUD_SLOT_SPEEDOMETER].x);
 	UI_DrawSpeedNeedle(hudStructPtr[UI_HUD_SLOT_SPEEDOMETER].x, hudStructPtr[UI_HUD_SLOT_SPEEDOMETER].y, player);
+	UI_HUD_END();
 
+	UI_HUD_BEGIN(hudStructPtr[UI_HUD_SLOT_JUMP_METER].x);
 	UI_JumpMeter_Draw(hudStructPtr[UI_HUD_SLOT_JUMP_METER].x, hudStructPtr[UI_HUD_SLOT_JUMP_METER].y, player);
+	UI_HUD_END();
 
+	UI_HUD_BEGIN(hudStructPtr[UI_HUD_SLOT_SLIDE_METER].x);
 	UI_DrawSlideMeter(hudStructPtr[UI_HUD_SLOT_SLIDE_METER].x, hudStructPtr[UI_HUD_SLOT_SLIDE_METER].y, player);
+	UI_HUD_END();
 
+	UI_HUD_BEGIN(hudStructPtr[UI_HUD_SLOT_SPEEDOMETER].x);
 	UI_DrawSpeedBG(hudStructPtr[UI_HUD_SLOT_SPEEDOMETER].x, hudStructPtr[UI_HUD_SLOT_SPEEDOMETER].y, player);
+	UI_HUD_END();
 
+	UI_HUD_BEGIN(hudStructPtr[UI_HUD_SLOT_CRYSTAL].x + 0x10);
 	UI_DrawNumCrystal(hudStructPtr[UI_HUD_SLOT_CRYSTAL].x + 0x10, hudStructPtr[UI_HUD_SLOT_CRYSTAL].y - 0x10, player);
+	UI_HUD_END();
 
 	// Draw weapon and number of wumpa fruit in HUD
+	UI_HUD_BEGIN(hudStructPtr[UI_HUD_SLOT_WEAPON].x);
 	UI_Weapon_DrawSelf(hudStructPtr[UI_HUD_SLOT_WEAPON].x, hudStructPtr[UI_HUD_SLOT_WEAPON].y, hudStructPtr[UI_HUD_SLOT_WEAPON].scale, player);
+	UI_HUD_END();
 
+	UI_HUD_BEGIN(0x14);
 	DecalFont_DrawLine(GAME_LANGUAGE_STRINGS[LNG_TIME], 0x14, 8, FONT_SMALL, ORANGE);
+	UI_HUD_END();
 
 	// draw countdown clock
+	UI_HUD_BEGIN(0x14);
 	UI_DrawLimitClock(0x14, 0x10, 1);
+	UI_HUD_END();
 
 
 	// If game is paused

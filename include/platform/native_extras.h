@@ -26,4 +26,14 @@ void NativeExtras_WideOff(void);
 // A view's width for its frustum: wider by the same stretch, so what now shows at the sides isn't culled.
 int NativeExtras_FrustumWidth(const struct PushBuffer *pb, int width);
 
+// The HUD laid out for the screen's shape. With true widescreen each HUD element the game draws between
+// NativeHud_Begin(x) and NativeHud_End() is drawn narrower by the 4:3 picture's stretch about its own x (its
+// place on the HUD), so it keeps its shape and its corner. Nested calls count as the outer one.
+void NativeHud_FrameStart(void);
+void NativeHud_Begin(int anchorX);
+void NativeHud_End(void);
+// For the GPU: 1 when the packet at `packet` belongs to such an element, with its x and the 16.16 scale.
+int NativeHud_Lookup(const void *packet, float *anchorX, float *scale);
+
+
 #endif

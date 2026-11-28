@@ -15,6 +15,7 @@ function settings(over: Partial<Settings> = {}): Settings {
     fullscreen: false,
     widescreen: true,
     true_widescreen: true,
+    hud_widescreen: true,
     vsync: true,
     intscale: false,
     upscale: 0,
@@ -135,6 +136,12 @@ describe("settings", () => {
     expect([stretched.widescreen, stretched.true_widescreen]).toEqual([true, false]);
     const back = change(stretched, "widescreen", 1, RES);
     expect([back.widescreen, back.true_widescreen]).toEqual([true, true]);
+  });
+
+  test("the widescreen HUD is offered with true widescreen only, and flips", () => {
+    expect(settingsRows(view(), 0).find((r) => r.id === "hud_widescreen")!.enabled).toBe(true);
+    expect(settingsRows(view({ settings: settings({ true_widescreen: false }) }), 0).find((r) => r.id === "hud_widescreen")!.enabled).toBe(false);
+    expect(change(settings(), "hud_widescreen", 1, RES).hud_widescreen).toBe(false);
   });
 
   test("field of view and camera distance step and stop at their ends", () => {
