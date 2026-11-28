@@ -43,6 +43,7 @@ void NativeConfig_SetDefaults(struct NativeConfig *config)
 	config->fov = NATIVE_CONFIG_FOV_DEFAULT;
 	config->cameraDistance = 100;
 	config->mods[0] = '\0';
+	config->skins[0] = '\0';
 	snprintf(config->modsDir, sizeof(config->modsDir), "%s", "mods");
 }
 
@@ -246,6 +247,10 @@ static void NativeConfig_SetKey(struct NativeConfig *config, const char *key, co
 		{
 			snprintf(config->modsDir, sizeof(config->modsDir), "%s", value);
 		}
+	}
+	else if (NativeConfig_EqualsNoCase(key, "skins"))
+	{
+		snprintf(config->skins, sizeof(config->skins), "%s", value);
 	}
 	else if (NativeConfig_EqualsNoCase(key, "mods"))
 	{
@@ -480,6 +485,7 @@ void NativeConfig_ApplyArgs(struct NativeConfig *config, int argc, char **argv)
 		else if (strcmp(arg, "--no-mods") == 0)
 		{
 			config->mods[0] = '\0';
+			config->skins[0] = '\0';
 		}
 		else if (strcmp(arg, "--stretch") == 0)
 		{
@@ -504,6 +510,7 @@ void NativeConfig_ApplyArgs(struct NativeConfig *config, int argc, char **argv)
 			config->cameraDistance = 100;
 			config->trueWidescreen = 0;
 			config->mods[0] = '\0';
+			config->skins[0] = '\0';
 		}
 		else if ((strcmp(arg, "--render-scale") == 0) && (next != NULL))
 		{

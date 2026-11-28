@@ -1,6 +1,6 @@
 // What each menu holds and how it moves: no DOM here, so bun test can hold it to the rules.
 
-import type { Phase, Resolution, Settings, View } from "./api";
+import type { Phase, Resolution, Settings, Skin, View } from "./api";
 
 export type RowKind = "action" | "toggle" | "choice" | "tabs";
 
@@ -83,6 +83,42 @@ export function homeRows(v: View): Row[] {
 
 /** A mod's row id: this, then its folder name. */
 export const MOD = "mod:";
+/** A racer's skin row id: this, then the racer's own name; a skin whose folder is gone: SKIN_GONE, then the folder. */
+export const SKIN = "skin:";
+export const SKIN_GONE = "skingone:";
+
+/** The 16 racers a skin can dress, by the game's own names, in its order (platform/native_skins.c). */
+export const CHARACTERS = ["crash", "cortex", "tiny", "coco", "ngin", "dingo", "polar", "pura", "pinstripe", "papu", "roo", "joe", "ntropy", "pen", "fake", "oxide"];
+export const RACER_NAMES: Record<string, string> = {
+  crash: "CRASH",
+  cortex: "CORTEX",
+  tiny: "TINY",
+  coco: "COCO",
+  ngin: "N. GIN",
+  dingo: "DINGODILE",
+  polar: "POLAR",
+  pura: "PURA",
+  pinstripe: "PINSTRIPE",
+  papu: "PAPU PAPU",
+  roo: "RIPPER ROO",
+  joe: "KOMODO JOE",
+  ntropy: "N. TROPY",
+  pen: "PENTA PENGUIN",
+  fake: "FAKE CRASH",
+  oxide: "N. OXIDE",
+};
+
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/** The skin a racer wears: the last one on for it, as the game reads the list. */
+export function wornSkin(s: Settings, found: Skin[], character: string): Skin | undefined {
+  let worn: Skin | undefined;
+  for (const folder of s.skins) {
+    const k = found.find((f) => same(f.folder, folder));
+    if (k && k.character === character) worn = k;
+  }
+  return worn;
+}
 
 export function resolutionIndex(s: Settings, list: Resolution[]): number {
   return list.findIndex((r) => r.w === s.width && r.h === s.height);
@@ -200,7 +236,7 @@ export function settingsRows(v: View, tab: number): Row[] {
       kind: "action",
       label: "OPEN MODS FOLDER",
       enabled: true,
-      hint: "Each mod is a folder in here, holding the files it replaces as CTR-tools names them (or bigfile\\NNN.bin). Your disc is never changed: a mod you turn on is read over it while you play, a later one winning, and with every mod off you play the original.",
+      hint: "Each mod is a folder in here, holding the files it replaces as CTR-tools names them (or bigfile\\NNN.bin), or a skin: a mod.ini with kind = skin and character = crash, and its model.ctr. Your disc is never changed: a mod you turn on is read over it while you play, a later one winning, and with every mod off you play the original.",
     });
     for (const name of v.mods_found) {
       const on = s.mods.some((m) => m.toLowerCase() === name.toLowerCase());
@@ -208,6 +244,21 @@ export function settingsRows(v: View, tab: number): Row[] {
     }
     for (const name of s.mods.filter((m) => !v.mods_found.some((f) => f.toLowerCase() === m.toLowerCase())))
       rows.push({ id: MOD + name, kind: "toggle", label: name.toUpperCase(), value: "MISSING", enabled: true, hint: `mods\\${name} is not there any more. Turn it off to forget it.` });
+    for (const character of CHARACTERS.filter((c) => v.skins_found.some((k) => k.character === c))) {
+      const on = wornSkin(s, v.skins_found, character);
+      rows.push({
+        id: SKIN + character,
+        kind: "choice",
+        label: `${RACER_NAMES[character]} SKIN`,
+        value: on ? on.name.toUpperCase() : "ORIGINAL",
+        enabled: true,
+        hint: on
+          ? `${RACER_NAMES[character]} wears ${on.name} (mods\\${on.folder}). Original puts the disc's ${RACER_NAMES[character]} back.`
+          : `${RACER_NAMES[character]} as the disc has them. Left and right try on a skin from your mods folder.`,
+      });
+    }
+    for (const name of s.skins.filter((m) => !v.skins_found.some((k) => k.folder.toLowerCase() === m.toLowerCase())))
+      rows.push({ id: SKIN_GONE + name, kind: "toggle", label: name.toUpperCase(), value: "MISSING", enabled: true, hint: `The skin in mods\\${name} is not there any more. Turn it off to forget it.` });
   } else if (tab === 2) {
     rows.push(
       toggle("keyboard", "KEYBOARD", s, "Arrows steer · C gas · X brake · V item · Shift hop · Enter start · Space select."),
@@ -242,7 +293,7 @@ function wrap(i: number, n: number): number {
 }
 
 /** A toggle flipped or a choice moved by `dir`; something always drives the kart. */
-export function change(s: Settings, id: string, dir: 1 | -1, list: Resolution[]): Settings {
+export function change(s: Settings, id: string, dir: 1 | -1, list: Resolution[], skins: Skin[] = []): Settings {
   const n: Settings = { ...s };
   switch (id) {
     case "resolution": {
@@ -289,6 +340,20 @@ export function change(s: Settings, id: string, dir: 1 | -1, list: Resolution[])
       }
       break;
     default: {
+      if (id.startsWith(SKIN)) {
+        const character = id.slice(SKIN.length);
+        const options = [undefined, ...skins.filter((k) => k.character === character)];
+        const worn = wornSkin(s, skins, character);
+        const at = Math.max(0, options.findIndex((k) => k?.folder === worn?.folder));
+        const next = options[wrap(at + dir, options.length)];
+        n.skins = s.skins.filter((m) => !skins.some((k) => k.character === character && same(k.folder, m)));
+        if (next) n.skins.push(next.folder);
+        break;
+      }
+      if (id.startsWith(SKIN_GONE)) {
+        n.skins = s.skins.filter((m) => !same(m, id.slice(SKIN_GONE.length)));
+        break;
+      }
       if (id.startsWith(MOD)) {
         const name = id.slice(MOD.length);
         const on = s.mods.some((m) => m.toLowerCase() === name.toLowerCase());

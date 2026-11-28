@@ -53,6 +53,16 @@ export interface Settings {
   cheat_hard_adventure: boolean;
   /** mods the game reads, folder names under the data folder's mods\, in order (a later one wins) */
   mods: string[];
+  /** skins put on their racers, folder names under mods\ (mod.ini kind = skin), in order (a later one wins) */
+  skins: string[];
+}
+
+/** a skin folder under mods\: a racer's model in place of the disc's while it is on */
+export interface Skin {
+  folder: string;
+  /** the game's own name for the racer: crash, cortex, ... */
+  character: string;
+  name: string;
 }
 
 export interface Resolution {
@@ -86,6 +96,8 @@ export interface View {
   has_game: boolean;
   /** the mod folders found under the data folder's mods\ */
   mods_found: string[];
+  /** the skin folders found under mods\, by racer */
+  skins_found: Skin[];
   version: string;
 }
 
