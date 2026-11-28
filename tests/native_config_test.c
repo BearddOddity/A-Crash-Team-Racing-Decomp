@@ -162,6 +162,11 @@ int main(void)
 		EXPECT(c.mods[0] == '\0');
 		NativeConfig_ParseText(&c, "[mods]\nmods = HD Karts, Night Tracks ; comment\n");
 		EXPECT(strcmp(c.mods, "HD Karts, Night Tracks") == 0);
+		{
+			char *stretch[] = {"ctr_native", "--stretch"};
+			NativeConfig_ApplyArgs(&c, 2, stretch);
+			EXPECT(strcmp(c.mods, "HD Karts, Night Tracks") == 0);
+		}
 		NativeConfig_ApplyArgs(&c, 2, argv);
 		EXPECT(c.mods[0] == '\0');
 	}

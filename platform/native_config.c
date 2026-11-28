@@ -484,7 +484,6 @@ void NativeConfig_ApplyArgs(struct NativeConfig *config, int argc, char **argv)
 		else if (strcmp(arg, "--stretch") == 0)
 		{
 			config->trueWidescreen = 0;
-			config->mods[0] = '\0';
 		}
 		else if ((strcmp(arg, "--fov") == 0) && (next != NULL))
 		{
