@@ -14,7 +14,7 @@ export interface Row {
   hint: string;
 }
 
-export const TABS = ["DISPLAY", "GRAPHICS", "CONTROLS", "EXTRAS", "CHEATS"];
+export const TABS = ["DISPLAY", "GRAPHICS", "CONTROLS", "EXTRAS", "CHEATS", "MODS"];
 
 export const UPSCALE = ["SHARP PIXELS", "SMOOTH", "FSR 1"];
 export const SHARPNESS = ["LOW", "MEDIUM", "HIGH"];
@@ -81,6 +81,9 @@ export function homeRows(v: View): Row[] {
   ];
 }
 
+/** A mod's row id: this, then its folder name. */
+export const MOD = "mod:";
+
 export function resolutionIndex(s: Settings, list: Resolution[]): number {
   return list.findIndex((r) => r.w === s.width && r.h === s.height);
 }
@@ -99,7 +102,7 @@ function toggle(id: keyof Settings, label: string, s: Settings, hint: string, en
 export function settingsRows(v: View, tab: number): Row[] {
   const s = v.settings;
   const rows: Row[] = [
-    { id: "tabs", kind: "tabs", label: TABS[tab], enabled: true, hint: "Left and right switch between Display, Graphics, Controls, Extras and Cheats." },
+    { id: "tabs", kind: "tabs", label: TABS[tab], enabled: true, hint: "Left and right switch between Display, Graphics, Controls, Extras, Cheats and Mods." },
   ];
   if (tab === 0) {
     rows.push(
@@ -191,6 +194,20 @@ export function settingsRows(v: View, tab: number): Row[] {
       toggle("cheat_super_hard", "SUPER HARD", s, "The toughest AI the game has."),
       toggle("cheat_hard_adventure", "HARD ADVENTURE", s, "Harder AI in Adventure mode."),
     );
+  } else if (tab === 5) {
+    rows.push({
+      id: "openmods",
+      kind: "action",
+      label: "OPEN MODS FOLDER",
+      enabled: true,
+      hint: "Each mod is a folder in here, holding the files it replaces as CTR-tools names them (or bigfile\\NNN.bin). Your disc is never changed: a mod you turn on is read over it while you play, a later one winning, and with every mod off you play the original.",
+    });
+    for (const name of v.mods_found) {
+      const on = s.mods.some((m) => m.toLowerCase() === name.toLowerCase());
+      rows.push({ id: MOD + name, kind: "toggle", label: name.toUpperCase(), value: onOff(on), enabled: true, hint: `Loads the files in mods\\${name} over the disc's.` });
+    }
+    for (const name of s.mods.filter((m) => !v.mods_found.some((f) => f.toLowerCase() === m.toLowerCase())))
+      rows.push({ id: MOD + name, kind: "toggle", label: name.toUpperCase(), value: "MISSING", enabled: true, hint: `mods\\${name} is not there any more. Turn it off to forget it.` });
   } else if (tab === 2) {
     rows.push(
       toggle("keyboard", "KEYBOARD", s, "Arrows steer · C gas · X brake · V item · Shift hop · Enter start · Space select."),
@@ -272,6 +289,12 @@ export function change(s: Settings, id: string, dir: 1 | -1, list: Resolution[])
       }
       break;
     default: {
+      if (id.startsWith(MOD)) {
+        const name = id.slice(MOD.length);
+        const on = s.mods.some((m) => m.toLowerCase() === name.toLowerCase());
+        n.mods = on ? s.mods.filter((m) => m.toLowerCase() !== name.toLowerCase()) : [...s.mods, name];
+        break;
+      }
       const key = id as keyof Settings;
       if (typeof s[key] === "boolean") (n as unknown as Record<string, boolean>)[key] = !s[key];
     }

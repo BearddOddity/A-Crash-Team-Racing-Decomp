@@ -1,5 +1,9 @@
 #include <common.h>
 
+#if defined(CTR_NATIVE)
+#include <platform/native_mods.h>
+#endif
+
 #ifndef CTR_NATIVE
 #include <psx/hwregs.h>
 #endif
@@ -371,6 +375,50 @@ void *LOAD_ReadFile_ex(struct BigHeader *bigfile, u32 loadType, int subfileIndex
 	commandSuccess = 0;
 
 	CdIntToPos(bigfile->cdpos + entry->offset, &cdLoc);
+
+#if defined(CTR_NATIVE)
+	// Mods: a file of the game's BIGFILE that an enabled mod replaces is read from that mod instead, as the native
+	// CD would have read it (at once, the callback straight after). A fixed destination takes it only when it fits
+	// in the room the disc's file had.
+	if (bigfile == sdata->ptrBigfile1)
+	{
+		u32 modSize;
+		if (NativeMods_Size(subfileIndex, &modSize) &&
+			((ptrDst == NULL) || (modSize <= (((*sizePtr + LOAD_CD_DATA_SECTOR_ROUND_MASK) >> LOAD_CD_DATA_SECTOR_SHIFT) << LOAD_CD_DATA_SECTOR_SHIFT))))
+		{
+			struct LoadQueueSlot *lqs = &data.currSlot;
+
+			*sizePtr = modSize;
+			if (ptrDst == NULL)
+			{
+				lqs->flags |= LT_MEMPACK;
+				ptrDst = (void *)MEMPACK_AllocMem(((modSize + LOAD_CD_DATA_SECTOR_ROUND_MASK) >> LOAD_CD_DATA_SECTOR_SHIFT) << LOAD_CD_DATA_SECTOR_SHIFT,
+					GAME_LOAD_FILE_LABEL);
+				if (ptrDst == NULL)
+				{
+					return NULL;
+				}
+			}
+			else
+			{
+				lqs->flags &= ~LT_MEMPACK;
+			}
+			data.currSlot.ptrDestination = ptrDst;
+			data.currSlot.size_UNUSED = modSize;
+			NativeMods_Read(subfileIndex, ptrDst, modSize);
+			if (callback != NULL)
+			{
+				sdata->callbackCdReadSuccess = callback;
+				LOAD_ReadFileASyncCallback(CdlComplete, NULL);
+			}
+			else if (originalDst == NULL)
+			{
+				MEMPACK_ReallocMem(modSize);
+			}
+			return ptrDst;
+		}
+	}
+#endif
 
 	// If no address given, then find one.
 	if (ptrDst == NULL)

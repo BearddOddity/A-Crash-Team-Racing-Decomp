@@ -63,6 +63,7 @@ export function demoBackend(q: URLSearchParams): Backend {
     cheat_one_lap: false,
     cheat_super_hard: false,
     cheat_hard_adventure: false,
+    mods: [],
   };
   const hasDisc = q.get("disc") !== "0";
   const v: View = {
@@ -80,6 +81,7 @@ export function demoBackend(q: URLSearchParams): Backend {
     busy: false,
     has_log: true,
     has_game: true,
+    mods_found: ["HD Karts", "Night Tracks"],
     version: "1.0.0",
   };
   let timer = 0;
@@ -144,6 +146,7 @@ export function demoBackend(q: URLSearchParams): Backend {
       finish(false, "Stopped", "The build was cancelled.");
     },
     showLog: async () => {},
+    openMods: async () => structuredClone(v),
     quit: async () => {},
     pickDisc: async () => "D:\\Games\\PS1\\Crash Team Racing (USA)\\Crash Team Racing (USA).cue",
     pickCover: async () => null,

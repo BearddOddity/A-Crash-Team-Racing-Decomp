@@ -46,6 +46,7 @@ function settings(over: Partial<Settings> = {}): Settings {
     cheat_one_lap: false,
     cheat_super_hard: false,
     cheat_hard_adventure: false,
+    mods: [],
     ...over,
   };
 }
@@ -66,6 +67,7 @@ function view(over: Partial<View> = {}): View {
     busy: false,
     has_log: false,
     has_game: false,
+    mods_found: [],
     version: "1.0.0",
     ...over,
   };
@@ -108,7 +110,7 @@ describe("moving through a menu", () => {
 
 describe("settings", () => {
   test("each tab starts with the tabs row and ends with Back", () => {
-    for (const tab of [0, 1, 2, 3, 4]) {
+    for (const tab of [0, 1, 2, 3, 4, 5]) {
       const rows = settingsRows(view(), tab);
       expect(rows[0].kind).toBe("tabs");
       expect(rows[rows.length - 1].id).toBe("back");
@@ -149,6 +151,22 @@ describe("settings", () => {
         expect((on as unknown as Record<string, boolean>)[r.id]).toBe(true);
       }
     }
+  });
+
+  test("mods are offered by folder, turn on in the order picked and a gone one can be turned off", () => {
+    const v = view({ mods_found: ["HD Karts", "Night"], settings: settings({ mods: ["Gone"] }) });
+    const rows = settingsRows(v, 5);
+    expect(rows[1].id).toBe("openmods");
+    expect(rows.filter((r) => r.kind === "toggle").map((r) => [r.label, r.value])).toEqual([
+      ["HD KARTS", "OFF"],
+      ["NIGHT", "OFF"],
+      ["GONE", "MISSING"],
+    ]);
+    const night = change(v.settings, "mod:Night", 1, RES);
+    expect(night.mods).toEqual(["Gone", "Night"]);
+    expect(change(night, "mod:hd karts", 1, RES).mods).toEqual(["Gone", "Night", "hd karts"]);
+    expect(change(night, "mod:gone", 1, RES).mods).toEqual(["Night"]);
+    expect(v.settings.mods).toEqual(["Gone"]);
   });
 
   test("FSR sharpness is offered only with FSR, pad types only with controllers", () => {

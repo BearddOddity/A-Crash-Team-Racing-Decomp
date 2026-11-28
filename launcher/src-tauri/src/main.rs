@@ -64,6 +64,8 @@ struct View {
     busy: bool,
     has_log: bool,
     has_game: bool,
+    /// The mod folders under the data folder's mods\.
+    mods_found: Vec<String>,
     version: &'static str,
 }
 
@@ -84,6 +86,7 @@ fn view(app: &Shared) -> View {
         busy: app.busy.load(Ordering::SeqCst),
         has_log: app.paths.newest_log().is_some(),
         has_game: app.paths.game_exe().is_some(),
+        mods_found: settings::find_mods(&app.paths.mods_dir()),
         version: env!("CARGO_PKG_VERSION"),
     }
 }
@@ -152,9 +155,22 @@ fn save_settings(app: State<'_, App>, settings: Settings) -> View {
     s.tidy();
     let mut ini = Ini::load(&app.paths.game_ini);
     s.save(&mut ini);
+    ini.set("mods", "mods_dir", &app.paths.mods_dir().display().to_string());
     let _ = ini.save(&app.paths.game_ini);
     app.inner.lock().unwrap().settings = s;
     view(&app)
+}
+
+#[tauri::command]
+fn open_mods(app: State<'_, App>) -> Result<View, String> {
+    let dir = app.paths.mods_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not make the mods folder: {e}"))?;
+    // The game reads it from where the launcher says, wherever the build runs from.
+    let mut ini = Ini::load(&app.paths.game_ini);
+    ini.set("mods", "mods_dir", &dir.display().to_string());
+    let _ = ini.save(&app.paths.game_ini);
+    open_with_default(&dir).map_err(|e| format!("Could not open the mods folder: {e}"))?;
+    Ok(view(&app))
 }
 
 #[tauri::command]
@@ -311,6 +327,7 @@ fn run(paths: Paths) -> tauri::Result<()> {
             choose_disc,
             set_cover,
             save_settings,
+            open_mods,
             start,
             cancel,
             show_log,

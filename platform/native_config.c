@@ -42,6 +42,8 @@ void NativeConfig_SetDefaults(struct NativeConfig *config)
 	config->cheats = 0;
 	config->fov = NATIVE_CONFIG_FOV_DEFAULT;
 	config->cameraDistance = 100;
+	config->mods[0] = '\0';
+	snprintf(config->modsDir, sizeof(config->modsDir), "%s", "mods");
 }
 
 const char *const g_nativeCheatKeys[NATIVE_CHEAT_COUNT] = {
@@ -237,6 +239,17 @@ static void NativeConfig_SetKey(struct NativeConfig *config, const char *key, co
 		{
 			config->renderScale = number;
 		}
+	}
+	else if (NativeConfig_EqualsNoCase(key, "mods_dir"))
+	{
+		if (value[0] != '\0')
+		{
+			snprintf(config->modsDir, sizeof(config->modsDir), "%s", value);
+		}
+	}
+	else if (NativeConfig_EqualsNoCase(key, "mods"))
+	{
+		snprintf(config->mods, sizeof(config->mods), "%s", value);
 	}
 	else if (NativeConfig_EqualsNoCase(key, "dither"))
 	{
@@ -464,6 +477,10 @@ void NativeConfig_ApplyArgs(struct NativeConfig *config, int argc, char **argv)
 			NativeConfig_ParseChoice(next, s_crtWords, 3, &config->crt);
 			i++;
 		}
+		else if (strcmp(arg, "--no-mods") == 0)
+		{
+			config->mods[0] = '\0';
+		}
 		else if (strcmp(arg, "--stretch") == 0)
 		{
 			config->trueWidescreen = 0;
@@ -486,6 +503,7 @@ void NativeConfig_ApplyArgs(struct NativeConfig *config, int argc, char **argv)
 			config->fov = NATIVE_CONFIG_FOV_DEFAULT;
 			config->cameraDistance = 100;
 			config->trueWidescreen = 0;
+			config->mods[0] = '\0';
 		}
 		else if ((strcmp(arg, "--render-scale") == 0) && (next != NULL))
 		{

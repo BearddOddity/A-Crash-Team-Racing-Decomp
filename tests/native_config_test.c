@@ -4,6 +4,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 static int s_failures;
 
@@ -153,6 +154,22 @@ int main(void)
 	EXPECT(c.dither == NATIVE_DITHER_OFF);
 	NativeConfig_ParseText(&c, "dither=fine\n");
 	EXPECT(c.dither == NATIVE_DITHER_FINE);
+
+	// Mods: none by default; the launcher's list; a replay reads only the disc.
+	{
+		char *argv[] = {"ctr_native", "--record"};
+		NativeConfig_SetDefaults(&c);
+		EXPECT(c.mods[0] == '\0');
+		NativeConfig_ParseText(&c, "[mods]\nmods = HD Karts, Night Tracks ; comment\n");
+		EXPECT(strcmp(c.mods, "HD Karts, Night Tracks") == 0);
+		{
+			char *stretch[] = {"ctr_native", "--stretch"};
+			NativeConfig_ApplyArgs(&c, 2, stretch);
+			EXPECT(strcmp(c.mods, "HD Karts, Night Tracks") == 0);
+		}
+		NativeConfig_ApplyArgs(&c, 2, argv);
+		EXPECT(c.mods[0] == '\0');
+	}
 
 	// Native resolution.
 	NativeConfig_SetDefaults(&c);
