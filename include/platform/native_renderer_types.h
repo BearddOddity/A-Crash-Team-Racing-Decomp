@@ -30,9 +30,14 @@ typedef struct
 	u8 r, g, b, a;
 
 	s8 tcx, tcy, _p0, _p1;
+
+	// No vertex wobble / no texture warping (native_precise.h): the corner's screen position before the GTE
+	// rounded it and its depth. fw 0: x and y are used; below 0: fx and fy, drawn flat; above 0: fx and fy,
+	// with the texture laid on in perspective at depth fw.
+	float fx, fy, fw;
 } GrVertex;
 
-CTR_STATIC_ASSERT(sizeof(GrVertex) == 20);
+CTR_STATIC_ASSERT(sizeof(GrVertex) == 32);
 
 typedef enum
 {
@@ -40,6 +45,7 @@ typedef enum
 	a_texcoord,
 	a_color,
 	a_extra,
+	a_precise,
 } ShaderAttrib;
 
 typedef enum

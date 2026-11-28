@@ -11,7 +11,9 @@
 
 #include <SDL3/SDL.h>
 
+#include "platform/native_config.h"
 #include "platform/native_extras.h"
+#include "platform/native_precise.h"
 #include "platform/native_log.h"
 #include "platform/native_perf.h"
 #include "platform/native_renderer.h"
@@ -276,6 +278,46 @@ internal void NativeGpu_HudSquash(GrVertex *vertex, int count)
 	{
 		const float anchor = s_nativeHudAnchorX + ofsX;
 		vertex[i].x = anchor + (vertex[i].x - anchor) * s_nativeHudScaleX;
+		if (vertex[i].fw != 0.0f)
+		{
+			vertex[i].fx = anchor + (vertex[i].fx - anchor) * s_nativeHudScaleX;
+		}
+	}
+}
+
+// No vertex wobble / no texture warping (native_precise.h): each corner the GTE put on the screen this frame gets
+// its position before rounding (precise_vertices) and, when every corner of the polygon has one, its depth, so
+// the texture is laid on in perspective (perspective_textures). A corner the game made in 2D stays as it was.
+internal void NativeGpu_Precise(GrVertex *vertex, VERTTYPE **p, int count)
+{
+	const int vertices = g_nativeConfig.preciseVertices;
+	const int perspective = g_nativeConfig.perspectiveTextures;
+	float ofsX, ofsY;
+	float x, y, z[4];
+	int all = 1;
+
+	if (!vertices && !perspective)
+	{
+		return;
+	}
+	DrawEnvOffset(&ofsX, &ofsY);
+	for (int i = 0; i < count; i++)
+	{
+		if (!NativeGte_PreciseLookup(p[i][0], p[i][1], &x, &y, &z[i]))
+		{
+			all = 0;
+			continue;
+		}
+		vertex[i].fx = vertices ? x + ofsX : (float)vertex[i].x;
+		vertex[i].fy = vertices ? y + ofsY : (float)vertex[i].y;
+		vertex[i].fw = vertices ? -1.0f : 0.0f;
+	}
+	if (perspective && all)
+	{
+		for (int i = 0; i < count; i++)
+		{
+			vertex[i].fw = z[i];
+		}
 	}
 }
 
@@ -341,6 +383,10 @@ void MakeVertexTriangle(GrVertex *vertex, VERTTYPE *p0, VERTTYPE *p1, VERTTYPE *
 	vertex[2].x = p2[0] + ofsX;
 	vertex[2].y = p2[1] + ofsY;
 
+	{
+		VERTTYPE *corners[3] = {p0, p1, p2};
+		NativeGpu_Precise(vertex, corners, 3);
+	}
 	NativeGpu_HudSquash(vertex, 3);
 }
 
@@ -368,6 +414,10 @@ void MakeVertexQuad(GrVertex *vertex, VERTTYPE *p0, VERTTYPE *p1, VERTTYPE *p2, 
 	vertex[3].x = p3[0] + ofsX;
 	vertex[3].y = p3[1] + ofsY;
 
+	{
+		VERTTYPE *corners[4] = {p0, p1, p2, p3};
+		NativeGpu_Precise(vertex, corners, 4);
+	}
 	NativeGpu_HudSquash(vertex, 4);
 }
 

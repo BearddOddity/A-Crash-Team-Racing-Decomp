@@ -37,6 +37,8 @@ void NativeConfig_SetDefaults(struct NativeConfig *config)
 	config->brightness = 0;
 	config->integerScale = 0;
 	config->dither = NATIVE_DITHER_PS1;
+	config->preciseVertices = 0;
+	config->perspectiveTextures = 0;
 	config->renderScale = 1;
 	config->skipIntro = 0;
 	config->unlockAll = 0;
@@ -265,6 +267,14 @@ static void NativeConfig_SetKey(struct NativeConfig *config, const char *key, co
 	else if (NativeConfig_EqualsNoCase(key, "dither"))
 	{
 		NativeConfig_ParseChoice(value, s_ditherWords, 3, &config->dither);
+	}
+	else if (NativeConfig_EqualsNoCase(key, "precise_vertices"))
+	{
+		NativeConfig_ParseBool(value, &config->preciseVertices);
+	}
+	else if (NativeConfig_EqualsNoCase(key, "perspective_textures"))
+	{
+		NativeConfig_ParseBool(value, &config->perspectiveTextures);
 	}
 	else if (NativeConfig_EqualsNoCase(key, "hud_widescreen"))
 	{

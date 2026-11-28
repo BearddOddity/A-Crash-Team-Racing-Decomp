@@ -25,6 +25,8 @@ function settings(over: Partial<Settings> = {}): Settings {
     brightness: 0,
     texfilter: false,
     dither: 1,
+    precise_vertices: false,
+    perspective_textures: false,
     renderscale: 1,
     keyboard: true,
     controller: true,

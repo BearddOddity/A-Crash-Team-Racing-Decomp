@@ -27,6 +27,10 @@ export interface Settings {
   texfilter: boolean;
   /** 0 off, 1 the PS1's, 2 fine (on the screen's own pixels) */
   dither: number;
+  /** each 3D point where the 3D puts it, not rounded to a whole PS1 pixel (no vertex wobble) */
+  precise_vertices: boolean;
+  /** textures laid on in perspective, not flat on the screen (no texture warping) */
+  perspective_textures: boolean;
   /** internal resolution: the 3D at the PlayStation's size times this, 1 to 8 */
   renderscale: number;
   keyboard: boolean;

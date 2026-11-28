@@ -189,6 +189,12 @@ int main(void)
 		}
 	}
 
+	// No vertex wobble, no texture warping: off by default, on by hand.
+	NativeConfig_SetDefaults(&c);
+	EXPECT(c.preciseVertices == 0 && c.perspectiveTextures == 0);
+	NativeConfig_ParseText(&c, "[graphics]\nprecise_vertices = on\nperspective_textures=1\n");
+	EXPECT(c.preciseVertices == 1 && c.perspectiveTextures == 1);
+
 	// Native resolution.
 	NativeConfig_SetDefaults(&c);
 	NativeConfig_ParseText(&c, "render_scale=native\n");

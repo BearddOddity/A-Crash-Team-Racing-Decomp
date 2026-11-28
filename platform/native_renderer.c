@@ -905,11 +905,13 @@ GLint u_psxTextureOutputStpLoc;
 	    "		fragColor.a = (psxDrawMaskSet != 0 || (psxTextureOutputStp != 0 && sampledStp >= 0.5)) ? 1.0 : 0.0;\n"                                     \
 	    "	}\n"
 
+// v_texcoord and v_color follow the polygon in perspective when its corners carry their depth (no texture warping,
+// native_precise.h); the rest stay flat on the screen as the PS1 draws them.
 global_variable const char *gpu_shader_common = "	varying vec4 v_texcoord;\n"
                                                 "	varying vec4 v_color;\n"
-                                                "	varying vec4 v_page_clut;\n"
-                                                "	varying vec2 v_ditherCoord;\n"
-                                                "	varying float v_z;\n";
+                                                "	noperspective varying vec4 v_page_clut;\n"
+                                                "	noperspective varying vec2 v_ditherCoord;\n"
+                                                "	noperspective varying float v_z;\n";
 
 const char *gte_shader_4 = GPU_FRAGMENT_SAMPLE_SHADER(4);
 const char *gte_shader_8 = GPU_FRAGMENT_SAMPLE_SHADER(8);
@@ -924,13 +926,20 @@ const char *gte_shader_32_rgba = "	uniform sampler2D s_texture;\n"
                                  "		fragColor.a = float(psxDrawMaskSet);\n"
                                  "	}\n";
 
-#define GTE_PERSPECTIVE_CORRECTION "	gl_Position = Projection * vec4(a_position.xy, 0.0, 1.0);\n"
+// a_precise (native_precise.h): z 0 = the corner as the PS1 rounded it; below 0 = xy before rounding; above 0 = xy
+// before rounding at depth z, so the polygon's texture is laid on in perspective (gl_Position scaled by its depth:
+// the same point on the screen, interpolated as the 3D it came from).
+#define GTE_PERSPECTIVE_CORRECTION                                                                  \
+	"		vec2 screenXY = (a_precise.z != 0.0) ? a_precise.xy : a_position.xy;\n"                      \
+	"		gl_Position = Projection * vec4(screenXY, 0.0, 1.0);\n"
+#define GTE_PERSPECTIVE_DEPTH "		if (a_precise.z > 0.0) { gl_Position *= a_precise.z; }\n"
 
 #define GTE_VERTEX_SHADER                                                                                          \
 	"	attribute vec4 a_position;\n"                                                                                \
 	"	attribute vec4 a_texcoord; // uv, color multiplier, dither\n"                                                \
 	"	attribute vec4 a_color;\n"                                                                                   \
 	"	attribute vec4 a_extra; // texcoord.xy ofs, unused.xy\n"                                                     \
+	"	attribute vec3 a_precise; // xy before the GTE rounded them, depth\n"                                       \
 	"	uniform mat4 Projection;\n"                                                                                  \
 	"	const vec2 c_UVFudge = vec2(0.00025, 0.00025);\n"                                                            \
 	"	void main() {\n"                                                                                             \
@@ -944,7 +953,7 @@ const char *gte_shader_32_rgba = "	uniform sampler2D s_texture;\n"
 	"		v_page_clut.z = fract(a_position.w / 64.0);\n"                                                              \
 	"		v_page_clut.w = floor(a_position.w / 64.0) / 512.0;\n"                                                      \
 	"		v_page_clut.xy += c_UVFudge;\n"                                                                             \
-	"		v_page_clut.zw += c_UVFudge;\n" GTE_PERSPECTIVE_CORRECTION "		v_z = (gl_Position.z - 40.0) * 0.005;\n" \
+	"		v_page_clut.zw += c_UVFudge;\n" GTE_PERSPECTIVE_CORRECTION "		v_z = (gl_Position.z - 40.0) * 0.005;\n" GTE_PERSPECTIVE_DEPTH \
 	"	}\n"
 
 internal int NativeRenderer_Shader_CheckShaderStatus(GLuint shader)
@@ -1067,6 +1076,7 @@ internal ShaderID NativeRenderer_Shader_Compile(const char *source, bool isPsxSh
 	glBindAttribLocation(program, a_texcoord, "a_texcoord");
 	glBindAttribLocation(program, a_color, "a_color");
 	glBindAttribLocation(program, a_extra, "a_extra");
+	glBindAttribLocation(program, a_precise, "a_precise");
 
 	glLinkProgram(program);
 	if (NativeRenderer_Shader_CheckProgramStatus(program) == 0)
@@ -1326,11 +1336,13 @@ int NativeRenderer_InitialisePSX(void)
 			glEnableVertexAttribArray(a_texcoord);
 			glEnableVertexAttribArray(a_color);
 			glEnableVertexAttribArray(a_extra);
+			glEnableVertexAttribArray(a_precise);
 
 			glVertexAttribPointer(a_position, 4, GL_SHORT, GL_FALSE, sizeof(GrVertex), &((GrVertex *)NULL)->x);
 			glVertexAttribPointer(a_texcoord, 4, GL_UNSIGNED_BYTE, GL_FALSE, sizeof(GrVertex), &((GrVertex *)NULL)->u);
 			glVertexAttribPointer(a_color, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(GrVertex), &((GrVertex *)NULL)->r);
 			glVertexAttribPointer(a_extra, 4, GL_BYTE, GL_FALSE, sizeof(GrVertex), &((GrVertex *)NULL)->tcx);
+			glVertexAttribPointer(a_precise, 3, GL_FLOAT, GL_FALSE, sizeof(GrVertex), &((GrVertex *)NULL)->fx);
 		}
 
 		glBindVertexArray(0);

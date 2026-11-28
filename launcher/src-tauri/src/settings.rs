@@ -57,6 +57,10 @@ pub struct Settings {
     pub brightness: i32,
     pub texfilter: bool,
     pub dither: usize,
+    /// The 3D's points where the 3D puts them, not rounded to whole pixels (no vertex wobble).
+    pub precise_vertices: bool,
+    /// Textures laid on in perspective (no texture warping).
+    pub perspective_textures: bool,
     /// Internal resolution: the 3D drawn at the PlayStation's size times this, 1 (its own) to 8.
     pub renderscale: i32,
     pub keyboard: bool,
@@ -215,6 +219,8 @@ impl Settings {
             brightness: ini.get_int("graphics", "brightness", 0) as i32,
             texfilter: ini.get_bool("graphics", "texture_filter", false),
             dither: choice(ini, "graphics", "dither", &DITHER, 1),
+            precise_vertices: ini.get_bool("graphics", "precise_vertices", false),
+            perspective_textures: ini.get_bool("graphics", "perspective_textures", false),
             renderscale: match ini.get("graphics", "render_scale") {
                 Some(v) if v.trim().eq_ignore_ascii_case("native") => 0,
                 _ => ini.get_int("graphics", "render_scale", 1) as i32,
@@ -320,6 +326,8 @@ impl Settings {
         ini.set("graphics", "brightness", &self.brightness.to_string());
         ini.set("graphics", "texture_filter", b(self.texfilter));
         ini.set("graphics", "dither", DITHER[self.dither]);
+        ini.set("graphics", "precise_vertices", b(self.precise_vertices));
+        ini.set("graphics", "perspective_textures", b(self.perspective_textures));
         ini.set("graphics", "integer_scale", b(self.intscale));
         let scale = if self.renderscale == 0 { "native".to_string() } else { self.renderscale.to_string() };
         ini.set("graphics", "render_scale", &scale);
@@ -376,8 +384,12 @@ mod tests {
         s.tidy();
         assert_eq!(s.fov, 120);
         s.cheat_one_lap = true;
+        assert!(!s.precise_vertices && !s.perspective_textures);
+        s.perspective_textures = true;
         s.save(&mut out);
         assert_eq!(out.get("extras", "skip_intro").as_deref(), Some("1"));
+        assert_eq!(out.get("graphics", "precise_vertices").as_deref(), Some("0"));
+        assert_eq!(out.get("graphics", "perspective_textures").as_deref(), Some("1"));
         assert_eq!(out.get("extras", "cheat_one_lap").as_deref(), Some("1"));
         assert_eq!(Settings::load(&out, (1, 1)), s);
     }

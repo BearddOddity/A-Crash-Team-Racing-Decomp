@@ -969,6 +969,8 @@ static __inline__ void RenderSubmit(struct GameTracker *gGT)
 	gGT->frameTimer_notPaused = gGT->frameTimer_VsyncCallback;
 
 #if defined(CTR_NATIVE) && defined(CTR_INTERNAL)
+	// The frame's polygons are drawn (DrawOTag parses them now): the GTE's kept points start again.
+	NativeExtras_PreciseFrameEnd();
 	NativePerf_EndScope(NATIVE_PERF_BUCKET_RENDER_SUBMIT);
 #endif
 }
