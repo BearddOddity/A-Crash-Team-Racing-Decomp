@@ -255,19 +255,54 @@ fn quit(handle: tauri::AppHandle, app: State<'_, App>) {
     handle.exit(0);
 }
 
+/// The update work blocks (HTTP, file copies): it runs on tauri's blocking pool, never on the async
+/// runtime itself, where reqwest's blocking client would panic.
+async fn blocking<T: Send + 'static>(f: fn() -> Result<T, String>) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| format!("the update stopped: {e}"))?
+}
+
+fn set_status(app: &App, status: &str) {
+    let mut inner = app.inner.lock().unwrap();
+    inner.status = status.into();
+    inner.detail = String::new();
+}
+
 #[tauri::command]
 async fn check_update() -> Result<UpdateInfo, String> {
-    check_for_update().await
+    blocking(check_for_update).await
 }
 
 #[tauri::command]
-async fn install_update(handle: tauri::AppHandle, app: State<'_, App>) -> Result<(), String> {
-    apply_update(handle, &app).await
+async fn install_update(app: State<'_, App>) -> Result<(), String> {
+    if app.busy.load(Ordering::SeqCst) {
+        return Err("Wait until the build or the race is over, then update".into());
+    }
+    blocking(apply_update).await?;
+    set_status(&app, "Update installed. Restart to apply.");
+    Ok(())
 }
 
 #[tauri::command]
-async fn rollback_update_cmd(handle: tauri::AppHandle, app: State<'_, App>) -> Result<(), String> {
-    rollback_update(handle, &app).await
+async fn rollback_update_cmd(app: State<'_, App>) -> Result<(), String> {
+    if app.busy.load(Ordering::SeqCst) {
+        return Err("Wait until the build or the race is over, then roll back".into());
+    }
+    blocking(rollback_update).await?;
+    set_status(&app, "Rolled back to previous version. Restart to apply.");
+    Ok(())
+}
+
+/// After an update or a rollback: starts the launcher now in place (the new one) and closes this one.
+#[tauri::command]
+fn restart_launcher(handle: tauri::AppHandle, app: State<'_, App>) -> Result<(), String> {
+    if app.busy.load(Ordering::SeqCst) {
+        return Err("Wait until the build or the race is over".into());
+    }
+    update::relaunch()?;
+    handle.exit(0);
+    Ok(())
 }
 
 /// launcher.ini, ctr_native.ini and the disc already placed in assets\ (an earlier run, a checkout).
@@ -320,6 +355,7 @@ fn exe_dir() -> PathBuf {
 
 fn main() {
     let dir = exe_dir();
+    update::init();
     let paths = Paths::find(&dir);
     // The window needs WebView2: Windows' own, else the one in webview2\ beside the launcher (webview.rs).
     webview::new_log(&paths.log_dir);
@@ -380,7 +416,8 @@ fn run(paths: Paths) -> tauri::Result<()> {
             quit,
             check_update,
             install_update,
-            rollback_update_cmd
+            rollback_update_cmd,
+            restart_launcher
         ])
         .run(tauri::generate_context!())
 }

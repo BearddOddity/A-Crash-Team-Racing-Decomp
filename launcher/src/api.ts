@@ -144,6 +144,8 @@ export interface Backend {
   checkUpdate(): Promise<UpdateInfo>;
   installUpdate(): Promise<void>;
   rollbackUpdate(): Promise<void>;
+  /** starts the launcher now in place (after an update or rollback) and closes this one */
+  restartLauncher(): Promise<void>;
   onEvent(cb: (e: LauncherEvent) => void): void;
   onConfirmClose(cb: () => void): void;
   onDrop(cb: (kind: DropKind, paths: string[]) => void): void;
@@ -168,6 +170,7 @@ function tauriBackend(): Backend {
     checkUpdate: () => invoke<UpdateInfo>("check_update"),
     installUpdate: () => invoke<void>("install_update"),
     rollbackUpdate: () => invoke<void>("rollback_update_cmd"),
+    restartLauncher: () => invoke<void>("restart_launcher"),
     pickDisc: async () =>
       picked(
         await open({

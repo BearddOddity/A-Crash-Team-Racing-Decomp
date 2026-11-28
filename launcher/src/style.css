@@ -263,6 +263,12 @@ button:focus {
   cursor: default;
 }
 
+/* Seven home rows: 7 x 38px + the menu's padding fits between the disc box and the status box. */
+#menuBox .row {
+  height: 38px;
+  font-size: 26px;
+}
+
 .settings .row {
   height: 38px;
   font-size: 21px;
@@ -293,10 +299,12 @@ button:focus {
   overflow: visible;
 }
 
+/* Six tabs (with CHEATS and MODS) have to fit the 536px box on one line. */
 .tabs {
   display: flex;
-  gap: 18px;
-  font-size: 19px;
+  gap: 12px;
+  font-size: 16px;
+  white-space: nowrap;
 }
 
 /* The selected row: added light, its green pulsing like the game's (0 to 128, about once a second). */
@@ -447,6 +455,37 @@ button:focus {
   left: 548px;
   top: 28px;
   width: 536px;
+}
+
+/* CHEATS has more rows than fit above the hint box: the list scrolls (with the wheel, or by moving
+   the selection) instead of running over the hint box. */
+#settingsBox .menu {
+  max-height: 400px; /* ten whole 38px rows and the menu's padding: no row is cut in half */
+  overflow-y: auto;
+  scrollbar-width: none;
+  /* the tabs row stays pinned at the top; a row scrolled into view lands below it */
+  scroll-padding: 48px 0 10px;
+}
+
+#settingsBox .menu .row:first-child {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: rgb(8, 8, 24);
+}
+
+/* Chosen, the tabs row is scrolled to the top anyway: let the highlight under it show. */
+#settingsBox .menu .row:first-child.sel {
+  background: none;
+}
+
+/* Five lines (the MODS tab's long help) fit above the keys line. */
+#hintBox #hint {
+  font-size: 13px;
+  line-height: 1.3;
+  height: 86px;
+  overflow-y: auto;
+  scrollbar-width: none;
 }
 
 #hintBox {
