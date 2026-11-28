@@ -1,6 +1,7 @@
 #include "platform/native_extras.h"
 
 #include "platform/native_config.h"
+#include "platform/native_precise.h"
 
 #include <math.h>
 
@@ -207,4 +208,10 @@ int NativeExtras_FrustumWidth(const struct PushBuffer *pb, int width)
 	const s32 scale = NativeExtras_IsUiView(pb) ? 0x10000 : NativeExtras_WideScale();
 
 	return (int)(((s64)width << 16) / scale);
+}
+
+void NativeExtras_PreciseFrameEnd(void)
+{
+	NativeGte_PreciseFrameEnd();
+	g_nativeGtePrecise = g_nativeConfig.preciseVertices || g_nativeConfig.perspectiveTextures;
 }

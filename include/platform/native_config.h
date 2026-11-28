@@ -43,6 +43,11 @@ struct NativeConfig
 	int brightness;   // -2 .. 2
 	int integerScale; // whole-number scaling only (sharp pixels, bars around)
 	int dither;       // NATIVE_DITHER_*
+	// The PS1's GTE rounds every 3D point to a whole pixel and its GPU lays textures flat on the screen. 1 here
+	// keeps each point where the 3D puts it (no vertex wobble) / lays textures on in perspective (no texture
+	// warping). Both off by default: only how the frame looks changes, never what the game does.
+	int preciseVertices;
+	int perspectiveTextures;
 	// Internal resolution: the 3D is drawn at the PSX display size times this (1 = the PlayStation's own), or at
 	// the screen's own size with NATIVE_CONFIG_RENDER_SCALE_NATIVE.
 	int renderScale;

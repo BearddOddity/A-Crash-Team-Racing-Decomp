@@ -231,6 +231,20 @@ if(BUILD_TESTING)
     ctr_native_sanitize(ctr_native_mods_test)
     add_test(NAME ctr_native_mods COMMAND $<TARGET_FILE:ctr_native_mods_test> ${CMAKE_CURRENT_BINARY_DIR})
 
+    add_executable(ctr_native_precise_test tests/native_precise_test.c platform/native_gte_core.c)
+    set_target_properties(ctr_native_precise_test PROPERTIES
+        C_STANDARD 17
+        C_STANDARD_REQUIRED ON
+        C_EXTENSIONS OFF
+    )
+    target_include_directories(ctr_native_precise_test PRIVATE ${CMAKE_SOURCE_DIR}/include)
+    target_compile_definitions(ctr_native_precise_test PRIVATE CTR_NATIVE)
+    if(NOT MSVC)
+        target_link_libraries(ctr_native_precise_test PRIVATE m)
+    endif()
+    ctr_native_sanitize(ctr_native_precise_test)
+    add_test(NAME ctr_native_precise COMMAND $<TARGET_FILE:ctr_native_precise_test>)
+
     add_executable(ctr_prim_arena_test tests/prim_arena_test.c)
     set_target_properties(ctr_prim_arena_test PROPERTIES
         C_STANDARD 17

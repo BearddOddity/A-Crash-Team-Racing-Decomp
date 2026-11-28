@@ -7,6 +7,9 @@
 #include <macros.h>
 #include <psx/gtereg.h>
 #include <psx/libgte.h>
+#include "platform/native_precise.h"
+
+#include <string.h>
 
 GTERegisters gteRegs;
 
@@ -302,13 +305,126 @@ internal int Lm_H(s64 value, int sf)
 	return value_12;
 }
 
+// No vertex wobble, no texture warping (opt-in: ctr_native.ini's precise_vertices and perspective_textures).
+// While g_nativeGtePrecise is set, each point RTPS/RTPT puts on the screen is kept for the frame as it was before
+// the GTE rounded it to a whole pixel, with its depth, under the rounded position the game then writes into its
+// polygons. The GPU looks each polygon corner up (NativeGte_PreciseLookup); a corner the game made in 2D, or one
+// whose pixel two points of other depths share this frame, isn't found and stays as the PS1 draws it.
+int g_nativeGtePrecise;
+
+#define NATIVE_GTE_PRECISE_SLOTS (1u << 16)
+#define NATIVE_GTE_PRECISE_PROBES 8
+
+typedef struct
+{
+	u32 key;
+	u32 frame;
+	float x, y, z;
+} NativeGtePrecisePoint;
+
+static NativeGtePrecisePoint s_nativeGtePrecise[NATIVE_GTE_PRECISE_SLOTS];
+static u32 s_nativeGtePreciseFrame = 1;
+
+internal u32 NativeGte_PreciseSlot(u32 key)
+{
+	return (key * 0x9E3779B1u) >> 16;
+}
+
+// viewX/Y/Z: the point in view space as the GTE's 44-bit sums hold it (4096 = one unit).
+internal void NativeGte_PreciseKeep(s64 viewX, s64 viewY, s64 viewZ)
+{
+	const float h = (float)(u16)C2_H;
+	const float z = (float)viewZ / 4096.0f;
+	float x, y;
+	u32 key, slot;
+
+	// Too near to divide (the GTE's own result saturates there) or behind the eye.
+	if ((z <= 0.0f) || ((u32)C2_SZ3 * 2 <= (u32)(u16)C2_H))
+	{
+		return;
+	}
+	x = (float)C2_OFX / 65536.0f + ((float)viewX / 4096.0f) * h / z * ((float)g_nativeGteWideX / 65536.0f);
+	y = (float)C2_OFY / 65536.0f + ((float)viewY / 4096.0f) * h / z;
+	// A point the GTE clamped to the screen's limits keeps the clamp.
+	if ((x < (float)C2_SX2 - 1.0f) || (x > (float)C2_SX2 + 2.0f) || (y < (float)C2_SY2 - 1.0f) || (y > (float)C2_SY2 + 2.0f))
+	{
+		return;
+	}
+
+	key = (u32)C2_SXY2;
+	slot = NativeGte_PreciseSlot(key);
+	for (int i = 0; i < NATIVE_GTE_PRECISE_PROBES; i++, slot = (slot + 1) & (NATIVE_GTE_PRECISE_SLOTS - 1))
+	{
+		NativeGtePrecisePoint *p = &s_nativeGtePrecise[slot];
+		if (p->frame != s_nativeGtePreciseFrame)
+		{
+			p->key = key;
+			p->frame = s_nativeGtePreciseFrame;
+			p->x = x;
+			p->y = y;
+			p->z = z;
+			return;
+		}
+		if (p->key == key)
+		{
+			// The same point again (each polygon transforms its own corners) agrees; another point on this
+			// pixel at another depth makes the pixel's corners the PS1's again.
+			const float dx = p->x - x, dy = p->y - y, dz = p->z - z;
+			if ((p->z > 0.0f) && (((dx * dx) + (dy * dy) > (1.0f / 64.0f)) || ((dz * dz) * 1024.0f > p->z * p->z)))
+			{
+				p->z = -1.0f;
+			}
+			return;
+		}
+	}
+}
+
+int NativeGte_PreciseLookup(s16 sx, s16 sy, float *x, float *y, float *z)
+{
+	const u32 key = (u32)(u16)sx | ((u32)(u16)sy << 16);
+	u32 slot = NativeGte_PreciseSlot(key);
+
+	for (int i = 0; i < NATIVE_GTE_PRECISE_PROBES; i++, slot = (slot + 1) & (NATIVE_GTE_PRECISE_SLOTS - 1))
+	{
+		const NativeGtePrecisePoint *p = &s_nativeGtePrecise[slot];
+		if (p->frame != s_nativeGtePreciseFrame)
+		{
+			return 0;
+		}
+		if (p->key == key)
+		{
+			if (p->z <= 0.0f)
+			{
+				return 0;
+			}
+			*x = p->x;
+			*y = p->y;
+			*z = p->z;
+			return 1;
+		}
+	}
+	return 0;
+}
+
+void NativeGte_PreciseFrameEnd(void)
+{
+	if (++s_nativeGtePreciseFrame == 0)
+	{
+		memset(s_nativeGtePrecise, 0, sizeof(s_nativeGtePrecise));
+		s_nativeGtePreciseFrame = 1;
+	}
+}
+
 internal int GTE_RotTransPers(int idx, int lm)
 {
 	// NOTE(aalhendi): Signed translation lanes may be negative. Multiplication
 	// preserves the exact 44-bit scale without undefined signed left shifts.
-	C2_MAC1 = A1(/*int44*/ (s64)C2_TRX * 4096 + (C2_R11 * VX(idx)) + (C2_R12 * VY(idx)) + (C2_R13 * VZ(idx)));
-	C2_MAC2 = A2(/*int44*/ (s64)C2_TRY * 4096 + (C2_R21 * VX(idx)) + (C2_R22 * VY(idx)) + (C2_R23 * VZ(idx)));
-	C2_MAC3 = A3(/*int44*/ (s64)C2_TRZ * 4096 + (C2_R31 * VX(idx)) + (C2_R32 * VY(idx)) + (C2_R33 * VZ(idx)));
+	const s64 viewX = (s64)C2_TRX * 4096 + (C2_R11 * VX(idx)) + (C2_R12 * VY(idx)) + (C2_R13 * VZ(idx));
+	const s64 viewY = (s64)C2_TRY * 4096 + (C2_R21 * VX(idx)) + (C2_R22 * VY(idx)) + (C2_R23 * VZ(idx));
+	const s64 viewZ = (s64)C2_TRZ * 4096 + (C2_R31 * VX(idx)) + (C2_R32 * VY(idx)) + (C2_R33 * VZ(idx));
+	C2_MAC1 = A1(/*int44*/ viewX);
+	C2_MAC2 = A2(/*int44*/ viewY);
+	C2_MAC3 = A3(/*int44*/ viewZ);
 	C2_IR1 = Lm_B1(C2_MAC1, lm);
 	C2_IR2 = Lm_B2(C2_MAC2, lm);
 	C2_IR3 = Lm_B3_sf(m_mac3, m_sf, lm);
@@ -321,6 +437,10 @@ internal int GTE_RotTransPers(int idx, int lm)
 	C2_SXY1 = C2_SXY2;
 	C2_SX2 = Lm_G1(F((s64)C2_OFX + ((((s64)C2_IR1 * h_over_sz3) * g_nativeGteWideX) >> 16)) >> 16);
 	C2_SY2 = Lm_G2(F((s64)C2_OFY + ((s64)C2_IR2 * h_over_sz3)) >> 16);
+	if (g_nativeGtePrecise)
+	{
+		NativeGte_PreciseKeep(viewX, viewY, viewZ);
+	}
 
 	return h_over_sz3;
 }
