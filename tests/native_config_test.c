@@ -146,6 +146,9 @@ int main(void)
 	EXPECT(c.trueWidescreen == 1);
 	NativeConfig_ParseText(&c, "true_widescreen=0\n");
 	EXPECT(c.trueWidescreen == 0);
+	EXPECT(c.hudWidescreen == 1);
+	NativeConfig_ParseText(&c, "[video]\nhud_widescreen = 0\n");
+	EXPECT(c.hudWidescreen == 0);
 
 	// Dithering: the PS1's by default.
 	NativeConfig_SetDefaults(&c);

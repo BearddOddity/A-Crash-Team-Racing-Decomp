@@ -15,6 +15,8 @@ export interface Settings {
   widescreen: boolean;
   /** with widescreen: the 3D sees more to the sides (true) or the 4:3 picture is stretched (false) */
   true_widescreen: boolean;
+  /** with true widescreen: the HUD keeps its shape, each piece in its corner (false: stretched with the picture) */
+  hud_widescreen: boolean;
   vsync: boolean;
   intscale: boolean;
   upscale: number;

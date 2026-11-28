@@ -24,6 +24,8 @@ struct NativeConfig
 	// With widescreen: 1 (true widescreen) the 3D sees more to the sides instead of the 4:3 picture being
 	// stretched; 0 stretches it as before.
 	int trueWidescreen;
+	// With true widescreen: the HUD keeps its shape (1) or is stretched with the 4:3 picture (0).
+	int hudWidescreen;
 	int keyboard;
 	int controller;
 	// Controller families the game opens when controller support is on.

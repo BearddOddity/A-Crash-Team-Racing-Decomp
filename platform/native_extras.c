@@ -109,6 +109,94 @@ void NativeExtras_WideForView(const struct PushBuffer *pb)
 	g_nativeGteWideX = NativeExtras_IsUiView(pb) ? 0x10000 : NativeExtras_WideScale();
 }
 
+// The HUD's elements, one frame's worth per draw buffer (the GPU draws a buffer after the next one is begun).
+#define NATIVE_HUD_MAX_RANGES 256
+
+struct NativeHudRange
+{
+	uintptr_t begin;
+	uintptr_t end;
+	float anchorX;
+};
+
+static struct NativeHudRange s_nativeHudRanges[2][NATIVE_HUD_MAX_RANGES];
+static int s_nativeHudCount[2];
+static float s_nativeHudScale[2] = {1.0f, 1.0f};
+static uintptr_t s_nativeHudBase[2];
+static int s_nativeHudBuffer;
+static int s_nativeHudDepth;
+static uintptr_t s_nativeHudBegin;
+static float s_nativeHudAnchor;
+
+static struct PrimMem *NativeHud_PrimMem(void)
+{
+	struct GameTracker *gGT = GAME_TRACKER;
+	return ((gGT != NULL) && (gGT->backBuffer != NULL)) ? &gGT->backBuffer->primMem : NULL;
+}
+
+void NativeHud_FrameStart(void)
+{
+	struct PrimMem *primMem = NativeHud_PrimMem();
+	const uintptr_t base = (primMem != NULL) ? (uintptr_t)primMem->start : 0;
+	const s32 scale = g_nativeConfig.hudWidescreen ? NativeExtras_WideScale() : 0x10000;
+
+	// The buffer this frame draws into: the one whose prims start there, else the other one.
+	s_nativeHudBuffer = (s_nativeHudBase[0] == base) ? 0 : (s_nativeHudBase[1] == base) ? 1 : (s_nativeHudBase[0] == 0) ? 0 : 1;
+	s_nativeHudBase[s_nativeHudBuffer] = base;
+	s_nativeHudCount[s_nativeHudBuffer] = 0;
+	s_nativeHudScale[s_nativeHudBuffer] = (float)scale / 65536.0f;
+	s_nativeHudDepth = 0;
+}
+
+void NativeHud_Begin(int anchorX)
+{
+	struct PrimMem *primMem = NativeHud_PrimMem();
+
+	if ((s_nativeHudDepth++ != 0) || (primMem == NULL) || (s_nativeHudScale[s_nativeHudBuffer] >= 1.0f))
+	{
+		return;
+	}
+	s_nativeHudBegin = (uintptr_t)primMem->cursor;
+	s_nativeHudAnchor = (float)anchorX;
+}
+
+void NativeHud_End(void)
+{
+	struct PrimMem *primMem = NativeHud_PrimMem();
+	struct NativeHudRange *range;
+	const int buffer = s_nativeHudBuffer;
+
+	if ((s_nativeHudDepth <= 0) || (--s_nativeHudDepth != 0) || (primMem == NULL) || (s_nativeHudScale[buffer] >= 1.0f) ||
+		((uintptr_t)primMem->cursor <= s_nativeHudBegin) || (s_nativeHudCount[buffer] >= NATIVE_HUD_MAX_RANGES))
+	{
+		return;
+	}
+	range = &s_nativeHudRanges[buffer][s_nativeHudCount[buffer]++];
+	range->begin = s_nativeHudBegin;
+	range->end = (uintptr_t)primMem->cursor;
+	range->anchorX = s_nativeHudAnchor;
+}
+
+int NativeHud_Lookup(const void *packet, float *anchorX, float *scale)
+{
+	const uintptr_t at = (uintptr_t)packet;
+
+	for (int buffer = 0; buffer < 2; buffer++)
+	{
+		for (int i = 0; i < s_nativeHudCount[buffer]; i++)
+		{
+			const struct NativeHudRange *range = &s_nativeHudRanges[buffer][i];
+			if ((at >= range->begin) && (at < range->end))
+			{
+				*anchorX = range->anchorX;
+				*scale = s_nativeHudScale[buffer];
+				return 1;
+			}
+		}
+	}
+	return 0;
+}
+
 void NativeExtras_WideOff(void)
 {
 	g_nativeGteWideX = 0x10000;

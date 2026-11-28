@@ -22,6 +22,7 @@ void NativeConfig_SetDefaults(struct NativeConfig *config)
 #endif
 	config->fullscreen = 0;
 	config->trueWidescreen = 1;
+	config->hudWidescreen = 1;
 	config->keyboard = 1;
 	config->controller = 1;
 	config->xboxControllers = 1;
@@ -264,6 +265,10 @@ static void NativeConfig_SetKey(struct NativeConfig *config, const char *key, co
 	else if (NativeConfig_EqualsNoCase(key, "dither"))
 	{
 		NativeConfig_ParseChoice(value, s_ditherWords, 3, &config->dither);
+	}
+	else if (NativeConfig_EqualsNoCase(key, "hud_widescreen"))
+	{
+		NativeConfig_ParseBool(value, &config->hudWidescreen);
 	}
 	else if (NativeConfig_EqualsNoCase(key, "true_widescreen"))
 	{
