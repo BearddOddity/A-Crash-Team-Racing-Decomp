@@ -25,8 +25,19 @@ static const char *const s_nativeSkinCharacters[NATIVE_SKINS_CHARACTERS] = {
 	"pinstripe", "papu", "roo", "joe", "ntropy", "pen", "fake", "oxide",
 };
 
-static unsigned char *s_nativeSkinFiles[NATIVE_SKINS_CHARACTERS];
-static void *s_nativeSkinModels[NATIVE_SKINS_CHARACTERS];
+struct NativeSkin
+{
+	char folder[64];
+	char label[NATIVE_SKINS_LABEL_BYTES];
+	int character;
+	unsigned char *file;
+	void *model;
+};
+
+// Every skin read at start, in the order [mods] skins then costumes name them; each racer wears one or none.
+static struct NativeSkin s_nativeSkins[NATIVE_SKINS_MAX];
+static int s_nativeSkinCount;
+static int s_nativeSkinWorn[NATIVE_SKINS_CHARACTERS] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
 
 static int NativeSkins_EqualsNoCase(const char *a, const char *b)
 {
@@ -155,8 +166,36 @@ static char *NativeSkins_Trim(char *s)
 	return s;
 }
 
-// mod.ini's kind and character; 1 when it is a skin for a racer.
-static int NativeSkins_ReadInfo(const char *path, int *character)
+// What the game's font can draw: capitals, digits, space and a little punctuation.
+static void NativeSkins_Label(char *out, const char *name)
+{
+	int n = 0;
+	for (; (*name != '\0') && (n < NATIVE_SKINS_LABEL_BYTES - 1); name++)
+	{
+		char c = *name;
+		if ((c >= 'a') && (c <= 'z'))
+		{
+			c = (char)(c - 'a' + 'A');
+		}
+		if (!(((c >= 'A') && (c <= 'Z')) || ((c >= '0') && (c <= '9')) || (c == '.') || (c == '-') || (c == '\'') || (c == '!')))
+		{
+			c = ' ';
+		}
+		if ((c == ' ') && ((n == 0) || (out[n - 1] == ' ')))
+		{
+			continue;
+		}
+		out[n++] = c;
+	}
+	while ((n > 0) && (out[n - 1] == ' '))
+	{
+		n--;
+	}
+	out[n] = '\0';
+}
+
+// mod.ini's kind, character and name; 1 when it is a skin for a racer.
+static int NativeSkins_ReadInfo(const char *path, int *character, char *label)
 {
 	char line[256];
 	int isSkin = 0;
@@ -192,21 +231,45 @@ static int NativeSkins_ReadInfo(const char *path, int *character)
 		{
 			*character = NativeSkins_CharacterIndex(value);
 		}
+		else if (NativeSkins_EqualsNoCase(key, "name"))
+		{
+			NativeSkins_Label(label, value);
+		}
 	}
 	fclose(file);
 	return isSkin && (*character >= 0);
 }
 
-static void NativeSkins_Load(const char *skin)
+// Reads skin folder `skin`; `wear` puts it on its racer. A folder named twice is read once.
+static void NativeSkins_Load(const char *skin, int wear)
 {
 	char path[1024];
+	char label[NATIVE_SKINS_LABEL_BYTES];
 	unsigned char *bytes;
 	unsigned int size = 0;
 	void *model = NULL;
 	int character;
+	struct NativeSkin *slot;
 
+	for (int i = 0; i < s_nativeSkinCount; i++)
+	{
+		if (NativeSkins_EqualsNoCase(s_nativeSkins[i].folder, skin))
+		{
+			if (wear)
+			{
+				s_nativeSkinWorn[s_nativeSkins[i].character] = i;
+			}
+			return;
+		}
+	}
+	if ((s_nativeSkinCount >= NATIVE_SKINS_MAX) || (strlen(skin) >= sizeof(slot->folder)))
+	{
+		Platform_Log("[CTR Skins] %s: too many skins (or too long a name): skipped\n", skin);
+		return;
+	}
+	label[0] = '\0';
 	snprintf(path, sizeof(path), "%s/%s/mod.ini", g_nativeConfig.modsDir, skin);
-	if (!NativeSkins_ReadInfo(path, &character))
+	if (!NativeSkins_ReadInfo(path, &character, label))
 	{
 		Platform_Log("[CTR Skins] %s: no mod.ini with kind = skin and a racer's character: skipped\n", skin);
 		return;
@@ -224,21 +287,33 @@ static void NativeSkins_Load(const char *skin)
 		free(bytes);
 		return;
 	}
-	free(s_nativeSkinFiles[character]);
-	s_nativeSkinFiles[character] = bytes;
-	s_nativeSkinModels[character] = model;
-	Platform_Log("[CTR Skins] %s: %s wears it\n", skin, s_nativeSkinCharacters[character]);
+	slot = &s_nativeSkins[s_nativeSkinCount];
+	snprintf(slot->folder, sizeof(slot->folder), "%s", skin);
+	if (label[0] == '\0')
+	{
+		NativeSkins_Label(label, skin);
+	}
+	if (label[0] == '\0')
+	{
+		snprintf(label, sizeof(label), "SKIN %d", s_nativeSkinCount + 1);
+	}
+	snprintf(slot->label, sizeof(slot->label), "%s", label);
+	slot->character = character;
+	slot->file = bytes;
+	slot->model = model;
+	if (wear)
+	{
+		s_nativeSkinWorn[character] = s_nativeSkinCount;
+	}
+	s_nativeSkinCount++;
+	Platform_Log("[CTR Skins] %s: %s for %s\n", skin, wear ? "worn" : "a costume", s_nativeSkinCharacters[character]);
 }
 
-void NativeSkins_Init(void)
+static void NativeSkins_LoadList(const char *list, int wear)
 {
-	char names[sizeof(g_nativeConfig.skins)];
+	char names[sizeof(g_nativeConfig.costumes)];
 
-	if (g_nativeConfig.skins[0] == '\0')
-	{
-		return;
-	}
-	strcpy(names, g_nativeConfig.skins);
+	snprintf(names, sizeof(names), "%s", list);
 	for (char *name = strtok(names, ",;"); name != NULL; name = strtok(NULL, ",;"))
 	{
 		name = NativeSkins_Trim(name);
@@ -248,9 +323,19 @@ void NativeSkins_Init(void)
 		{
 			continue;
 		}
-		NativeSkins_Load(name);
+		NativeSkins_Load(name, wear);
 	}
-	Platform_Log("[CTR Skins] %d racer(s) in a skin\n", NativeSkins_Count());
+}
+
+void NativeSkins_Init(void)
+{
+	if ((g_nativeConfig.skins[0] == '\0') && (g_nativeConfig.costumes[0] == '\0'))
+	{
+		return;
+	}
+	NativeSkins_LoadList(g_nativeConfig.skins, 1);
+	NativeSkins_LoadList(g_nativeConfig.costumes, 0);
+	Platform_Log("[CTR Skins] %d skin(s), %d racer(s) wearing one\n", s_nativeSkinCount, NativeSkins_Count());
 }
 
 void *NativeSkins_ForModel(const char *name, void *disc)
@@ -258,12 +343,12 @@ void *NativeSkins_ForModel(const char *name, void *disc)
 	const int character = NativeSkins_CharacterIndex(name);
 	unsigned char *skin;
 
-	if ((disc == NULL) || (character < 0) || (s_nativeSkinModels[character] == NULL))
+	if ((disc == NULL) || (character < 0) || (s_nativeSkinWorn[character] < 0))
 	{
 		return disc;
 	}
 	// The skin goes by the disc model's name and id, so the game finds and treats it as that racer.
-	skin = (unsigned char *)s_nativeSkinModels[character];
+	skin = (unsigned char *)s_nativeSkins[s_nativeSkinWorn[character]].model;
 	memcpy(skin, disc, NATIVE_SKIN_MODEL_NAME_BYTES);
 	memcpy(skin + NATIVE_SKIN_MODEL_ID, (const unsigned char *)disc + NATIVE_SKIN_MODEL_ID, sizeof(int16_t));
 	return skin;
@@ -272,7 +357,57 @@ void *NativeSkins_ForModel(const char *name, void *disc)
 int NativeSkins_Wears(const char *name)
 {
 	const int character = NativeSkins_CharacterIndex(name);
-	return (character >= 0) && (s_nativeSkinModels[character] != NULL);
+	return (character >= 0) && (s_nativeSkinWorn[character] >= 0);
+}
+
+int NativeSkins_Costumes(const char *name)
+{
+	const int character = NativeSkins_CharacterIndex(name);
+	int count = 0;
+	for (int i = 0; i < s_nativeSkinCount; i++)
+	{
+		count += s_nativeSkins[i].character == character;
+	}
+	return (character >= 0) ? count : 0;
+}
+
+int NativeSkins_Cycle(const char *name, int dir)
+{
+	const int character = NativeSkins_CharacterIndex(name);
+	int options[NATIVE_SKINS_MAX + 1];
+	int count = 0;
+	int at = 0;
+
+	if ((character < 0) || (NativeSkins_Costumes(name) == 0))
+	{
+		return 0;
+	}
+	// Original first, then the racer's skins in the order they were read.
+	options[count++] = -1;
+	for (int i = 0; i < s_nativeSkinCount; i++)
+	{
+		if (s_nativeSkins[i].character == character)
+		{
+			if (s_nativeSkinWorn[character] == i)
+			{
+				at = count;
+			}
+			options[count++] = i;
+		}
+	}
+	at = (at + ((dir < 0) ? count - 1 : 1)) % count;
+	s_nativeSkinWorn[character] = options[at];
+	return 1;
+}
+
+const char *NativeSkins_WornLabel(const char *name)
+{
+	const int character = NativeSkins_CharacterIndex(name);
+	if ((character < 0) || (NativeSkins_Costumes(name) == 0))
+	{
+		return NULL;
+	}
+	return (s_nativeSkinWorn[character] < 0) ? "ORIGINAL" : s_nativeSkins[s_nativeSkinWorn[character]].label;
 }
 
 int NativeSkins_Count(void)
@@ -280,7 +415,7 @@ int NativeSkins_Count(void)
 	int count = 0;
 	for (int i = 0; i < NATIVE_SKINS_CHARACTERS; i++)
 	{
-		count += s_nativeSkinModels[i] != NULL;
+		count += s_nativeSkinWorn[i] >= 0;
 	}
 	return count;
 }

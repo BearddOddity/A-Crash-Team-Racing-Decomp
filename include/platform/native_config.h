@@ -63,6 +63,8 @@ struct NativeConfig
 	char modsDir[512];
 	// Skins (platform/native_skins.c): the skin folders under mods/ to put on their racers, comma separated.
 	char skins[512];
+	// Costumes: skin folders read too, worn only when picked on the character select screen.
+	char costumes[1024];
 };
 
 #define NATIVE_CONFIG_FOV_DEFAULT 90

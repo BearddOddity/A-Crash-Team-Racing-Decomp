@@ -176,6 +176,36 @@ static void TestSkins(void)
 	EXPECT(NativeSkins_ForModel("coco", disc) == disc);
 	// No disc model for that racer: nothing to dress.
 	EXPECT(NativeSkins_ForModel("crash", NULL) == NULL);
+	EXPECT(strcmp(NativeSkins_WornLabel("crash"), "GOLD CRASH") == 0);
+	EXPECT(NativeSkins_WornLabel("coco") == NULL);
+	EXPECT(!NativeSkins_Cycle("coco", 1));
+}
+
+static void TestCostumes(void)
+{
+	static unsigned char file[256];
+	static unsigned char disc[0x18];
+	const size_t size = MakeModel(file, "robo");
+
+	MakeDir("mods/robo_crash");
+	WriteText("mods/robo_crash/mod.ini", "kind = costume\ncharacter = crash\n");
+	WriteFile("mods/robo_crash/crash.ctr", file, size);
+	memcpy(disc, "crash", 6);
+
+	// Gold Crash worn already; robo_crash only offered. Read once, though named twice.
+	strcpy(g_nativeConfig.costumes, "robo_crash, Gold Crash, robo_crash");
+	NativeSkins_Init();
+	EXPECT(NativeSkins_Costumes("crash") == 2);
+	EXPECT(NativeSkins_Count() == 1);
+	EXPECT(strcmp(NativeSkins_WornLabel("crash"), "GOLD CRASH") == 0);
+	// Original, Gold Crash, robo_crash, and round again.
+	EXPECT(NativeSkins_Cycle("crash", 1) && (strcmp(NativeSkins_WornLabel("crash"), "ROBO CRASH") == 0));
+	EXPECT(NativeSkins_Cycle("crash", 1) && (strcmp(NativeSkins_WornLabel("crash"), "ORIGINAL") == 0));
+	EXPECT(NativeSkins_ForModel("crash", disc) == disc);
+	EXPECT(!NativeSkins_Wears("crash"));
+	EXPECT(NativeSkins_Cycle("crash", -1) && (strcmp(NativeSkins_WornLabel("crash"), "ROBO CRASH") == 0));
+	EXPECT(NativeSkins_ForModel("crash", disc) != disc);
+	EXPECT(NativeSkins_Cycle("CRASH", -1) && (strcmp(NativeSkins_WornLabel("crash"), "GOLD CRASH") == 0));
 }
 
 int main(int argc, char **argv)
@@ -186,6 +216,7 @@ int main(int argc, char **argv)
 	NativeConfig_SetDefaults(&g_nativeConfig);
 	TestMods();
 	TestSkins();
+	TestCostumes();
 	if (s_failures != 0)
 	{
 		fprintf(stderr, "native_mods: %d failure(s)\n", s_failures);

@@ -44,6 +44,7 @@ void NativeConfig_SetDefaults(struct NativeConfig *config)
 	config->cameraDistance = 100;
 	config->mods[0] = '\0';
 	config->skins[0] = '\0';
+	config->costumes[0] = '\0';
 	snprintf(config->modsDir, sizeof(config->modsDir), "%s", "mods");
 }
 
@@ -248,6 +249,10 @@ static void NativeConfig_SetKey(struct NativeConfig *config, const char *key, co
 			snprintf(config->modsDir, sizeof(config->modsDir), "%s", value);
 		}
 	}
+	else if (NativeConfig_EqualsNoCase(key, "costumes"))
+	{
+		snprintf(config->costumes, sizeof(config->costumes), "%s", value);
+	}
 	else if (NativeConfig_EqualsNoCase(key, "skins"))
 	{
 		snprintf(config->skins, sizeof(config->skins), "%s", value);
@@ -313,7 +318,7 @@ static char *NativeConfig_Trim(char *s)
 
 int NativeConfig_ParseText(struct NativeConfig *config, const char *text)
 {
-	char line[512];
+	char line[1100];
 	const char *p = text;
 
 	while (*p != '\0')
@@ -486,6 +491,7 @@ void NativeConfig_ApplyArgs(struct NativeConfig *config, int argc, char **argv)
 		{
 			config->mods[0] = '\0';
 			config->skins[0] = '\0';
+			config->costumes[0] = '\0';
 		}
 		else if (strcmp(arg, "--stretch") == 0)
 		{
@@ -511,6 +517,7 @@ void NativeConfig_ApplyArgs(struct NativeConfig *config, int argc, char **argv)
 			config->trueWidescreen = 0;
 			config->mods[0] = '\0';
 			config->skins[0] = '\0';
+			config->costumes[0] = '\0';
 		}
 		else if ((strcmp(arg, "--render-scale") == 0) && (next != NULL))
 		{

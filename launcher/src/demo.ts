@@ -65,6 +65,7 @@ export function demoBackend(q: URLSearchParams): Backend {
     cheat_hard_adventure: false,
     mods: [],
     skins: [],
+    costume_pick: false,
   };
   const hasDisc = q.get("disc") !== "0";
   const v: View = {

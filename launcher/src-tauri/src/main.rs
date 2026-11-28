@@ -158,7 +158,7 @@ fn save_settings(app: State<'_, App>, settings: Settings) -> View {
     s.tidy();
     let mut ini = Ini::load(&app.paths.game_ini);
     s.save(&mut ini);
-    ini.set("mods", "mods_dir", &app.paths.mods_dir().display().to_string());
+    settings::write_mods_folder(&mut ini, &s, &app.paths.mods_dir());
     let _ = ini.save(&app.paths.game_ini);
     app.inner.lock().unwrap().settings = s;
     view(&app)
@@ -183,6 +183,7 @@ A skin or costume: a folder in here holding
               name = Gold Crash
   model.ctr   the racer's model, as CTR-tools writes a .ctr
 Pick it per racer in Settings > Mods; Original puts the disc's racer back.
+With Costumes in game on, L1 / R1 on the character select screen tries every skin on too.
 ";
 
 #[tauri::command]
