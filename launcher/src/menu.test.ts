@@ -47,6 +47,7 @@ function settings(over: Partial<Settings> = {}): Settings {
     cheat_super_hard: false,
     cheat_hard_adventure: false,
     mods: [],
+    skins: [],
     ...over,
   };
 }
@@ -68,6 +69,7 @@ function view(over: Partial<View> = {}): View {
     has_log: false,
     has_game: false,
     mods_found: [],
+    skins_found: [],
     version: "1.0.0",
     ...over,
   };
@@ -167,6 +169,29 @@ describe("settings", () => {
     expect(change(night, "mod:hd karts", 1, RES).mods).toEqual(["Gone", "Night", "hd karts"]);
     expect(change(night, "mod:gone", 1, RES).mods).toEqual(["Night"]);
     expect(v.settings.mods).toEqual(["Gone"]);
+  });
+
+  test("a skin is tried on per racer, Original takes it off, and only one per racer is on", () => {
+    const found = [
+      { folder: "Gold", character: "crash", name: "Gold Crash" },
+      { folder: "Robot", character: "crash", name: "Robo Crash" },
+      { folder: "Pink", character: "coco", name: "Pink Coco" },
+    ];
+    const v = view({ skins_found: found, settings: settings({ skins: ["Pink", "Gone"] }) });
+    const rows = settingsRows(v, 5);
+    expect(rows.filter((r) => r.id.startsWith("skin")).map((r) => [r.id, r.label, r.value])).toEqual([
+      ["skin:crash", "CRASH SKIN", "ORIGINAL"],
+      ["skin:coco", "COCO SKIN", "PINK COCO"],
+      ["skingone:Gone", "GONE", "MISSING"],
+    ]);
+    const gold = change(v.settings, "skin:crash", 1, RES, found);
+    expect(gold.skins).toEqual(["Pink", "Gone", "Gold"]);
+    const robot = change(gold, "skin:crash", 1, RES, found);
+    expect(robot.skins).toEqual(["Pink", "Gone", "Robot"]);
+    expect(change(robot, "skin:crash", 1, RES, found).skins).toEqual(["Pink", "Gone"]);
+    expect(change(v.settings, "skin:crash", -1, RES, found).skins).toEqual(["Pink", "Gone", "Robot"]);
+    expect(change(v.settings, "skin:coco", 1, RES, found).skins).toEqual(["Gone"]);
+    expect(change(v.settings, "skingone:gone", 1, RES, found).skins).toEqual(["Pink"]);
   });
 
   test("FSR sharpness is offered only with FSR, pad types only with controllers", () => {

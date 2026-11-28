@@ -66,6 +66,8 @@ pub struct Settings {
     pub camera_distance: i32,
     /// Mods the game reads, folder names under the data folder's mods\, in order (a later one wins).
     pub mods: Vec<String>,
+    /// Skins put on their racers, folder names under mods\ (mod.ini kind = skin), in order (a later one wins).
+    pub skins: Vec<String>,
     /// Extras, off unless the player turns them on: [extras] in ctr_native.ini (platform/native_extras.c).
     pub skip_intro: bool,
     pub unlock_all: bool,
@@ -101,8 +103,58 @@ pub fn is_mod_name(name: &str) -> bool {
         && !name.chars().any(|c| matches!(c, '/' | '\\' | ':' | ',' | ';' | '#' | '\r' | '\n'))
 }
 
-/// The mod folders under `dir`, sorted.
-pub fn find_mods(dir: &std::path::Path) -> Vec<String> {
+/// The 16 racers a skin can dress, by the game's own names (platform/native_skins.c), in its order.
+pub const CHARACTERS: [&str; 16] = [
+    "crash", "cortex", "tiny", "coco", "ngin", "dingo", "polar", "pura", "pinstripe", "papu", "roo", "joe", "ntropy",
+    "pen", "fake", "oxide",
+];
+
+/// A skin folder found under mods\: a racer's model in place of the disc's, while it is turned on.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Skin {
+    /// the folder's name, as [mods] skins lists it
+    pub folder: String,
+    /// the racer it dresses, one of CHARACTERS
+    pub character: String,
+    /// mod.ini's name, else the folder's
+    pub name: String,
+}
+
+/// mod.ini's kind, character and name, lowercased but the name.
+fn read_mod_ini(dir: &std::path::Path, folder: &str) -> Option<(String, String, String)> {
+    let text = std::fs::read_to_string(dir.join(folder).join("mod.ini")).ok()?;
+    let (mut kind, mut character, mut name) = (String::new(), String::new(), String::new());
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with(';') || line.starts_with('#') {
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else { continue };
+        let v = v.trim().to_string();
+        match k.trim().to_ascii_lowercase().as_str() {
+            "kind" => kind = v.to_ascii_lowercase(),
+            "character" => character = v.to_ascii_lowercase(),
+            "name" => name = v,
+            _ => {}
+        }
+    }
+    Some((kind, character, name))
+}
+
+fn is_skin_kind(kind: &str) -> bool {
+    kind == "skin" || kind == "costume"
+}
+
+/// mod.ini's skin: kind = skin (or costume), character = one of CHARACTERS.
+fn read_skin(dir: &std::path::Path, folder: &str) -> Option<Skin> {
+    let (kind, character, name) = read_mod_ini(dir, folder)?;
+    if !is_skin_kind(&kind) || !CHARACTERS.contains(&character.as_str()) {
+        return None;
+    }
+    Some(Skin { folder: folder.to_string(), character, name: if name.is_empty() { folder.to_string() } else { name } })
+}
+
+fn mod_folders(dir: &std::path::Path) -> Vec<String> {
     let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
     let mut mods: Vec<String> = entries
         .flatten()
@@ -112,6 +164,18 @@ pub fn find_mods(dir: &std::path::Path) -> Vec<String> {
         .collect();
     mods.sort_by_key(|n| n.to_lowercase());
     mods
+}
+
+/// The mod folders under `dir` that replace the disc's files (no skin, a broken one either), sorted.
+pub fn find_mods(dir: &std::path::Path) -> Vec<String> {
+    mod_folders(dir).into_iter().filter(|m| !read_mod_ini(dir, m).is_some_and(|(kind, _, _)| is_skin_kind(&kind))).collect()
+}
+
+/// The skin folders under `dir`, sorted by racer (the game's order), then by name.
+pub fn find_skins(dir: &std::path::Path) -> Vec<Skin> {
+    let mut skins: Vec<Skin> = mod_folders(dir).iter().filter_map(|m| read_skin(dir, m)).collect();
+    skins.sort_by_key(|s| (CHARACTERS.iter().position(|c| *c == s.character), s.name.to_lowercase()));
+    skins
 }
 
 fn choice(ini: &Ini, section: &str, key: &str, words: &[&str], default: usize) -> usize {
@@ -150,6 +214,10 @@ impl Settings {
             camera_distance: ini.get_int("camera", "camera_distance", CAMERA_DISTANCE.2 as i64) as i32,
             mods: ini
                 .get("mods", "mods")
+                .map(|v| v.split(',').map(|m| m.trim().to_string()).filter(|m| is_mod_name(m)).collect())
+                .unwrap_or_default(),
+            skins: ini
+                .get("mods", "skins")
                 .map(|v| v.split(',').map(|m| m.trim().to_string()).filter(|m| is_mod_name(m)).collect())
                 .unwrap_or_default(),
             skip_intro: ini.get_bool("extras", "skip_intro", false),
@@ -208,6 +276,9 @@ impl Settings {
         self.mods.retain(|m| is_mod_name(m));
         let mut seen = std::collections::HashSet::new();
         self.mods.retain(|m| seen.insert(m.to_lowercase()));
+        self.skins.retain(|m| is_mod_name(m));
+        let mut seen = std::collections::HashSet::new();
+        self.skins.retain(|m| seen.insert(m.to_lowercase()));
         if !self.keyboard && !self.controller {
             self.keyboard = true;
         }
@@ -239,6 +310,7 @@ impl Settings {
         ini.set("camera", "fov", &self.fov.to_string());
         ini.set("camera", "camera_distance", &self.camera_distance.to_string());
         ini.set("mods", "mods", &self.mods.join(", "));
+        ini.set("mods", "skins", &self.skins.join(", "));
         ini.set("extras", "skip_intro", b(self.skip_intro));
         ini.set("extras", "unlock_all", b(self.unlock_all));
         ini.set("extras", "cheat_wumpa", b(self.cheat_wumpa));
@@ -310,6 +382,19 @@ mod tests {
         std::fs::create_dir_all(dir.join("A")).unwrap();
         std::fs::write(dir.join("bigfile.txt"), "000=x").unwrap();
         assert_eq!(find_mods(&dir), vec!["A", "b mod"]);
+        std::fs::create_dir_all(dir.join("Gold")).unwrap();
+        std::fs::write(dir.join("Gold").join("mod.ini"), "; mine\nkind = Skin\ncharacter = Crash\nname = Gold Crash\n").unwrap();
+        std::fs::create_dir_all(dir.join("Pink")).unwrap();
+        std::fs::write(dir.join("Pink").join("mod.ini"), "kind=costume\ncharacter=coco\n").unwrap();
+        std::fs::create_dir_all(dir.join("Spyro")).unwrap();
+        std::fs::write(dir.join("Spyro").join("mod.ini"), "kind=skin\ncharacter=spyro\n").unwrap();
+        assert_eq!(find_mods(&dir), vec!["A", "b mod"]);
+        let skins = find_skins(&dir);
+        assert_eq!(skins.iter().map(|s| (s.folder.as_str(), s.character.as_str(), s.name.as_str())).collect::<Vec<_>>(),
+            vec![("Gold", "crash", "Gold Crash"), ("Pink", "coco", "Pink")]);
+        let mut s = Settings::load(&Ini::parse("[mods]\nskins = Gold, Gold, ../x\n"), (1920, 1080));
+        s.tidy();
+        assert_eq!(s.skins, vec!["Gold"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

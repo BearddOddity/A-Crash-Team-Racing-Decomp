@@ -21,6 +21,7 @@
 #include "platform/native_assets.h"
 #include "platform/native_config.h"
 #include "platform/native_mods.h"
+#include "platform/native_skins.h"
 #include "platform/native_log.h"
 #include "platform/native_memory.h"
 #include "platform/native_perf.h"
@@ -41,6 +42,7 @@
 #include "platform/native_disc_image.c"
 #include "platform/native_extras.c"
 #include "platform/native_mods.c"
+#include "platform/native_skins.c"
 #include "platform/native_assets.c"
 #include "platform/native_audio.c"
 #include "platform/native_memory.c"
@@ -219,6 +221,7 @@ int main(int argc, char *argv[])
 	fflush(stdout);
 	Platform_Init("Crash Team Racing", g_nativeConfig.width, g_nativeConfig.height);
 	NativeMods_Init();
+	NativeSkins_Init();
 
 #if defined(CTR_INTERNAL)
 	if (NativePerf_ConfigureFromArgs(argc, argv) != 0)

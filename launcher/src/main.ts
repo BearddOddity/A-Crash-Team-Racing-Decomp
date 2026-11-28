@@ -297,7 +297,7 @@ async function activate(r: Row, dir: 1 | -1) {
       return update();
     default:
       if (r.kind === "toggle" || r.kind === "choice") {
-        v.settings = change(v.settings, r.id, dir, v.resolutions);
+        v.settings = change(v.settings, r.id, dir, v.resolutions, v.skins_found);
         update();
         v = await api.saveSettings(v.settings);
         update();
