@@ -154,18 +154,34 @@ export function demoBackend(q: URLSearchParams): Backend {
     quit: async () => {},
     pickDisc: async () => "D:\\Games\\PS1\\Crash Team Racing (USA)\\Crash Team Racing (USA).cue",
     pickCover: async () => null,
-    // ?update=1 shows an update waiting, ?rollback=1 a kept earlier launcher
-    checkUpdate: async () => ({
-      available: q.has("update"),
-      current_version: "1.0.0",
-      latest_version: q.has("update") ? "1.0.1" : "1.0.0",
-      release_notes: q.has("update") ? "Settings page fits; update and rollback work." : "",
-      download_url: q.has("update") ? "https://example.invalid/CTR-Launcher.zip" : "",
-      can_rollback: q.has("rollback"),
-      rollback_version: q.has("rollback") ? "0.9.0" : "",
-    }),
-    installUpdate: async () => {},
-    rollbackUpdate: async () => {},
+    // ?update=1 shows merged pull requests waiting, ?rollback=1 a kept earlier source, ?releases=1 a new
+    // launcher instead (launcher.ini's [update] source = releases)
+    checkUpdate: async () =>
+      q.has("releases")
+        ? {
+            available: q.has("update"),
+            current_version: "1.0.0",
+            latest_version: q.has("update") ? "1.0.1" : "1.0.0",
+            release_notes: q.has("update") ? "Settings page fits; update and rollback work." : "",
+            download_url: q.has("update") ? "https://example.invalid/CTR-Launcher.zip" : "",
+            can_rollback: q.has("rollback"),
+            rollback_version: q.has("rollback") ? "0.9.0" : "",
+            source: "releases",
+            restart: true,
+          }
+        : {
+            available: q.has("update"),
+            current_version: "8f816232328c",
+            latest_version: q.has("update") ? "5d1e0a9b7c42" : "8f816232328c",
+            release_notes: q.has("update") ? "#30 Update takes merged pull requests\n#29 No vertex wobble, no texture warping (opt-in)" : "",
+            download_url: "",
+            can_rollback: q.has("rollback"),
+            rollback_version: q.has("rollback") ? "102f578fa126" : "",
+            source: "merges",
+            restart: false,
+          },
+    installUpdate: async () => "Updated to 5d1e0a9b7c42: Play rebuilds the game",
+    rollbackUpdate: async () => "Back to 102f578fa126: Play rebuilds the game",
     restartLauncher: async () => {},
     onEvent: (cb) => void listeners.push(cb),
     onConfirmClose: () => {},

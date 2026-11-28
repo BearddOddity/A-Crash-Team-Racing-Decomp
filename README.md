@@ -177,6 +177,17 @@ install for the player):
 python tools/launcher/package_windows.py --zip
 ```
 
+Check for Update takes in what was merged on GitHub: the pull requests merged
+into `master` of BearddOddity/ctr-native since the game's source was made are
+listed, and taking them in updates the source, so the next Play rebuilds the
+game with them (only what they changed is recompiled). A package's `source/`
+is replaced by master's newest commit, the old one kept as `source.backup/`; a
+source that is a git checkout is fast-forwarded with git, only while it is on
+`master` with no commits of its own. Roll back puts the earlier source back.
+That is the default, saved in `launcher.ini` as `source = merges` under
+`[update]`; `source = releases` instead installs a newer launcher from a
+published GitHub release (a `CTR-Launcher.zip`), for when there are releases.
+
 The package carries no CMake and no Ninja. Play runs
 `tools/launcher/build-recipe.json`: every compile, the SDL archive and the link,
 written from `CMakeLists.txt` by `tools/launcher/recipe.py generate` with the

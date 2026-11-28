@@ -78,7 +78,7 @@ export function homeRows(v: View): Row[] {
     { id: "settings", kind: "action", label: "SETTINGS", enabled: true, hint: "" },
     { id: "rebuild", kind: "action", label: "REBUILD FROM SCRATCH", enabled: !v.busy && v.has_source, hint: "" },
     { id: "log", kind: "action", label: "SHOW LOG", enabled: v.has_log, hint: "" },
-    { id: "update", kind: "action", label: updateAvailable ? "UPDATE AVAILABLE" : "CHECK FOR UPDATE", enabled: !v.busy, hint: updateAvailable ? "Click to download and install the new version" : "Check GitHub for a newer version of the launcher" },
+    { id: "update", kind: "action", label: updateAvailable ? "UPDATE AVAILABLE" : "CHECK FOR UPDATE", enabled: !v.busy, hint: updateAvailable ? "Click to take it in." : "Check GitHub for pull requests merged since your game's source was made, and take them in: the next Play rebuilds the game with them. Roll back from here too." },
     { id: "quit", kind: "action", label: "QUIT", enabled: true, hint: "" },
   ];
 }
