@@ -1,6 +1,10 @@
-//! Update and rollback for CTR Launcher.
+//! Update and rollback for CTR Launcher, from one of two places (launcher.ini `[update] source`):
 //!
-//! Update: asks GitHub for the fork's latest release (BearddOddity/ctr-native), and when its tag is
+//!   merges     (the default, saved there on first start) merges.rs: the pull requests merged into master
+//!              come into the game's source, and the next Play rebuilds the game with them.
+//!   releases   (for later) this file: a published release replaces the launcher itself.
+//!
+//! Releases: asks GitHub for the fork's latest release (BearddOddity/ctr-native), and when its tag is
 //! newer than this launcher's version (Cargo.toml / tauri.conf.json), downloads the release's
 //! CTR-Launcher*.zip (what `package_windows.py --zip` writes), takes `CTR Launcher.exe` out of it
 //! and puts it in place of this one. The launcher it replaced is kept beside it as
@@ -24,8 +28,12 @@ use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-const REPO_OWNER: &str = "BearddOddity";
-const REPO_NAME: &str = "ctr-native";
+use crate::ini::Ini;
+use crate::merges;
+use crate::paths::Paths;
+
+pub const REPO_OWNER: &str = "BearddOddity";
+pub const REPO_NAME: &str = "ctr-native";
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
@@ -39,6 +47,54 @@ pub struct UpdateInfo {
     pub can_rollback: bool,
     /// The version that would be restored on rollback
     pub rollback_version: String,
+    /// Where the update comes from: "merges" (the game's source) or "releases" (the launcher).
+    pub source: String,
+    /// Whether the launcher starts again after an install or a rollback (a new launcher: releases only).
+    pub restart: bool,
+}
+
+/// launcher.ini's `[update] source`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Source {
+    Merges,
+    Releases,
+}
+
+/// The update source launcher.ini names; with none, merges, written there so the default is saved.
+pub fn source(launcher_ini: &Path) -> Source {
+    let mut ini = Ini::load(launcher_ini);
+    match ini.get("update", "source") {
+        Some(v) if v.trim().eq_ignore_ascii_case("releases") => Source::Releases,
+        Some(_) => Source::Merges,
+        None => {
+            ini.set("update", "source", "merges");
+            let _ = ini.save(launcher_ini);
+            Source::Merges
+        }
+    }
+}
+
+/// What the update menu shows, from launcher.ini's source.
+pub fn check(paths: &Paths) -> Result<UpdateInfo, String> {
+    match source(&paths.launcher_ini) {
+        Source::Merges => merges::check(paths),
+        Source::Releases => check_for_update(),
+    }
+}
+
+/// Installs the update; returns what to tell the player.
+pub fn apply(paths: &Paths) -> Result<String, String> {
+    match source(&paths.launcher_ini) {
+        Source::Merges => merges::apply(paths),
+        Source::Releases => apply_update().map(|_| "Update installed. Restarting...".to_string()),
+    }
+}
+
+pub fn rollback(paths: &Paths) -> Result<String, String> {
+    match source(&paths.launcher_ini) {
+        Source::Merges => merges::rollback(paths),
+        Source::Releases => rollback_update().map(|_| "Rolled back. Restarting...".to_string()),
+    }
 }
 
 #[derive(Deserialize)]
@@ -87,7 +143,7 @@ fn release_url() -> String {
         .unwrap_or_else(|| format!("https://api.github.com/repos/{}/{}/releases/latest", REPO_OWNER, REPO_NAME))
 }
 
-fn client() -> Result<reqwest::blocking::Client, String> {
+pub(crate) fn client() -> Result<reqwest::blocking::Client, String> {
     reqwest::blocking::Client::builder()
         .user_agent("CTR-Launcher")
         .timeout(std::time::Duration::from_secs(300))
@@ -217,6 +273,8 @@ fn check_at(exe: &Path, url: &str, current: &str) -> Result<UpdateInfo, String> 
         download_url: String::new(),
         can_rollback,
         rollback_version,
+        source: "releases".into(),
+        restart: true,
     };
     let release = match fetch_release(url) {
         Ok(r) => r,

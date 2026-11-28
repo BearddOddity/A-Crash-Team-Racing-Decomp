@@ -324,38 +324,47 @@ async function checkAndInstallUpdate() {
   try {
     say("Checking for updates...");
     const info = await api.checkUpdate();
-    // Rollback is offered whenever an earlier launcher was kept, update or not.
-    if (!info.available && !info.can_rollback) {
-      say(`You have the latest launcher (${info.current_version})`);
+    const merges = info.source === "merges";
+    // Rollback is offered whenever an earlier source or launcher was kept, update or not; a note (why an
+    // update waits, GitHub not reached) is shown too.
+    if (!info.available && !info.can_rollback && !info.release_notes) {
+      say(merges ? `Up to date with master (${info.current_version})` : `You have the latest launcher (${info.current_version})`);
       return;
     }
     const rows: Row[] = [{ id: "cancel", kind: "action" as RowKind, label: "CANCEL", enabled: true, hint: "" }];
     if (info.available) {
-      rows.push({ id: "install", kind: "action" as RowKind, label: "DOWNLOAD AND INSTALL", enabled: true, hint: "" });
+      rows.push({ id: "install", kind: "action" as RowKind, label: merges ? "TAKE THEM IN" : "DOWNLOAD AND INSTALL", enabled: true, hint: "" });
     }
     if (info.can_rollback) {
       rows.push({ id: "rollback", kind: "action" as RowKind, label: `ROLL BACK TO ${info.rollback_version.toUpperCase()}`, enabled: true, hint: "" });
     }
     const notes = info.release_notes.length > 400 ? `${info.release_notes.slice(0, 400)}...` : info.release_notes;
+    const then = info.restart ? "The launcher restarts once it is in." : "The next Play rebuilds the game with it.";
     const text = info.available
-      ? `Version ${info.latest_version} is available (you have ${info.current_version}). The launcher restarts once it is in.${notes ? `\n\n${notes}` : ""}`
-      : `You have the latest launcher (${info.current_version}). Rolling back puts ${info.rollback_version} back and restarts.${notes ? `\n\n${notes}` : ""}`;
-    openDialog(info.available ? "UPDATE AVAILABLE" : "LAUNCHER VERSION", text, rows, (id) => {
-      if (id === "install") void runUpdate("Downloading the update...", "Update installed. Restarting...", () => api.installUpdate());
-      if (id === "rollback") void runUpdate("Rolling back...", "Rolled back. Restarting...", () => api.rollbackUpdate());
+      ? merges
+        ? `Merged into master since your game's source (${info.current_version}):${notes ? `\n\n${notes}` : ""}\n\n${then}`
+        : `Version ${info.latest_version} is available (you have ${info.current_version}). ${then}${notes ? `\n\n${notes}` : ""}`
+      : merges
+        ? `${notes || `The game's source is up to date (master's ${info.current_version}).`}${info.can_rollback ? `\n\nRolling back puts the source from ${info.rollback_version} back. ${then}` : ""}`
+        : `You have the latest launcher (${info.current_version}). Rolling back puts ${info.rollback_version} back and restarts.${notes ? `\n\n${notes}` : ""}`;
+    const title = info.available ? (merges ? "NEW MERGES" : "UPDATE AVAILABLE") : merges ? "GAME SOURCE" : "LAUNCHER VERSION";
+    openDialog(title, text, rows, (id) => {
+      const doing = merges ? "Taking the merges in..." : "Downloading the update...";
+      if (id === "install") void runUpdate(doing, info.restart, () => api.installUpdate());
+      if (id === "rollback") void runUpdate("Rolling back...", info.restart, () => api.rollbackUpdate());
     });
   } catch (e) {
     say(String(e));
   }
 }
 
-/** Installs or rolls back, then starts the launcher again: the new one is in place of this one. */
-async function runUpdate(doing: string, done: string, work: () => Promise<void>) {
+/** Installs or rolls back and says what happened; a new launcher (releases) then starts in place of this one. */
+async function runUpdate(doing: string, restart: boolean, work: () => Promise<string>) {
   try {
     say(doing);
-    await work();
+    const done = await work();
     say(done);
-    setTimeout(() => void api.restartLauncher().catch((e) => say(String(e))), 1200);
+    if (restart) setTimeout(() => void api.restartLauncher().catch((e) => say(String(e))), 1200);
   } catch (e) {
     say(String(e));
   }

@@ -9,6 +9,7 @@
 mod cover;
 mod disc;
 mod ini;
+mod merges;
 mod paths;
 mod recipe;
 mod settings;
@@ -27,7 +28,7 @@ use ini::Ini;
 use paths::{Mode, Paths};
 use settings::{Resolution, Settings, RESOLUTIONS};
 use tasks::{Job, Phase, Worker};
-use update::{check_for_update, apply_update, rollback_update, UpdateInfo};
+use update::UpdateInfo;
 
 pub struct Inner {
     pub settings: Settings,
@@ -255,9 +256,9 @@ fn quit(handle: tauri::AppHandle, app: State<'_, App>) {
     handle.exit(0);
 }
 
-/// The update work blocks (HTTP, file copies): it runs on tauri's blocking pool, never on the async
+/// The update work blocks (HTTP, git, file copies): it runs on tauri's blocking pool, never on the async
 /// runtime itself, where reqwest's blocking client would panic.
-async fn blocking<T: Send + 'static>(f: fn() -> Result<T, String>) -> Result<T, String> {
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(f)
         .await
         .map_err(|e| format!("the update stopped: {e}"))?
@@ -270,28 +271,32 @@ fn set_status(app: &App, status: &str) {
 }
 
 #[tauri::command]
-async fn check_update() -> Result<UpdateInfo, String> {
-    blocking(check_for_update).await
+async fn check_update(app: State<'_, App>) -> Result<UpdateInfo, String> {
+    let paths = app.paths.clone();
+    blocking(move || update::check(&paths)).await
 }
 
+/// Installs the update (launcher.ini's source: the game's source, or the launcher) and says what happened.
 #[tauri::command]
-async fn install_update(app: State<'_, App>) -> Result<(), String> {
+async fn install_update(app: State<'_, App>) -> Result<String, String> {
     if app.busy.load(Ordering::SeqCst) {
         return Err("Wait until the build or the race is over, then update".into());
     }
-    blocking(apply_update).await?;
-    set_status(&app, "Update installed. Restart to apply.");
-    Ok(())
+    let paths = app.paths.clone();
+    let done = blocking(move || update::apply(&paths)).await?;
+    set_status(&app, &done);
+    Ok(done)
 }
 
 #[tauri::command]
-async fn rollback_update_cmd(app: State<'_, App>) -> Result<(), String> {
+async fn rollback_update_cmd(app: State<'_, App>) -> Result<String, String> {
     if app.busy.load(Ordering::SeqCst) {
         return Err("Wait until the build or the race is over, then roll back".into());
     }
-    blocking(rollback_update).await?;
-    set_status(&app, "Rolled back to previous version. Restart to apply.");
-    Ok(())
+    let paths = app.paths.clone();
+    let done = blocking(move || update::rollback(&paths)).await?;
+    set_status(&app, &done);
+    Ok(done)
 }
 
 /// After an update or a rollback: starts the launcher now in place (the new one) and closes this one.
@@ -357,6 +362,8 @@ fn main() {
     let dir = exe_dir();
     update::init();
     let paths = Paths::find(&dir);
+    // launcher.ini names where CHECK FOR UPDATE looks: merged pull requests unless it says releases.
+    update::source(&paths.launcher_ini);
     // The window needs WebView2: Windows' own, else the one in webview2\ beside the launcher (webview.rs).
     webview::new_log(&paths.log_dir);
     let setting = Ini::load(&paths.launcher_ini).get("window", "webview2").unwrap_or_default();

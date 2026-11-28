@@ -93,6 +93,11 @@ export interface UpdateInfo {
   can_rollback: boolean;
   /** the version that would be restored on rollback */
   rollback_version: string;
+  /** launcher.ini's [update] source: "merges" (merged pull requests into the game's source, the default) or
+   * "releases" (a new launcher) */
+  source: "merges" | "releases";
+  /** whether the launcher starts again after an install or a rollback (releases only) */
+  restart: boolean;
 }
 
 export interface View {
@@ -142,8 +147,9 @@ export interface Backend {
   pickDisc(): Promise<string | null>;
   pickCover(): Promise<string | null>;
   checkUpdate(): Promise<UpdateInfo>;
-  installUpdate(): Promise<void>;
-  rollbackUpdate(): Promise<void>;
+  /** installs the update; says what happened */
+  installUpdate(): Promise<string>;
+  rollbackUpdate(): Promise<string>;
   /** starts the launcher now in place (after an update or rollback) and closes this one */
   restartLauncher(): Promise<void>;
   onEvent(cb: (e: LauncherEvent) => void): void;
@@ -168,8 +174,8 @@ function tauriBackend(): Backend {
     openMods: () => invoke<View>("open_mods"),
     quit: () => invoke<void>("quit"),
     checkUpdate: () => invoke<UpdateInfo>("check_update"),
-    installUpdate: () => invoke<void>("install_update"),
-    rollbackUpdate: () => invoke<void>("rollback_update_cmd"),
+    installUpdate: () => invoke<string>("install_update"),
+    rollbackUpdate: () => invoke<string>("rollback_update_cmd"),
     restartLauncher: () => invoke<void>("restart_launcher"),
     pickDisc: async () =>
       picked(
