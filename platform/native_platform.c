@@ -452,6 +452,9 @@ void Platform_PollHostEvents(void)
 		case SDL_EVENT_GAMEPAD_REMOVED:
 			Platform_InputControllerRemoved(event.gdevice.which);
 			break;
+		case SDL_EVENT_JOYSTICK_ADDED:
+			Platform_InputJoystickAdded(event.jdevice.which);
+			break;
 		case SDL_EVENT_QUIT:
 			exit(0);
 			break;

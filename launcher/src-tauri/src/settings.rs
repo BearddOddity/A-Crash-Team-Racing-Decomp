@@ -69,6 +69,8 @@ pub struct Settings {
     pub controller: bool,
     pub xbox: bool,
     pub playstation: bool,
+    /// Pads SDL has no layout for (generic USB pads, sticks, wheels) get a standard one.
+    pub other: bool,
     pub vibration: bool,
     pub fov: i32,
     pub camera_distance: i32,
@@ -283,6 +285,7 @@ impl Settings {
             controller: ini.get_bool("input", "controller", true),
             xbox: ini.get_bool("input", "xbox", true),
             playstation: ini.get_bool("input", "playstation", true),
+            other: ini.get_bool("input", "other", true),
             vibration: ini.get_bool("input", "vibration", true),
             fov: ini.get_int("camera", "fov", FOV.2 as i64) as i32,
             camera_distance: ini.get_int("camera", "camera_distance", CAMERA_DISTANCE.2 as i64) as i32,
@@ -394,6 +397,7 @@ impl Settings {
         ini.set("input", "controller", b(self.controller));
         ini.set("input", "xbox", b(self.xbox));
         ini.set("input", "playstation", b(self.playstation));
+        ini.set("input", "other", b(self.other));
         ini.set("input", "vibration", b(self.vibration));
         ini.set("video", "vsync", b(self.vsync));
         ini.set("graphics", "upscale", UPSCALE[self.upscale]);

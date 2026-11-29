@@ -33,6 +33,7 @@ function settings(over: Partial<Settings> = {}): Settings {
     controller: true,
     xbox: true,
     playstation: true,
+    other: true,
     vibration: true,
     fov: 90,
     camera_distance: 100,
@@ -271,7 +272,7 @@ describe("settings", () => {
     expect(settingsRows(view(), 1).find((r) => r.id === "sharpness")!.enabled).toBe(false);
     expect(settingsRows(view({ settings: settings({ upscale: 2 }) }), 1).find((r) => r.id === "sharpness")!.enabled).toBe(true);
     const off = settingsRows(view({ settings: settings({ controller: false }) }), 2);
-    for (const id of ["xbox", "playstation", "vibration"]) expect(off.find((r) => r.id === id)!.enabled).toBe(false);
+    for (const id of ["xbox", "playstation", "other", "vibration"]) expect(off.find((r) => r.id === id)!.enabled).toBe(false);
   });
 
   test("the resolution shows its aspect and steps through the list, wrapping", () => {

@@ -279,6 +279,7 @@ keyboard = 1
 controller = 1
 xbox = 1
 playstation = 1
+other = 1             ; pads SDL has no layout for (generic USB pads, sticks, wheels): a standard layout
 vibration = 1
 ```
 
@@ -286,8 +287,15 @@ Command line: `--config FILE`, `--width N`, `--height N`, `--resolution WxH`,
 `--fullscreen`, `--windowed`, `--widescreen`, `--no-widescreen`, `--vsync`,
 `--no-vsync`, `--upscale sharp|smooth|fsr`, `--aa off|fxaa`,
 `--crt off|scanlines|curved|true`, `--no-keyboard`, `--no-controller`, `--no-xbox`,
-`--no-playstation`. Environment: `CTR_NATIVE_WIDTH`, `_HEIGHT`, `_FULLSCREEN`,
+`--no-playstation`, `--no-other-pads`. Environment: `CTR_NATIVE_WIDTH`, `_HEIGHT`, `_FULLSCREEN`,
 `_ASPECT` (`4:3`, `16:9`, `16:10`), `_KEYBOARD`, `_GAMEPAD`.
+
+Controllers need no Steam. SDL reads Xbox pads (XInput, Windows.Gaming.Input), DualShock 3/4 and DualSense,
+Switch Pro, Joy-Cons and Switch 2 pads, 8BitDo, Stadia, Luna, the Steam Controller (both models, USB,
+Bluetooth or the dongle) and the Steam Deck over HID, and every other pad through DirectInput. A pad none of
+those know gets a standard layout (`other`); a `gamecontrollerdb.txt` (SDL's format) in the folder the game
+starts in or beside the exe maps one by hand. With Steam open, Steam Input owns the Steam Controller and gives
+the game its own virtual pad, which works the same.
 
 ### Extracted Asset Override
 
