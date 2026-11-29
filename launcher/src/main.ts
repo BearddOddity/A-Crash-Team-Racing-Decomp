@@ -374,38 +374,54 @@ async function checkAndInstallUpdate() {
     }
     const rows: Row[] = [{ id: "cancel", kind: "action" as RowKind, label: "CANCEL", enabled: true, hint: "" }];
     if (info.available) {
-      rows.push({ id: "install", kind: "action" as RowKind, label: merges ? "TAKE THEM IN" : "DOWNLOAD AND INSTALL", enabled: true, hint: "" });
+      const label = !merges ? "DOWNLOAD AND INSTALL" : info.launcher_version && info.latest_version === info.current_version ? "BUILD IT" : "TAKE THEM IN";
+      rows.push({ id: "install", kind: "action" as RowKind, label, enabled: true, hint: "" });
     }
     if (info.can_rollback) {
       // the version is in the dialog's text: a commit's 12 digits on the button ran past the dialog's edge
       rows.push({ id: "rollback", kind: "action" as RowKind, label: "ROLL BACK", enabled: true, hint: "" });
     }
     const notes = info.release_notes.length > 400 ? `${info.release_notes.slice(0, 400)}...` : info.release_notes;
-    const then = info.restart ? "The launcher restarts once it is in." : "The next Play rebuilds the game with it.";
+    // Merges that change launcher\ build a new launcher on this PC (a few minutes), which then restarts.
+    const rebuilds = merges && info.launcher_version !== "";
+    const sourceToo = info.latest_version !== info.current_version;
+    const then = rebuilds
+      ? `The launcher builds itself again on this PC (a few minutes), then restarts${sourceToo ? "; the next Play rebuilds the game" : ""}.`
+      : info.restart
+        ? "The launcher restarts once it is in."
+        : "The next Play rebuilds the game with it.";
+    const back = info.rollback_restart
+      ? info.rollback_version === info.current_version
+        ? "Rolling back puts the launcher it replaced back, and restarts."
+        : `Rolling back puts the source from ${info.rollback_version} and the launcher it replaced back, and restarts.`
+      : `Rolling back puts the source from ${info.rollback_version} back. The next Play rebuilds the game with it.`;
     const text = info.available
       ? merges
-        ? `Merged into master since your game's source (${info.current_version}):${notes ? `\n\n${notes}` : ""}\n\n${then}`
+        ? rebuilds && !sourceToo
+          ? `Your launcher is older than your game's source (${info.current_version}). These changed it:${notes ? `\n\n${notes}` : ""}\n\n${then}`
+          : `Merged into master since your game's source (${info.current_version}):${notes ? `\n\n${notes}` : ""}\n\n${then}`
         : `Version ${info.latest_version} is available (you have ${info.current_version}). ${then}${notes ? `\n\n${notes}` : ""}`
       : merges
-        ? `${notes || `The game's source is up to date (master's ${info.current_version}).`}${info.can_rollback ? `\n\nRolling back puts the source from ${info.rollback_version} back. ${then}` : ""}`
+        ? `${notes || `The game's source is up to date (master's ${info.current_version}).`}${info.can_rollback ? `\n\n${back}` : ""}`
         : `You have the latest launcher (${info.current_version}). Rolling back puts ${info.rollback_version} back and restarts.${notes ? `\n\n${notes}` : ""}`;
-    const title = info.available ? (merges ? "NEW MERGES" : "UPDATE AVAILABLE") : merges ? "GAME SOURCE" : "LAUNCHER VERSION";
+    const title = info.available ? (merges ? (rebuilds && !sourceToo ? "NEW LAUNCHER" : "NEW MERGES") : "UPDATE AVAILABLE") : merges ? "GAME SOURCE" : "LAUNCHER VERSION";
     // The check is over and the dialog tells the rest: the status box goes back to what it said (it read
     // "Checking for updates..." until something else was done).
     v.status = before.status;
     v.detail = before.detail;
     if (page === "home") update();
     openDialog(title, text, rows, (id) => {
-      const doing = merges ? "Taking the merges in..." : "Downloading the update...";
+      const doing = rebuilds ? "Building the new launcher..." : merges ? "Taking the merges in..." : "Downloading the update...";
       if (id === "install") void runUpdate(doing, info.restart, () => api.installUpdate());
-      if (id === "rollback") void runUpdate("Rolling back...", info.restart, () => api.rollbackUpdate());
+      if (id === "rollback") void runUpdate("Rolling back...", info.rollback_restart, () => api.rollbackUpdate());
     });
   } catch (e) {
     say(String(e));
   }
 }
 
-/** Installs or rolls back and says what happened; a new launcher (releases) then starts in place of this one. */
+/** Installs or rolls back and says what happened; a new launcher (a release, or one built here) then starts in
+ *  place of this one. */
 async function runUpdate(doing: string, restart: boolean, work: () => Promise<string>) {
   try {
     say(doing);

@@ -11,6 +11,7 @@ mod disc;
 mod ini;
 mod merges;
 mod paths;
+mod rebuild;
 mod recipe;
 mod settings;
 mod tasks;
@@ -295,12 +296,14 @@ async fn check_update(app: State<'_, App>) -> Result<UpdateInfo, String> {
 /// Installs the update (launcher.ini's source: the game's source, or the launcher) and says what happened.
 #[tauri::command]
 async fn install_update(app: State<'_, App>) -> Result<String, String> {
-    if app.busy.load(Ordering::SeqCst) {
+    // Busy while it runs (a launcher rebuild takes minutes): Play waits, and so does a second update.
+    if app.busy.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
         return Err("Wait until the build or the race is over, then update".into());
     }
     let paths = app.paths.clone();
     let log = paths.log_dir.clone();
     let done = blocking(move || update::apply(&paths)).await;
+    app.busy.store(false, Ordering::SeqCst);
     webview::note(&log, &match &done {
         Ok(d) => format!("update: {d}"),
         Err(e) => format!("update failed: {e}"),
@@ -312,12 +315,14 @@ async fn install_update(app: State<'_, App>) -> Result<String, String> {
 
 #[tauri::command]
 async fn rollback_update_cmd(app: State<'_, App>) -> Result<String, String> {
-    if app.busy.load(Ordering::SeqCst) {
+    // Busy while it runs (a launcher rebuild takes minutes): Play waits, and so does a second update.
+    if app.busy.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
         return Err("Wait until the build or the race is over, then roll back".into());
     }
     let paths = app.paths.clone();
     let log = paths.log_dir.clone();
     let done = blocking(move || update::rollback(&paths)).await;
+    app.busy.store(false, Ordering::SeqCst);
     webview::note(&log, &match &done {
         Ok(d) => format!("rollback: {d}"),
         Err(e) => format!("rollback failed: {e}"),

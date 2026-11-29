@@ -4,6 +4,8 @@
 //!              come into the game's source, and the next Play rebuilds the game with them.
 //!   releases   (for later) this file: a published release replaces the launcher itself.
 //!
+//! In merges mode the launcher changes too, built on this PC from the merged source (rebuild.rs).
+//!
 //! Releases: asks GitHub for the fork's latest release (BearddOddity/ctr-native), and when its tag is
 //! newer than this launcher's version (Cargo.toml / tauri.conf.json), downloads the release's
 //! CTR-Launcher*.zip (what `package_windows.py --zip` writes), takes `CTR Launcher.exe` out of it
@@ -49,8 +51,15 @@ pub struct UpdateInfo {
     pub rollback_version: String,
     /// Where the update comes from: "merges" (the game's source) or "releases" (the launcher).
     pub source: String,
-    /// Whether the launcher starts again after an install or a rollback (a new launcher: releases only).
+    /// Whether the launcher starts again after an install (a new launcher: a release, or merges that changed
+    /// launcher\ and are built on this PC).
     pub restart: bool,
+    /// Whether it starts again after a rollback (the launcher an update replaced comes back).
+    #[serde(default)]
+    pub rollback_restart: bool,
+    /// Merges: the commit a new launcher is built from on this PC (empty: the launcher stays as it is).
+    #[serde(default)]
+    pub launcher_version: String,
 }
 
 /// launcher.ini's `[update] source`.
@@ -214,11 +223,11 @@ fn compare_versions(a: &str, b: &str) -> Ordering {
     }
 }
 
-fn backup_path(exe: &Path) -> PathBuf {
+pub(crate) fn backup_path(exe: &Path) -> PathBuf {
     exe.with_file_name(format!("{}.backup", file_name(exe)))
 }
 
-fn backup_version_path(exe: &Path) -> PathBuf {
+pub(crate) fn backup_version_path(exe: &Path) -> PathBuf {
     exe.with_file_name(format!("{}.backup.version", file_name(exe)))
 }
 
@@ -230,7 +239,7 @@ fn file_name(exe: &Path) -> String {
     exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "CTR Launcher.exe".into())
 }
 
-fn rollback_info(exe: &Path) -> (bool, String) {
+pub(crate) fn rollback_info(exe: &Path) -> (bool, String) {
     if !backup_path(exe).is_file() {
         return (false, String::new());
     }
@@ -245,7 +254,7 @@ fn rollback_info(exe: &Path) -> (bool, String) {
 /// Puts `new_exe` where the running launcher is. Windows will not let a running exe be written
 /// over, but it does let it be renamed: the running one moves aside (removed at the next start, see
 /// `init`) and the new one is copied in. On failure the running one is put back.
-fn swap_exe(exe: &Path, new_exe: &Path) -> Result<(), String> {
+pub(crate) fn swap_exe(exe: &Path, new_exe: &Path) -> Result<(), String> {
     let old = old_path(exe);
     let _ = std::fs::remove_file(&old);
     std::fs::rename(exe, &old).map_err(|e| format!("Failed to move the running launcher aside: {}", e))?;
@@ -275,6 +284,8 @@ fn check_at(exe: &Path, url: &str, current: &str) -> Result<UpdateInfo, String> 
         rollback_version,
         source: "releases".into(),
         restart: true,
+        rollback_restart: true,
+        launcher_version: String::new(),
     };
     let release = match fetch_release(url) {
         Ok(r) => r,
@@ -360,7 +371,7 @@ pub fn rollback_update() -> Result<(), String> {
     rollback_at(&exe_path()?)
 }
 
-fn rollback_at(exe: &Path) -> Result<(), String> {
+pub(crate) fn rollback_at(exe: &Path) -> Result<(), String> {
     let backup = backup_path(exe);
     if !backup.is_file() {
         return Err("No earlier launcher to roll back to".into());

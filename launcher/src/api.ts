@@ -100,8 +100,13 @@ export interface UpdateInfo {
   /** launcher.ini's [update] source: "merges" (merged pull requests into the game's source, the default) or
    * "releases" (a new launcher) */
   source: "merges" | "releases";
-  /** whether the launcher starts again after an install or a rollback (releases only) */
+  /** whether the launcher starts again after an install (a new launcher: a release, or merges that changed
+   * launcher\ and are built on this PC) */
   restart: boolean;
+  /** whether it starts again after a rollback (the launcher an update replaced comes back) */
+  rollback_restart: boolean;
+  /** merges: the commit a new launcher is built from on this PC; empty when the launcher stays as it is */
+  launcher_version: string;
 }
 
 export interface View {
