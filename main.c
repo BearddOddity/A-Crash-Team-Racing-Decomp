@@ -53,6 +53,7 @@
 #include "platform/native_cd.c"
 #include "platform/native_gpu_links.c"
 #include "platform/native_gpu.c"
+#include "platform/native_hd_draw.c" // after native_gpu.c: it adds to its vertex buffer and splits
 #include "platform/native_gte_core.c"
 #include "platform/native_glad.c"
 #include "platform/native_input.c"

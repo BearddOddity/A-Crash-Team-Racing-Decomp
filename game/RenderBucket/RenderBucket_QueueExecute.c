@@ -11,6 +11,10 @@
 #if defined(CTR_NATIVE)
 #include <platform/native_log.h>
 #endif
+#if defined(CTR_NATIVE) && defined(CTR_INTERNAL)
+#include <platform/native_hd_draw.h>
+#include <platform/native_skins.h>
+#endif
 
 struct RenderBucketEntry
 {
@@ -4628,6 +4632,75 @@ static int RenderBucket_RunInstanceSetupCallback(struct RenderBucketDrawContext 
 	}
 }
 
+#if defined(CTR_INTERNAL)
+// Native: a racer whose worn skin has an HD model ([graphics] hd_skins, platform/native_hd_draw.h) is drawn as that
+// model. One packet goes into the ordering table where the original's triangles would sort, at its bounds' center
+// in depth; the GPU draws the HD mesh there. 0 = not here: the original is drawn as it is (any other drawing mode:
+// ghosts, fades, the water split, reflections; no HD model; no room).
+static int RenderBucket_DrawHdSkin(struct RenderBucketDrawContext *ctx)
+{
+	const u32 prim = (u32)ctx->inst->funcPtr[1];
+	const struct NativeHdSkin *skin;
+	struct PrimMem *primMem = ctx->primMem;
+	const MATRIX *mvp = &ctx->idpp->mvp;
+	int16_t rt[9];
+	int16_t scale[3];
+	int32_t centerZ = 0;
+	u32 *packet = (u32 *)primMem->cursor;
+	u32 *otEntry;
+	u32 code;
+	s32 depthMac0;
+
+	if ((prim != RB_RETAIL_INST_PRIM_NORMAL) && (prim != RB_RETAIL_INST_PRIM_LIT_TEXTURE) && (prim != RB_RETAIL_INST_PRIM_CLAMP_DEPTH))
+	{
+		return 0;
+	}
+	if (((ctx->idpp->instFlags & SPLIT_STATE_MASK) != 0) || (ctx->inst->model == 0))
+	{
+		return 0;
+	}
+	skin = NativeSkins_WornHd(ctx->inst->model->name);
+	if (skin == 0)
+	{
+		return 0;
+	}
+	if ((u8 *)(packet + 1 + NATIVE_HD_DRAW_PACKET_WORDS) >= (u8 *)primMem->guardEnd)
+	{
+		return 0;
+	}
+	for (int i = 0; i < 9; i++)
+	{
+		rt[i] = mvp->m[i / 3][i % 3];
+	}
+	scale[0] = ctx->mh->scale.x;
+	scale[1] = ctx->mh->scale.y;
+	scale[2] = ctx->mh->scale.z;
+	code = NativeHdDraw_Queue(skin, 0, rt, mvp->t, scale, (s32)(u16)CFC2(26), (s32)CFC2(24), (s32)CFC2(25), &centerZ);
+	if (code == 0)
+	{
+		return 0;
+	}
+	// AVSZ3 of three corners at that depth: ZSF3 * (SZ1 + SZ2 + SZ3).
+	depthMac0 = (s32)(s16)CFC2(29) * 3 * centerZ;
+	if (depthMac0 < 0)
+	{
+		depthMac0 = 0;
+	}
+	otEntry = (prim == RB_RETAIL_INST_PRIM_CLAMP_DEPTH) ? RenderBucket_GetClampedOTEntry(ctx, ctx->idpp->otRangeNormal, depthMac0)
+	                                                     : RenderBucket_GetNormalOTEntry(ctx->idpp->otRangeNormal, depthMac0);
+	if (otEntry == 0)
+	{
+		return 1; // no range this frame: the original would draw nothing either
+	}
+	packet[1] = code;
+	packet[2] = 0;
+	CTR_WriteU32AlignedLE(packet, CtrGpu_PackOTTag(CTR_ReadU32AlignedLE(otEntry), (u32)NATIVE_HD_DRAW_PACKET_WORDS << 24));
+	CTR_WriteU32AlignedLE(otEntry, CtrGpu_PrimToOTLink24(packet));
+	primMem->cursor = packet + 1 + NATIVE_HD_DRAW_PACKET_WORDS;
+	return 1;
+}
+#endif
+
 static void RenderBucket_DispatchDrawFunc(struct RenderBucketDrawContext *ctx)
 {
 	struct RenderBucketExecuteScratch *scratch = RenderBucket_Scratch();
@@ -4652,6 +4725,12 @@ static void RenderBucket_DispatchDrawFunc(struct RenderBucketDrawContext *ctx)
 	switch ((u32)ctx->idpp->unkEC)
 	{
 	case RB_RETAIL_DRAWFUNC_NORMAL:
+#if defined(CTR_INTERNAL)
+		if (RenderBucket_DrawHdSkin(ctx) != 0)
+		{
+			return;
+		}
+#endif
 		RenderBucket_DrawFunc_Normal(ctx);
 		return;
 

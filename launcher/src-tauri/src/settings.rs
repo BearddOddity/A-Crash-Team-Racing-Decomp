@@ -61,6 +61,8 @@ pub struct Settings {
     pub precise_vertices: bool,
     /// Textures laid on in perspective (no texture warping).
     pub perspective_textures: bool,
+    /// Skins' HD models (model_hd.glb) drawn where a skin has one.
+    pub hd_skins: bool,
     /// Internal resolution: the 3D drawn at the PlayStation's size times this, 1 (its own) to 8.
     pub renderscale: i32,
     pub keyboard: bool,
@@ -241,6 +243,7 @@ impl Settings {
             dither: choice(ini, "graphics", "dither", &DITHER, 1),
             precise_vertices: ini.get_bool("graphics", "precise_vertices", false),
             perspective_textures: ini.get_bool("graphics", "perspective_textures", false),
+            hd_skins: ini.get_bool("graphics", "hd_skins", false),
             renderscale: match ini.get("graphics", "render_scale") {
                 Some(v) if v.trim().eq_ignore_ascii_case("native") => 0,
                 _ => ini.get_int("graphics", "render_scale", 1) as i32,
@@ -366,6 +369,7 @@ impl Settings {
         ini.set("graphics", "dither", DITHER[self.dither]);
         ini.set("graphics", "precise_vertices", b(self.precise_vertices));
         ini.set("graphics", "perspective_textures", b(self.perspective_textures));
+        ini.set("graphics", "hd_skins", b(self.hd_skins));
         ini.set("graphics", "integer_scale", b(self.intscale));
         let scale = if self.renderscale == 0 { "native".to_string() } else { self.renderscale.to_string() };
         ini.set("graphics", "render_scale", &scale);
@@ -426,7 +430,7 @@ mod tests {
         assert_eq!(s.fov, 120);
         s.show_cheats = true;
         s.cheat_one_lap = true;
-        assert!(!s.precise_vertices && !s.perspective_textures);
+        assert!(!s.precise_vertices && !s.perspective_textures && !s.hd_skins);
         s.perspective_textures = true;
         s.save(&mut out);
         assert_eq!(out.get("extras", "skip_intro").as_deref(), Some("1"));
