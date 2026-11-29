@@ -29,6 +29,7 @@ use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 use crate::ini::Ini;
 use crate::merges;
@@ -100,6 +101,7 @@ pub fn apply(paths: &Paths) -> Result<String, String> {
 }
 
 pub fn rollback(paths: &Paths) -> Result<String, String> {
+    stage("Rolling back", 0, 100, 3);
     match source(&paths.launcher_ini) {
         Source::Merges => merges::rollback(paths),
         Source::Releases => rollback_update().map(|_| "Rolled back. Restarting...".to_string()),
@@ -129,13 +131,123 @@ struct GitHubAsset {
 /// running file aside, `current_exe` could name the moved file instead of the launcher's place.
 static EXE_PATH: OnceLock<PathBuf> = OnceLock::new();
 
-/// Call first thing at start-up: remembers where the launcher lives and removes the launcher an
-/// earlier update or rollback moved aside.
-pub fn init() {
-    if let Ok(exe) = std::env::current_exe() {
+/// The argument `relaunch` starts the new launcher with: the process id of the one it replaces.
+pub const AFTER_UPDATE: &str = "--after-update";
+
+/// Added when a window that failed to open just after an update starts itself once more (main.rs).
+pub const RETRIED: &str = "--retried";
+
+/// How long a new launcher waits for the one it replaces to be gone, and then for that one's WebView2 to let
+/// go of the window's data folder. Both usually take well under a second.
+const OLD_EXIT_WAIT: Duration = Duration::from_secs(20);
+const WEBVIEW_WAIT: Duration = Duration::from_secs(15);
+
+/// The launcher that started this one after an update or rollback (`--after-update <pid>`).
+pub fn after_update_pid(args: &[String]) -> Option<u32> {
+    let at = args.iter().position(|a| a == AFTER_UPDATE)?;
+    args.get(at + 1)?.parse().ok()
+}
+
+/// Call first thing at start-up: remembers where the launcher lives. Started by an update or rollback
+/// (`--after-update <pid>`), it first waits for the launcher it replaces to have exited and for that one's
+/// WebView2 to have let go of the window's data folder: a window made while the old one still holds it can
+/// fail to open, or open blank, and then nothing showed after "restarting" (the bug beard saw, 2026-11-29).
+/// Then it removes the launcher the update moved aside, which Windows keeps locked while it runs. Returns
+/// what to write in the log.
+pub fn init() -> Option<String> {
+    let exe = std::env::current_exe().ok()?;
+    let _ = EXE_PATH.set(exe.clone());
+    let args: Vec<String> = std::env::args().collect();
+    let Some(pid) = after_update_pid(&args) else {
         let _ = std::fs::remove_file(old_path(&exe));
-        let _ = EXE_PATH.set(exe);
+        return None;
+    };
+    let started = Instant::now();
+    let exited = wait_for_exit(pid, OLD_EXIT_WAIT);
+    let freed = wait_until_free(&webview_lock(), WEBVIEW_WAIT);
+    let old = old_path(&exe);
+    let mut removed = !old.exists();
+    while !removed && started.elapsed() < OLD_EXIT_WAIT + WEBVIEW_WAIT {
+        removed = std::fs::remove_file(&old).is_ok() || !old.exists();
+        if !removed {
+            std::thread::sleep(Duration::from_millis(200));
+        }
     }
+    Some(format!(
+        "started after an update: the old launcher (process {pid}) {}, its window's data {}, {} ({} ms)",
+        if exited { "had exited" } else { "was still running" },
+        if freed { "free" } else { "still held" },
+        if removed { "the old exe removed" } else { "the old exe still locked" },
+        started.elapsed().as_millis()
+    ))
+}
+
+/// Waits until process `pid` has exited, at most `limit`; true when it has (or never ran).
+#[cfg(windows)]
+fn wait_for_exit(pid: u32, limit: Duration) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+    use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
+    // SAFETY: plain Win32 calls on a handle this function opens and closes.
+    unsafe {
+        let h = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+        if h.is_null() {
+            return true; // gone already
+        }
+        let done = WaitForSingleObject(h, limit.as_millis() as u32) == WAIT_OBJECT_0;
+        CloseHandle(h);
+        done
+    }
+}
+
+#[cfg(not(windows))]
+fn wait_for_exit(pid: u32, limit: Duration) -> bool {
+    let proc = PathBuf::from(format!("/proc/{pid}"));
+    let started = Instant::now();
+    while proc.exists() && started.elapsed() < limit {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    !proc.exists()
+}
+
+/// The lock file WebView2 (Chromium) holds open in the window's data folder while the old window is up:
+/// %LOCALAPPDATA%\<identifier>\EBWebView\lockfile, where Tauri keeps it.
+fn webview_lock() -> PathBuf {
+    let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    base.join("dev.ctr-native.launcher").join("EBWebView").join("lockfile")
+}
+
+/// Waits until nobody holds `lock` open (Chromium opens it with no sharing), at most `limit`. A missing lock
+/// is free.
+fn wait_until_free(lock: &Path, limit: Duration) -> bool {
+    let started = Instant::now();
+    loop {
+        if held(lock) != Some(true) {
+            return true;
+        }
+        if started.elapsed() >= limit {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Some(true) while another process has `lock` open, None when there is no such file.
+#[cfg(windows)]
+fn held(lock: &Path) -> Option<bool> {
+    use std::os::windows::fs::OpenOptionsExt;
+    if !lock.exists() {
+        return None;
+    }
+    match std::fs::OpenOptions::new().read(true).share_mode(0).open(lock) {
+        Ok(_) => Some(false),
+        // ERROR_SHARING_VIOLATION (32) and ERROR_LOCK_VIOLATION (33): the old window's WebView2 has it.
+        Err(e) => Some(matches!(e.raw_os_error(), Some(32) | Some(33))),
+    }
+}
+
+#[cfg(not(windows))]
+fn held(lock: &Path) -> Option<bool> {
+    lock.exists().then_some(false)
 }
 
 pub fn exe_path() -> Result<PathBuf, String> {
@@ -330,6 +442,7 @@ fn apply_at(exe: &Path, url: &str, current: &str) -> Result<(), String> {
 }
 
 fn download_and_swap(info: &UpdateInfo, exe: &Path, temp_dir: &Path) -> Result<(), String> {
+    stage("Downloading the update", 0, 85, 30);
     let zip_path = temp_dir.join("update.zip");
     let mut response = client()?
         .get(&info.download_url)
@@ -362,6 +475,7 @@ fn download_and_swap(info: &UpdateInfo, exe: &Path, temp_dir: &Path) -> Result<(
         std::io::copy(&mut entry, &mut out).map_err(|e| format!("Failed to unpack the launcher: {}", e))?;
     }
 
+    stage("Putting the new launcher in", 85, 100, 2);
     std::fs::copy(exe, backup_path(exe)).map_err(|e| format!("Failed to back up the current launcher: {}", e))?;
     let _ = std::fs::write(backup_version_path(exe), &info.current_version);
     swap_exe(exe, &new_exe)
@@ -383,15 +497,85 @@ pub(crate) fn rollback_at(exe: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Starts the launcher now at `exe` (the new one after an update or rollback). The caller exits.
+/// Starts the launcher now at `exe` (the new one after an update or rollback). The caller exits; the new one
+/// waits for it (`init`). The new exe was written a moment ago, and an antivirus scanning it can keep it from
+/// starting for a few seconds ("used by another process"): it is tried again for up to `SPAWN_WAIT`. Off a job
+/// object where Windows allows it, so whatever started this launcher (a terminal, a remote session) closing
+/// its job can't take the new one down with it.
 pub fn relaunch() -> Result<(), String> {
     let exe = exe_path()?;
+    relaunch_at(&exe, &[AFTER_UPDATE.to_string(), std::process::id().to_string()])
+}
+
+const SPAWN_WAIT: Duration = Duration::from_secs(10);
+
+pub(crate) fn relaunch_at(exe: &Path, args: &[String]) -> Result<(), String> {
     let dir = exe.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."));
-    std::process::Command::new(&exe)
-        .current_dir(dir)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| format!("Failed to start the launcher again: {}", e))
+    let started = Instant::now();
+    let mut breakaway = true;
+    loop {
+        let mut cmd = std::process::Command::new(exe);
+        cmd.args(args).current_dir(&dir);
+        #[cfg(windows)]
+        if breakaway {
+            use std::os::windows::process::CommandExt;
+            const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+            cmd.creation_flags(CREATE_BREAKAWAY_FROM_JOB);
+        }
+        let err = match cmd.spawn() {
+            Ok(_) => return Ok(()),
+            Err(e) => e,
+        };
+        // A job that doesn't allow breaking away refuses the flag (access denied): start it plainly.
+        if breakaway && cfg!(windows) && err.raw_os_error() == Some(5) {
+            breakaway = false;
+            continue;
+        }
+        if started.elapsed() >= SPAWN_WAIT || err.kind() == std::io::ErrorKind::NotFound {
+            return Err(format!("Failed to start the launcher again: {err}"));
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
+// ------------------------------------------------------------------------------------------- progress
+
+/// One stretch of an update for the window's progress bar: it moves from `at` toward `to` (percent) over about
+/// `secs`, and stops short of `to` until the next stage comes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stage {
+    pub status: String,
+    pub at: u8,
+    pub to: u8,
+    pub secs: u32,
+}
+
+thread_local! {
+    /// Set by the window's update command for the thread the update runs on.
+    static REPORT: std::cell::RefCell<Option<Box<dyn Fn(Stage)>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Sends the stages of the update this thread runs to `f` until the guard is dropped.
+pub fn report_to(f: impl Fn(Stage) + 'static) -> ReportGuard {
+    REPORT.with(|r| *r.borrow_mut() = Some(Box::new(f)));
+    ReportGuard
+}
+
+pub struct ReportGuard;
+
+impl Drop for ReportGuard {
+    fn drop(&mut self) {
+        REPORT.with(|r| *r.borrow_mut() = None);
+    }
+}
+
+/// The update has reached a new stage (nothing happens without a window listening).
+pub fn stage(status: &str, at: u8, to: u8, secs: u32) {
+    REPORT.with(|r| {
+        if let Some(f) = r.borrow().as_ref() {
+            f(Stage { status: status.into(), at, to, secs });
+        }
+    });
 }
 
 #[cfg(test)]
@@ -399,6 +583,53 @@ mod tests {
     use super::*;
     use std::io::{Read, Write};
     use std::net::TcpListener;
+
+    #[test]
+    fn the_new_launcher_knows_which_one_it_replaces() {
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(after_update_pid(&args(&["CTR Launcher.exe", AFTER_UPDATE, "4242"])), Some(4242));
+        assert_eq!(after_update_pid(&args(&["CTR Launcher.exe", AFTER_UPDATE, "4242", RETRIED])), Some(4242));
+        assert_eq!(after_update_pid(&args(&["CTR Launcher.exe"])), None);
+        assert_eq!(after_update_pid(&args(&["CTR Launcher.exe", AFTER_UPDATE])), None);
+    }
+
+    #[test]
+    fn waits_for_the_old_launcher_to_exit() {
+        let Ok(mut child) = std::process::Command::new("sleep").arg("1").spawn() else { return };
+        let started = Instant::now();
+        assert!(!wait_for_exit(child.id(), Duration::from_millis(100)), "still running");
+        let pid = child.id();
+        let reaper = std::thread::spawn(move || child.wait());
+        assert!(wait_for_exit(pid, Duration::from_secs(10)));
+        assert!(started.elapsed() >= Duration::from_millis(500));
+        let _ = reaper.join();
+    }
+
+    #[test]
+    fn a_missing_lock_is_free() {
+        assert!(wait_until_free(&temp("nolock").join("lockfile"), Duration::from_millis(10)));
+    }
+
+    #[test]
+    fn relaunch_says_when_the_launcher_is_gone() {
+        let started = Instant::now();
+        let err = relaunch_at(&temp("gone").join("CTR Launcher.exe"), &[]).unwrap_err();
+        assert!(err.contains("Failed to start the launcher again"), "{err}");
+        assert!(started.elapsed() < Duration::from_secs(2), "no waiting for a file that isn't there");
+    }
+
+    #[test]
+    fn stages_reach_only_the_thread_that_asked() {
+        let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        {
+            let seen = seen.clone();
+            let _guard = report_to(move |s| seen.borrow_mut().push(s));
+            stage("Looking for merges", 0, 5, 3);
+            std::thread::spawn(|| stage("elsewhere", 0, 1, 1)).join().unwrap();
+        }
+        stage("after", 5, 6, 1);
+        assert_eq!(*seen.borrow(), vec![Stage { status: "Looking for merges".into(), at: 0, to: 5, secs: 3 }]);
+    }
 
     #[test]
     fn test_version_comparison() {

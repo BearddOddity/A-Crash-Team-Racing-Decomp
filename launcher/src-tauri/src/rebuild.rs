@@ -12,11 +12,14 @@
 //! logs\launcher-build.log.
 
 use std::fs;
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::mpsc;
 use std::time::SystemTime;
 
 use crate::merges::{git, git_status, no_window};
+use crate::update::stage;
 
 /// The commit this launcher was built from (build.rs: CTR_LAUNCHER_COMMIT, else git's HEAD), when known.
 pub const BUILT_FROM: Option<&str> = option_env!("CTR_LAUNCHER_COMMIT");
@@ -81,25 +84,63 @@ pub fn build(dir: &Path, commit: &str, log: &Path) -> Result<PathBuf, String> {
         let _ = fs::create_dir_all(parent);
     }
     let started = SystemTime::now();
+    // How long Cargo took last time (the log about to be started again says), for the progress bar.
+    let cargo_secs = fs::read_to_string(log).ok().and_then(|l| cargo_time(&l)).unwrap_or(150);
     let _ = fs::write(log, format!("Building the launcher from {commit} in {}\n", launcher.display()));
     // Cargo's folder goes on PATH for Tauri's CLI, which runs `cargo build` itself.
     let mut path: Vec<PathBuf> = tools.cargo.parent().map(Path::to_path_buf).into_iter().collect();
     path.extend(tools.bun.parent().map(Path::to_path_buf));
     path.extend(std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect::<Vec<_>>()).unwrap_or_default());
     let path = std::env::join_paths(path).map_err(|e| e.to_string())?;
-    for args in [&["install", "--frozen-lockfile"][..], &["run", "build"][..]] {
-        let out = fs::OpenOptions::new().append(true).open(log).map_err(|e| format!("Can't write {}: {e}", log.display()))?;
-        let err = out.try_clone().map_err(|e| e.to_string())?;
+    let steps: [(&[&str], &str, u8, u8, u32); 2] = [
+        (&["install", "--frozen-lockfile"], "Getting the launcher's packages", 8, 12, 5),
+        (&["run", "build"], "Building the launcher's window", 12, 20, 10),
+    ];
+    for (args, what, at, to, secs) in steps {
+        stage(what, at, to, secs);
+        let mut out = fs::OpenOptions::new().append(true).open(log).map_err(|e| format!("Can't write {}: {e}", log.display()))?;
         let mut cmd = Command::new(&tools.bun);
         cmd.args(args)
             .current_dir(&launcher)
             .env("PATH", &path)
             .env("CTR_LAUNCHER_COMMIT", commit)
             .stdin(Stdio::null())
-            .stdout(out)
-            .stderr(err);
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         no_window(&mut cmd);
-        let status = cmd.status().map_err(|e| format!("Bun could not be started ({e})"))?;
+        let mut child = cmd.spawn().map_err(|e| format!("Bun could not be started ({e})"))?;
+        // Both streams, line by line, into the log; Cargo's lines move the progress bar on.
+        let (tx, rx) = mpsc::channel::<String>();
+        let readers: Vec<_> = [child.stdout.take().map(|o| Box::new(o) as Box<dyn std::io::Read + Send>), child.stderr.take().map(|e| Box::new(e) as Box<dyn std::io::Read + Send>)]
+            .into_iter()
+            .flatten()
+            .map(|stream| {
+                let tx = tx.clone();
+                std::thread::spawn(move || {
+                    for line in BufReader::new(stream).split(b'\n').map_while(Result::ok) {
+                        if tx.send(String::from_utf8_lossy(&line).trim_end_matches('\r').to_string()).is_err() {
+                            break;
+                        }
+                    }
+                })
+            })
+            .collect();
+        drop(tx);
+        let mut compiling = false;
+        for line in rx {
+            let _ = writeln!(out, "{line}");
+            let t = line.trim_start();
+            if !compiling && t.starts_with("Compiling ") {
+                compiling = true;
+                stage("Compiling the new launcher", 20, 94, cargo_secs);
+            } else if t.starts_with("Finished ") {
+                stage("Compiling the new launcher", 94, 96, 2);
+            }
+        }
+        for r in readers {
+            let _ = r.join();
+        }
+        let status = child.wait().map_err(|e| format!("Bun stopped ({e})"))?;
         if !status.success() {
             return Err(format!("bun {} failed: see logs\\launcher-build.log", args.join(" ")));
         }
@@ -112,6 +153,23 @@ pub fn build(dir: &Path, commit: &str, log: &Path) -> Result<PathBuf, String> {
     Ok(built)
 }
 
+/// How long Cargo took, from its "Finished `release` profile [...] target(s) in 1m 28s" line (seconds).
+fn cargo_time(log: &str) -> Option<u32> {
+    let line = log.lines().rev().find(|l| l.trim_start().starts_with("Finished "))?;
+    let when = line.rsplit(" in ").next()?.trim();
+    let mut secs = 0f64;
+    for part in when.split_whitespace() {
+        if let Some(m) = part.strip_suffix('m') {
+            secs += m.parse::<f64>().ok()? * 60.0;
+        } else if let Some(s) = part.strip_suffix('s') {
+            secs += s.parse::<f64>().ok()?;
+        } else {
+            return None;
+        }
+    }
+    (secs >= 1.0).then(|| secs.round() as u32)
+}
+
 /// A Windows program (MZ) of a launcher's size, not a half-written file.
 fn looks_like_exe(path: &Path) -> bool {
     let mut head = [0u8; 2];
@@ -122,6 +180,7 @@ fn looks_like_exe(path: &Path) -> bool {
 /// Puts `built` in place of the running launcher `exe`; the running one is kept as its backup (with `own`, the
 /// version Roll Back names). The window starts again afterwards (update::relaunch).
 pub fn install(exe: &Path, built: &Path, own: &str) -> Result<(), String> {
+    stage("Putting the new launcher in", 96, 100, 2);
     fs::copy(exe, crate::update::backup_path(exe)).map_err(|e| format!("Failed to back up the current launcher: {e}"))?;
     let _ = fs::write(crate::update::backup_version_path(exe), own);
     crate::update::swap_exe(exe, built)
@@ -171,6 +230,13 @@ mod tests {
         assert_eq!(behind(&dir, &merged, &built), None, "an older target");
         assert_eq!(behind(&dir, "0123456789abcdef0123456789abcdef01234567", &merged), None, "a commit the checkout lacks");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cargo_time_reads_the_last_build() {
+        assert_eq!(cargo_time("x\n    Finished `release` profile [optimized] target(s) in 1m 28s\n"), Some(88));
+        assert_eq!(cargo_time("    Finished `release` profile [optimized] target(s) in 41.37s"), Some(41));
+        assert_eq!(cargo_time("Building the launcher from abc\n"), None);
     }
 
     #[test]

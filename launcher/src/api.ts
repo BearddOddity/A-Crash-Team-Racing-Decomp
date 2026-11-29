@@ -6,7 +6,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 
-export type Phase = "idle" | "copy" | "configure" | "build" | "launch" | "playing" | "done" | "failed";
+export type Phase = "idle" | "copy" | "configure" | "build" | "launch" | "playing" | "done" | "failed" | "update";
 
 export interface Settings {
   width: number;
@@ -175,6 +175,8 @@ export type LauncherEvent =
   | { kind: "detail"; detail: string }
   | { kind: "phase"; phase: Phase }
   | { kind: "step"; done: number; total: number }
+  /** a stage of Update or Roll Back: the bar moves from `at` toward `to` (percent) over about `secs` */
+  | { kind: "stage"; at: number; to: number; secs: number }
   | { kind: "done"; ok: boolean };
 
 export type DropKind = "over" | "drop" | "leave";
