@@ -80,6 +80,13 @@ struct NativeConfig
 	char skins[512];
 	// Costumes: skin folders read too, worn only when picked on the character select screen.
 	char costumes[1024];
+	// HD text (platform/native_font.c): the game's own letters rebuilt smooth at a high resolution. Off by default.
+	int hdText;
+	// HD text's guide font: a TrueType / OpenType file in fontsDir (or a path) whose curves the rebuilt letters take
+	// where they match. Empty: each letter's own shape alone.
+	char font[512];
+	// Where the fonts are: fonts/ beside the game by default; the launcher names its data folder's.
+	char fontsDir[512];
 };
 
 #define NATIVE_CONFIG_FOV_DEFAULT 90

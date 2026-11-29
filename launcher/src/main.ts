@@ -3,8 +3,9 @@
 // mouse picks a row by pointing at it.
 
 import "./style.css";
-import { backend, type Backend, type LauncherEvent, type View } from "./api";
+import { backend, type Backend, type HdFont, type LauncherEvent, type View } from "./api";
 import { Flag } from "./flag";
+import { hdLetters, hdStyle } from "./hdtext";
 import { change, fixRow, homeRows, newProgress, onPhase, onStep, settingsRows, shownTabs, stepRow, stepTab, fixTab, TABS, tick, type Row, type RowKind } from "./menu";
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -21,6 +22,8 @@ let homeSel = 0;
 const tabSel = TABS.map(() => 1);
 let rows: Row[] = [];
 let coverKey = "-";
+let hdKey = "";
+let hdFont: HdFont | null = null;
 let lastMouse = "";
 
 interface Dialog {
@@ -39,9 +42,29 @@ function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }
 
-/** Lettering the game's way: an outlined line whose fill is a gradient (the ::after holds the fill). */
+/** Lettering the game's way: an outlined line whose fill is a gradient (the ::after holds the fill), or with
+ *  HD text on, the game's own letters rebuilt from the disc. */
 function gt(text: string, cls = ""): string {
-  return `<span class="gt ${cls}" data-text="${esc(text)}">${esc(text)}</span>`;
+  const hd = hdLetters(hdFont, text);
+  return `<span class="gt${hd ? " hd" : ""} ${cls}" data-text="${esc(text)}">${hd ?? esc(text)}</span>`;
+}
+
+/** Takes the game's rebuilt letters when they change (HD text turned on or off, or the game wrote them again). */
+async function syncHd(key: string) {
+  if (key === hdKey) return;
+  hdKey = key;
+  hdFont = key ? await api.hdLetters().catch(() => null) : null;
+  if (key !== hdKey) return;
+  let style = document.getElementById("hdStyle");
+  if (!style) {
+    style = document.createElement("style");
+    style.id = "hdStyle";
+    document.head.appendChild(style);
+  }
+  style.textContent = hdFont ? hdStyle(hdFont) : "";
+  for (const el of document.querySelectorAll<HTMLElement>("#cover .gt, #coverLink .gt, .coverTitle .gt")) setGT(el, el.dataset.text ?? "");
+  renderPage();
+  if (dialog) drawDialog();
 }
 
 /** Shrinks a line of lettering until it fits `max` pixels, as the game squeezes long names. */
@@ -81,7 +104,10 @@ async function showCover() {
 }
 
 function setGT(el: HTMLElement, text: string) {
-  el.textContent = text;
+  const hd = hdLetters(hdFont, text);
+  el.classList.toggle("hd", hd !== null);
+  if (hd) el.innerHTML = hd;
+  else el.textContent = text;
   el.dataset.text = text;
 }
 
@@ -190,6 +216,7 @@ function setSel(i: number) {
 
 function update() {
   if (!v) return;
+  void syncHd(v.hd_key);
   document.body.classList.toggle("busy", v.busy);
   flag.fast = v.busy && (v.phase === "copy" || v.phase === "configure" || v.phase === "build");
   if (page === "settings") tab = fixTab(v.settings, tab);
@@ -337,6 +364,14 @@ async function activate(r: Row, dir: 1 | -1) {
         say(String(e));
       }
       return;
+    case "openfonts":
+      try {
+        v = await api.openFonts();
+        update();
+      } catch (e) {
+        say(String(e));
+      }
+      return;
     case "quit":
       return askQuit();
     case "update":
@@ -349,7 +384,7 @@ async function activate(r: Row, dir: 1 | -1) {
       return update();
     default:
       if (r.kind === "toggle" || r.kind === "choice") {
-        v.settings = change(v.settings, r.id, dir, v.resolutions, v.skins_found);
+        v.settings = change(v.settings, r.id, dir, v.resolutions, v.skins_found, v.fonts_found);
         update();
         v = await api.saveSettings(v.settings);
         update();
@@ -681,7 +716,10 @@ async function main() {
   });
   $("cover").addEventListener("click", () => void pickCover());
   $("coverLink").addEventListener("click", () => void pickCover());
+  // the game writes its letters while it runs: look again when the window comes back
+  window.addEventListener("focus", () => void api.view().then((nv) => void syncHd(nv.hd_key)).catch(() => {}));
   renderPage();
+  void syncHd(v.hd_key);
   await showCover();
   requestAnimationFrame(animate);
 }

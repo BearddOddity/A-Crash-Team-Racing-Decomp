@@ -71,6 +71,11 @@ const WIDESCREEN_HINT = [
   "Fills the screen without stretching: the race shows more to the left and right.",
 ];
 
+/** A guide font file's menu name: its name without the extension; "" is none. */
+export function fontLabel(font: string): string {
+  return font === "" ? "NONE" : font.replace(/\.(ttf|otf|ttc)$/i, "").toUpperCase();
+}
+
 export function widescreenIndex(s: Settings): number {
   return !s.widescreen ? 0 : s.true_widescreen ? 2 : 1;
 }
@@ -173,6 +178,18 @@ function toggle(id: keyof Settings, label: string, s: Settings, hint: string, en
   return { id, kind: "toggle", label, value: onOff(Boolean(s[id])), enabled, hint };
 }
 
+function fontRow(v: View): Row {
+  const s = v.settings;
+  const font = s.font;
+  const missing = font !== "" && !v.fonts_found.some((f) => same(f, font));
+  let hint: string;
+  if (missing) hint = `fonts\\${font} is not there any more, so each letter keeps its own shape. Left or right picks another.`;
+  else if (font !== "") hint = `Letters whose shape fonts\\${font} matches take its smooth curves; the rest keep their own. Your disc's letters still decide the look.`;
+  else if (v.fonts_found.length === 0) hint = "Optional: a .ttf or .otf in the fonts folder (such as Crash-a-like) makes the rebuilt letters' curves smoother still, where its letters match the game's.";
+  else hint = "None: each letter rebuilt from its own shape. Left and right pick a font from your fonts folder to guide the curves.";
+  return { id: "font", kind: "choice", label: "GUIDE FONT", value: missing ? "MISSING" : fontLabel(font), enabled: s.hd_text, hint };
+}
+
 export function settingsRows(v: View, tab: number): Row[] {
   const s = v.settings;
   const rows: Row[] = [
@@ -257,6 +274,15 @@ export function settingsRows(v: View, tab: number): Row[] {
       toggle("precise_vertices", "NO VERTEX WOBBLE", s, "Keeps every 3D point where it really is. The PlayStation rounded each one to a whole pixel, so walls and karts shook as they moved."),
       toggle("perspective_textures", "NO TEXTURE WARPING", s, "Lays textures on in perspective. The PlayStation laid them flat on the screen, so the road and walls bent as you drove past."),
       toggle("hd_skins", "HD SKINS", s, "Skins that come with a high-detail model (model_hd.glb) are drawn with it: more polygons and full-size textures. Off draws every skin as the PlayStation model it has."),
+      toggle("hd_text", "HD TEXT", s, "The game's own letters rebuilt smooth at your resolution: the same shapes, colours and outline as the PlayStation's, without the square pixels. The launcher's menus use them too once the game has run."),
+      fontRow(v),
+      {
+        id: "openfonts",
+        kind: "action",
+        label: "OPEN FONTS FOLDER",
+        enabled: true,
+        hint: "Put a .ttf or .otf font in here, then pick it under Guide font. No font comes with the game: use one you are allowed to, such as a free one from dafont.com.",
+      },
     );
   } else if (tab === 3) {
     rows.push(
@@ -360,7 +386,7 @@ function wrap(i: number, n: number): number {
 }
 
 /** A toggle flipped or a choice moved by `dir`; something always drives the kart. */
-export function change(s: Settings, id: string, dir: 1 | -1, list: Resolution[], skins: Skin[] = []): Settings {
+export function change(s: Settings, id: string, dir: 1 | -1, list: Resolution[], skins: Skin[] = [], fonts: string[] = []): Settings {
   const n: Settings = { ...s };
   switch (id) {
     case "resolution": {
@@ -400,6 +426,12 @@ export function change(s: Settings, id: string, dir: 1 | -1, list: Resolution[],
     case "camera_distance":
       n.camera_distance = Math.min(CAMERA_DISTANCE.max, Math.max(CAMERA_DISTANCE.min, s.camera_distance + dir * CAMERA_DISTANCE.step));
       break;
+    case "font": {
+      const options = ["", ...fonts];
+      const at = options.findIndex((f) => same(f, s.font));
+      n.font = at < 0 ? options[dir > 0 ? Math.min(1, options.length - 1) : 0] : options[wrap(at + dir, options.length)];
+      break;
+    }
     case "renderscale":
       {
         const at = Math.max(0, RENDER_SCALES.indexOf(s.renderscale));

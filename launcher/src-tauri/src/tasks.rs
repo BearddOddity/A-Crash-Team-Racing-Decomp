@@ -714,6 +714,7 @@ impl Worker {
         // The costumes offered are the skins in the mods folder now, added since the last change of settings too.
         let mut ini = crate::ini::Ini::load(&paths.game_ini);
         crate::settings::write_mods_folder(&mut ini, &s, &paths.mods_dir());
+        crate::settings::write_fonts_folder(&mut ini, &paths.fonts_dir());
         let _ = ini.save(&paths.game_ini);
         let _ = fs::create_dir_all(&paths.log_dir);
         let log = fs::File::create(&paths.game_log).ok();

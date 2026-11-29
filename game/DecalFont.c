@@ -20,6 +20,139 @@
 	                     (transparency), (scale))
 #endif
 
+#ifdef CTR_NATIVE
+#include "platform/native_font.h"
+
+enum
+{
+	DECAL_FONT_NATIVE_TEX_CODE = 0xb1000000u, // DR_PSYX_TEX: the override texture's id in the low 24 bits
+	DECAL_FONT_NATIVE_TEX_TAG_LENGTH = 0x02000000u,
+	DECAL_FONT_NATIVE_POLY_GT4_CODE = 0x3c000000u, // as DecalHUD_DrawPolyGT4's: opaque, textured, shaded
+	DECAL_FONT_NATIVE_POLY_GT4_TAG_LENGTH = 0x0c000000u,
+	DECAL_FONT_NATIVE_EXPORT_EVERY = 4096, // lines drawn between looks at the launcher's copy of the letters
+};
+
+// A DR_PSYX_TEX packet: the textured packets after it sample `texture` (0 ends the override).
+static void DecalFont_NativeTexture(struct PrimMem *primMem, u32 *ot, u32 texture)
+{
+	DR_PSYX_TEX *p = (DR_PSYX_TEX *)primMem->cursor;
+	p->code[0] = DECAL_FONT_NATIVE_TEX_CODE | (texture & 0xffffffu);
+	p->code[1] = (u32)NATIVE_FONT_UV_SIZE | ((u32)NATIVE_FONT_UV_SIZE << 16);
+	p->tag = *ot | DECAL_FONT_NATIVE_TEX_TAG_LENGTH;
+	*ot = CtrGpu_PrimToOTLink24(p);
+	primMem->cursor = p + 1;
+}
+
+// HD text (Graphics > HD text, off by default): the icon drawn from its rebuilt, smooth copy in HD text's atlas, on
+// the very quad the PS1's would take, in its colours. 0 when the PS1's is drawn (HD text off, or no room for it).
+// guideChar: the letter it is, for the guide font; -1 for a button symbol, an accent or kana.
+static int DecalFont_NativeIcon(struct Icon *icon, s32 posX, s32 posY, struct PrimMem *primMem, u32 *ot, Color *colors, s16 scale, s32 guideChar)
+{
+	u32 uv0, uv1, texture;
+	s32 texW, texH, width, height, u, v;
+	POLY_GT4 *p;
+	Color c0, c1, c2, c3;
+
+	if ((icon == NULL) || !NativeFont_Enabled())
+	{
+		return 0;
+	}
+	uv1 = CTR_ReadU32LE(&icon->texLayout.u1);
+	uv0 = CTR_ReadU32LE(&icon->texLayout.u0);
+	texW = (s32)((uv1 & 0xff) - (uv0 & 0xff));
+	texH = (s32)icon->texLayout.v2 - (s32)((uv0 >> 8) & 0xff);
+	if (!NativeFont_Icon(uv1 >> 16, uv0 >> 16, (s32)(uv0 & 0xff), (s32)((uv0 >> 8) & 0xff), texW, texH, guideChar, &u, &v))
+	{
+		return 0;
+	}
+	texture = NativeFont_Texture();
+	width = (texW * scale) >> 12;
+	height = (texH * scale) >> 12;
+	c0 = ColorCode_Load(&colors[0]);
+	c1 = ColorCode_Load(&colors[1]);
+	c2 = ColorCode_Load(&colors[2]);
+	c3 = ColorCode_Load(&colors[3]);
+
+	// Linked to the front of the list, so drawn in the other order: texture on, the icon, texture off.
+	DecalFont_NativeTexture(primMem, ot, 0);
+
+	p = (POLY_GT4 *)primMem->cursor;
+	CtrGpu_WriteColorCode(&p->r0, (ColorCode_GetPacked(&c0) & 0xffffffu) | DECAL_FONT_NATIVE_POLY_GT4_CODE);
+	CtrGpu_WriteColorCode(&p->r1, ColorCode_GetPacked(&c1));
+	CtrGpu_WriteColorCode(&p->r2, ColorCode_GetPacked(&c2));
+	CtrGpu_WriteColorCode(&p->r3, ColorCode_GetPacked(&c3));
+	// The icon's own page and palette words keep the packet's page what the PS1 icon's was.
+	CtrGpu_WritePackedUVWord(&p->u0, (uv0 & 0xffff0000u) | (u32)u | ((u32)v << 8));
+	CtrGpu_WritePackedUVWord(&p->u1, (uv1 & 0xffff0000u) | (u32)(u + texW) | ((u32)v << 8));
+	CtrGpu_WritePackedUV(&p->u2, (u16)((u32)u | ((u32)(v + texH) << 8)));
+	CtrGpu_WritePackedUV(&p->u3, (u16)((u32)(u + texW) | ((u32)(v + texH) << 8)));
+	p->x0 = (s16)posX;
+	p->y0 = (s16)posY;
+	p->x1 = (s16)(posX + width);
+	p->y1 = (s16)posY;
+	p->x2 = (s16)posX;
+	p->y2 = (s16)(posY + height);
+	p->x3 = (s16)(posX + width);
+	p->y3 = (s16)(posY + height);
+	p->tag = *ot | DECAL_FONT_NATIVE_POLY_GT4_TAG_LENGTH;
+	*ot = CtrGpu_PrimToOTLink24(p);
+	primMem->cursor = p + 1;
+
+	DecalFont_NativeTexture(primMem, ot, texture);
+	return 1;
+}
+
+// The launcher draws its menus with the same letters: each font's, rebuilt, written beside the guide fonts
+// (platform/native_font.c skips any already written as they are).
+static void DecalFont_NativeExport(s16 fontType)
+{
+	static s32 s_countdown;
+	struct IconGroup *group;
+	struct Icon **icons;
+
+	if (!NativeFont_Enabled() || (--s_countdown > 0))
+	{
+		return;
+	}
+	s_countdown = DECAL_FONT_NATIVE_EXPORT_EVERY;
+	for (s16 type = 0; type < FONT_NUM; type++)
+	{
+		s16 groupID = FONT_ICON_GROUP[type];
+		if ((groupID < 0) || (groupID >= 0x11))
+		{
+			continue;
+		}
+		group = GAME_TRACKER->iconGroup[groupID];
+		if (group == NULL)
+		{
+			continue;
+		}
+		icons = ICONGROUP_GETICONS(group);
+		for (s32 c = NATIVE_FONT_FIRST; c <= NATIVE_FONT_LAST; c++)
+		{
+			u32 uv0, uv1;
+			u16 iconID = FONT_CHARACTER_ICONS[c - 0x21];
+			struct Icon *icon;
+			if ((c == '@') || (c == '[') || (c == '^') || (c == '*') || (iconID > 0x7f) || (iconID >= group->numIcons))
+			{
+				continue;
+			}
+			icon = icons[iconID];
+			if (icon == NULL)
+			{
+				continue;
+			}
+			uv1 = CTR_ReadU32LE(&icon->texLayout.u1);
+			uv0 = CTR_ReadU32LE(&icon->texLayout.u0);
+			NativeFont_ExportLetter(type, c, ((c == ':') || (c == '.')) ? FONT_PUNCT_WIDTH[type] : FONT_CHAR_WIDTH[type], FONT_CHAR_HEIGHT[type], uv1 >> 16, uv0 >> 16, (s32)(uv0 & 0xff),
+			                        (s32)((uv0 >> 8) & 0xff), (s32)((uv1 & 0xff) - (uv0 & 0xff)),
+			                        (s32)icon->texLayout.v2 - (s32)((uv0 >> 8) & 0xff));
+		}
+	}
+	(void)fontType;
+}
+#endif
+
 s32 DecalFont_GetLineWidthStrlen(char *str, s16 len, s16 fontType)
 {
 	s16 width = 0;
@@ -66,6 +199,9 @@ void DecalFont_DrawLineStrlen(char *str, s16 len, s16 posX, s16 posY, s16 fontTy
 		x = posX - DecalFont_GetLineWidthStrlen(str, len, fontType);
 	}
 
+#ifdef CTR_NATIVE
+	DecalFont_NativeExport(fontType);
+#endif
 	flags &= 0xfff;
 	for (character = (u8 *)str; *character != 0 && len != 0; character++, len--)
 	{
@@ -135,6 +271,17 @@ void DecalFont_DrawLineStrlen(char *str, s16 len, s16 posX, s16 posY, s16 fontTy
 				if (iconID < group->numIcons)
 				{
 					struct Icon **icons = ICONGROUP_GETICONS(group);
+#ifdef CTR_NATIVE
+					if (DecalFont_NativeIcon(icons[iconID], x + extraX, posY + extraY, &gGT->backBuffer->primMem, gGT->pushBuffer_UI.ptrOT, colors,
+					                         iconScale,
+					                         ((iconGroupID == FONT_ICON_GROUP[fontType]) && (rawCode != '@') && (rawCode != '[') &&
+					                          (rawCode != '^') && (rawCode != '*'))
+					                             ? rawCode
+					                             : -1))
+					{
+					}
+					else
+#endif
 					FONT_DRAW_POLY_GT4(icons[iconID], x + extraX, posY + extraY, &gGT->backBuffer->primMem, gGT->pushBuffer_UI.ptrOT, colors[0], colors[1],
 					                   colors[2], colors[3], 0, iconScale);
 				}

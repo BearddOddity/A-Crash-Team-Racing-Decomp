@@ -67,6 +67,11 @@ impl Paths {
         self.data_root.join("mods")
     }
 
+    /// Font files the game's text can be drawn from (platform/native_font.c), beside the game's data.
+    pub fn fonts_dir(&self) -> PathBuf {
+        self.data_root.join("fonts")
+    }
+
     pub fn assets(&self) -> PathBuf {
         self.data_root.join("assets")
     }

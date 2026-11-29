@@ -52,6 +52,9 @@ void NativeConfig_SetDefaults(struct NativeConfig *config)
 	config->skins[0] = '\0';
 	config->costumes[0] = '\0';
 	snprintf(config->modsDir, sizeof(config->modsDir), "%s", "mods");
+	config->hdText = 0;
+	config->font[0] = '\0';
+	snprintf(config->fontsDir, sizeof(config->fontsDir), "%s", "fonts");
 }
 
 const char *const g_nativeCheatKeys[NATIVE_CHEAT_COUNT] = {
@@ -258,6 +261,21 @@ static void NativeConfig_SetKey(struct NativeConfig *config, const char *key, co
 		{
 			snprintf(config->modsDir, sizeof(config->modsDir), "%s", value);
 		}
+	}
+	else if (NativeConfig_EqualsNoCase(key, "fonts_dir"))
+	{
+		if (value[0] != '\0')
+		{
+			snprintf(config->fontsDir, sizeof(config->fontsDir), "%s", value);
+		}
+	}
+	else if (NativeConfig_EqualsNoCase(key, "hd_text"))
+	{
+		NativeConfig_ParseBool(value, &config->hdText);
+	}
+	else if (NativeConfig_EqualsNoCase(key, "font"))
+	{
+		snprintf(config->font, sizeof(config->font), "%s", value);
 	}
 	else if (NativeConfig_EqualsNoCase(key, "costumes"))
 	{

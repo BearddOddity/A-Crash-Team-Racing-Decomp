@@ -73,6 +73,8 @@ export function demoBackend(q: URLSearchParams): Backend {
     mods: [],
     skins: [],
     costume_pick: false,
+    hd_text: false,
+    font: "",
   };
   const hasDisc = q.get("disc") !== "0";
   const v: View = {
@@ -92,6 +94,8 @@ export function demoBackend(q: URLSearchParams): Backend {
     has_game: true,
     mods_found: ["HD Karts", "Night Tracks"],
     skins_found: [{ folder: "Gold Crash", character: "crash", name: "Gold Crash" }, { folder: "Pink Coco", character: "coco", name: "Pink Coco" }],
+    fonts_found: ["Crash-a-like.ttf"],
+    hd_key: "",
     version: "1.0.0",
   };
   let timer = 0;
@@ -157,6 +161,8 @@ export function demoBackend(q: URLSearchParams): Backend {
     },
     showLog: async () => {},
     openMods: async () => structuredClone(v),
+    openFonts: async () => structuredClone(v),
+    hdLetters: async () => null,
     quit: async () => {},
     pickDisc: async () => "D:\\Games\\PS1\\Crash Team Racing (USA)\\Crash Team Racing (USA).cue",
     pickCover: async () => null,

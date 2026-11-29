@@ -8,6 +8,7 @@
 
 mod cover;
 mod disc;
+mod hdtext;
 mod ini;
 mod merges;
 mod paths;
@@ -72,6 +73,10 @@ struct View {
     mods_found: Vec<String>,
     /// The skin folders under mods\, each with the racer it dresses.
     skins_found: Vec<settings::Skin>,
+    /// The font files in the data folder's fonts\.
+    fonts_found: Vec<String>,
+    /// Changes when the game writes its rebuilt letters again (HD text on); empty with none.
+    hd_key: String,
     version: &'static str,
 }
 
@@ -94,6 +99,8 @@ fn view(app: &Shared) -> View {
         has_game: app.paths.game_exe().is_some(),
         mods_found: settings::find_mods(&app.paths.mods_dir()),
         skins_found: settings::find_skins(&app.paths.mods_dir()),
+        fonts_found: settings::find_fonts(&app.paths.fonts_dir()),
+        hd_key: if inner.settings.hd_text { hdtext::key(&app.paths.fonts_dir()) } else { String::new() },
         version: env!("CARGO_PKG_VERSION"),
     }
 }
@@ -163,6 +170,7 @@ fn save_settings(app: State<'_, App>, settings: Settings) -> View {
     let mut ini = Ini::load(&app.paths.game_ini);
     s.save(&mut ini);
     settings::write_mods_folder(&mut ini, &s, &app.paths.mods_dir());
+    settings::write_fonts_folder(&mut ini, &app.paths.fonts_dir());
     let _ = ini.save(&app.paths.game_ini);
     app.inner.lock().unwrap().settings = s;
     view(&app)
@@ -203,6 +211,45 @@ fn open_mods(app: State<'_, App>) -> Result<View, String> {
     ini.set("mods", "mods_dir", &dir.display().to_string());
     let _ = ini.save(&app.paths.game_ini);
     open_with_default(&dir).map_err(|e| format!("Could not open the mods folder: {e}"))?;
+    Ok(view(&app))
+}
+
+/// What the fonts folder holds, written there the first time it is opened (never over the player's own).
+const FONTS_README: &str = "\
+Crash Team Racing in-game fonts
+===============================
+
+HD text (Settings > Graphics) rebuilds the game's own letters smooth at your resolution, from
+your disc. A guide font makes their curves smoother still: put a TrueType or OpenType font
+(.ttf, .otf or .ttc) in this folder, such as \"Crash-a-like\" from dafont.com, and pick it under
+Guide font. A letter takes the guide's curves only where the guide's letter has the same shape
+as the disc's; every other keeps its own. No font comes with the game: use one you are allowed to.
+
+hd\\ holds the rebuilt letters the game writes for the launcher's own menus. They are made
+from your disc: keep them to yourself.
+";
+
+/// The game's rebuilt letters for the menus' lettering (HD text on and the game has written them).
+#[tauri::command]
+fn hd_letters(app: State<'_, App>) -> Option<hdtext::HdFont> {
+    if !app.inner.lock().unwrap().settings.hd_text {
+        return None;
+    }
+    hdtext::read(&app.paths.fonts_dir(), hdtext::MENU_FONT)
+}
+
+#[tauri::command]
+fn open_fonts(app: State<'_, App>) -> Result<View, String> {
+    let dir = app.paths.fonts_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not make the fonts folder: {e}"))?;
+    let readme = dir.join("README.txt");
+    if !readme.exists() {
+        let _ = std::fs::write(&readme, FONTS_README);
+    }
+    let mut ini = Ini::load(&app.paths.game_ini);
+    settings::write_fonts_folder(&mut ini, &dir);
+    let _ = ini.save(&app.paths.game_ini);
+    open_with_default(&dir).map_err(|e| format!("Could not open the fonts folder: {e}"))?;
     Ok(view(&app))
 }
 
@@ -450,6 +497,8 @@ fn run(paths: Paths) -> tauri::Result<()> {
             set_cover,
             save_settings,
             open_mods,
+            open_fonts,
+            hd_letters,
             start,
             cancel,
             show_log,

@@ -1,0 +1,74 @@
+#ifndef NATIVE_FONT_H
+#define NATIVE_FONT_H
+
+// HD text (Graphics > HD text, off by default): the disc's own letters rebuilt at NATIVE_FONT_K times their size,
+// so they look as they do on the PlayStation, the same shapes, colours and outline, only with smooth edges
+// instead of square pixels. Nothing is shipped: every letter is read from the game's VRAM as the disc loaded it.
+//
+// How a letter is rebuilt (NativeFont_Rebuild): each colour of the icon is a layer; every high-resolution pixel
+// takes the colour whose texels weigh most around it (a small Gaussian over the 5 x 5 texels near it), and its
+// alpha is how much of that weight is not transparent. Stair-steps become smooth curves, 1-texel strokes stay.
+// With a guide font (the player's own .ttf/.otf in fonts\, e.g. "Crash-a-like"), a letter whose shape the guide's
+// glyph matches (fitted to the letter's fill, NATIVE_FONT_GUIDE_MIN of it shared) takes the guide's curves for its
+// fill and its outline, the outline as thick as the disc letter's; any other keeps its own.
+//
+// Generic on purpose: any 2D icon (the HUD's, later) is rebuilt the same way, without a guide.
+//
+// The rebuilt icons share one atlas texture. The GPU packets carry 8-bit texture coordinates, so the atlas is
+// NATIVE_FONT_UV_SIZE of them across, one per source texel, NATIVE_FONT_K pixels each
+// (platform/native_gpu.c's DR_PSYX_TEX override, sampled at (uv + 0.5) / NATIVE_FONT_UV_SIZE).
+//
+// The core is kept free of SDL and game headers so tests can build it alone.
+
+#include <stddef.h>
+
+#define NATIVE_FONT_K          8   // atlas pixels per source texel
+#define NATIVE_FONT_UV_SIZE    256 // texture coordinates across the atlas
+#define NATIVE_FONT_ATLAS_PX   (NATIVE_FONT_UV_SIZE * NATIVE_FONT_K) // 2048
+#define NATIVE_FONT_MAX_ICON   60  // the biggest icon side rebuilt, in texels
+#define NATIVE_FONT_MARGIN     1   // texels rebuilt around an icon (its smooth edge reaches past it)
+#define NATIVE_FONT_FIRST      0x21
+#define NATIVE_FONT_LAST       0x7e
+#define NATIVE_FONT_MAX_BYTES  (32u << 20) // a guide font file bigger than this is not read
+#define NATIVE_FONT_GUIDE_MIN  0.60f       // the share of the disc letter's fill a guide glyph must cover (IoU)
+
+// A rebuilt icon's pixels: ((w + 2 * MARGIN) * K) x ((h + 2 * MARGIN) * K), RGBA, alpha 128 at the edge.
+#define NATIVE_FONT_REBUILT_W(w) (((w) + 2 * NATIVE_FONT_MARGIN) * NATIVE_FONT_K)
+
+// Reads g_nativeConfig: HD text on or off, and its guide font (a file in fonts_dir, or a path). 1 when HD text is
+// on. A guide that can't be read is said in the log and HD text goes on without it.
+int NativeFont_Init(void);
+void NativeFont_Shutdown(void);
+int NativeFont_Enabled(void);
+
+// The guide font from a file's bytes (kept by the caller while this runs). 1 when it is a font.
+int NativeFont_LoadGuide(const unsigned char *ttf, size_t size, char *error, size_t errorBytes);
+int NativeFont_HasGuide(void);
+
+// Rebuilds one icon: src = w x h RGBA texels (alpha 0 = transparent, as the PS1's colour 0), guideChar = the letter it
+// draws (0x21..0x7e) for the guide, else -1. dst = NATIVE_FONT_REBUILT_W(w) x NATIVE_FONT_REBUILT_W(h) RGBA.
+// Returns 2 when the guide's curves were taken, 1 when the letter's own were.
+int NativeFont_Rebuild(const unsigned char *src, int w, int h, int guideChar, unsigned char *dst);
+
+// The game's side: the icon at (u0, v0), w x h texels of texture page tpage with palette clut, rebuilt (once, and
+// again when its texels change) into the atlas. 1 with the atlas's texture coordinates of its texel (0, 0); 0 when
+// the PS1's icon is drawn (HD text off, too big, the atlas full, no texture).
+int NativeFont_Icon(unsigned int tpage, unsigned int clut, int u0, int v0, int w, int h, int guideChar, int *atlasU, int *atlasV);
+// The atlas texture (made at the first icon).
+unsigned int NativeFont_Texture(void);
+
+// The rebuilt letters of one of the game's fonts for the launcher: fonts\hd\<font>\<hex byte>.png, written once a
+// letter is rebuilt (again when it changes). fontType 0 big, 1 small, ...
+void NativeFont_ExportLetter(int fontType, int c, int advance, int height, unsigned int tpage, unsigned int clut, int u0, int v0, int w, int h);
+
+// An RGBA PNG (stored deflate: no zlib). 1 when written.
+int NativeFont_WritePng(const char *path, const unsigned char *rgba, int w, int h);
+
+// The renderer's side (platform/native_renderer.c): an empty RGBA atlas, drawn by the 32-bit shader with its alpha
+// cut at 128, and a rectangle of it written.
+unsigned int NativeRenderer_CreateFontTexture(int width, int height);
+void NativeRenderer_UpdateFontTexture(unsigned int texture, int x, int y, int width, int height, const unsigned char *rgba);
+// The VRAM as the game last wrote it (platform/native_renderer.c).
+void NativeRenderer_ReadVRAM(unsigned short *dst, int x, int y, int dst_w, int dst_h);
+
+#endif
