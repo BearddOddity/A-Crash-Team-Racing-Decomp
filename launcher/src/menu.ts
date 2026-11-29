@@ -19,7 +19,7 @@ export const TABS = ["DISPLAY", "GRAPHICS", "CONTROLS", "EXTRAS", "CHEATS", "MOD
 export const UPSCALE = ["SHARP PIXELS", "SMOOTH", "FSR 1"];
 export const SHARPNESS = ["LOW", "MEDIUM", "HIGH"];
 export const ANTIALIASING = ["OFF", "FXAA"];
-export const CRT = ["OFF", "SCANLINES", "CURVED CRT", "TRUE CRT"];
+export const CRT = ["OFF", "SCANLINES", "CURVED CRT", "TUBE TV"];
 export const DITHER = ["OFF", "PS1", "FINE"];
 const DITHER_HINT = [
   "No dithering: smooth colour gradients with no pattern over them.",
@@ -213,7 +213,7 @@ export function settingsRows(v: View, tab: number): Row[] {
         label: "CRT EFFECT",
         value: CRT[s.crt],
         enabled: true,
-        hint: "The look of a 1999 TV: scanlines, and with Curved CRT an aperture mask, a curved screen and dark corners. True CRT draws each line as a TV's beam does: thin where it is dark, wide and glowing where it is bright, through an aperture grille.",
+        hint: "The look of a 1999 TV. Scanlines draws its lines; Curved CRT adds an aperture mask, a gently curved picture and darker corners, still filling the screen. Tube TV is the whole TV: each line drawn as its beam did (thin where dark, wide and glowing where bright) through an aperture grille, on a curved glass screen with black around it.",
       },
       { id: "brightness", kind: "choice", label: "BRIGHTNESS", value: BRIGHTNESS[s.brightness + 2], enabled: true, hint: "Lifts or lowers the whole picture." },
       toggle("texfilter", "TEXTURE FILTER", s, "Smooths the 3D textures (the PlayStation drew them unfiltered)."),

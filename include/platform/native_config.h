@@ -125,7 +125,7 @@ enum
 	NATIVE_CRT_OFF,
 	NATIVE_CRT_SCANLINES,
 	NATIVE_CRT_CURVED, // scanlines, a shadow mask, curvature and a vignette
-	NATIVE_CRT_TRUE,   // a TV's beam: scanlines as wide as the picture is bright, an aperture grille, glow, a curved screen
+	NATIVE_CRT_TRUE,   // "Tube TV" (ini: true): a TV's beam, an aperture grille, glow, a curved screen with black around it
 };
 
 extern struct NativeConfig g_nativeConfig;
@@ -138,7 +138,7 @@ int NativeConfig_ParseText(struct NativeConfig *config, const char *text);
 const char *NativeConfig_PathFromArgs(int argc, char **argv);
 // Applies --width N, --height N, --resolution WxH, --fullscreen, --windowed,
 // --widescreen, --no-widescreen, --no-keyboard, --no-controller, --no-xbox, --no-playstation,
-// --vsync, --no-vsync, --upscale sharp|smooth|fsr, --aa off|fxaa, --crt off|scanlines|curved, --render-scale N.
+// --vsync, --no-vsync, --upscale sharp|smooth|fsr, --aa off|fxaa, --crt off|scanlines|curved|true, --render-scale N.
 void NativeConfig_ApplyArgs(struct NativeConfig *config, int argc, char **argv);
 // CTR_NATIVE_WIDTH, _HEIGHT, _FULLSCREEN (1/0), _ASPECT ("16:9", "4:3"), _KEYBOARD, _GAMEPAD, _RENDER_SCALE.
 void NativeConfig_ApplyEnv(struct NativeConfig *config);
