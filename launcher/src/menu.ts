@@ -225,6 +225,7 @@ export function settingsRows(v: View, tab: number): Row[] {
     rows.push(
       toggle("skip_intro", "SKIP INTRO", s, "Straight to the title screen: no Sony voice, no copyright hold, and the Naughty Dog crate cut short."),
       toggle("unlock_all", "UNLOCK EVERYTHING", s, "Every hidden character, Turbo Track, the locked battle arenas and the scrapbook, as the game's own unlock codes give them. Saved with your profile, as theirs are."),
+      toggle("quit_in_menu", "QUIT IN MAIN MENU", s, "Adds QUIT below the game's own main menu rows, so you can close the game from the title screen with the pad. Picking it closes the game as closing its window does."),
     );
   } else if (tab === 4) {
     rows.push(

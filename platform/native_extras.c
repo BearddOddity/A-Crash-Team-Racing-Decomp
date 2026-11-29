@@ -4,6 +4,7 @@
 #include "platform/native_precise.h"
 
 #include <math.h>
+#include <stdlib.h>
 
 // The game's own flag for each NATIVE_CHEAT_*, as its main-menu cheat codes set it (game/230/MM_CheatCodes.c).
 static const u32 s_nativeCheatFlags[NATIVE_CHEAT_COUNT] = {
@@ -53,6 +54,32 @@ void NativeExtras_Frame(void)
 		flags &= ~(u32)NATIVE_EXTRAS_ITEM_CHEATS;
 	}
 	gGT->gameMode2 |= flags;
+}
+
+// The main menu's rows (game/230/D230.c) with QUIT below them: the game's own pause-menu word, so every language
+// reads it. Up from QUIT is the last row above it, down from that row is QUIT; nothing else changes.
+static struct MenuRow s_mainMenuQuitBasic[] = {
+	{0x4C, 0, 1, 0, 0}, {0x4D, 0, 2, 1, 1}, {0x4E, 1, 3, 2, 2}, {0x4F, 2, 4, 3, 3},
+	{0x50, 3, 5, 4, 4}, {0x51, 4, 6, 5, 5}, {LNG_QUIT, 5, 6, 6, 6}, {RECTMENU_STRING_NONE},
+};
+static struct MenuRow s_mainMenuQuitScrapbook[] = {
+	{0x4C, 0, 1, 0, 0}, {0x4D, 0, 2, 1, 1}, {0x4E, 1, 3, 2, 2}, {0x4F, 2, 4, 3, 3},
+	{0x50, 3, 5, 4, 4}, {0x51, 4, 6, 5, 5}, {0x234, 5, 7, 6, 6}, {LNG_QUIT, 6, 7, 7, 7}, {RECTMENU_STRING_NONE},
+};
+
+struct MenuRow *NativeExtras_MainMenuRows(struct MenuRow *rows, int scrapbook)
+{
+	if (g_nativeConfig.quitInMenu == 0)
+	{
+		return rows;
+	}
+	return scrapbook ? s_mainMenuQuitScrapbook : s_mainMenuQuitBasic;
+}
+
+void NativeExtras_Quit(void)
+{
+	// The same way out as closing the window (platform/native_platform.c): the atexit shutdown saves and closes.
+	exit(0);
 }
 
 int NativeExtras_DistanceToScreen(int h)

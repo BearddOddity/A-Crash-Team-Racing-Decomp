@@ -54,6 +54,7 @@ export function demoBackend(q: URLSearchParams): Backend {
     camera_distance: 100,
     skip_intro: false,
     unlock_all: false,
+    quit_in_menu: true,
     cheat_wumpa: false,
     cheat_masks: false,
     cheat_turbos: false,

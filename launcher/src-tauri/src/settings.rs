@@ -79,6 +79,8 @@ pub struct Settings {
     /// Extras, off unless the player turns them on: [extras] in ctr_native.ini (platform/native_extras.c).
     pub skip_intro: bool,
     pub unlock_all: bool,
+    /// QUIT at the foot of the game's main menu: on unless the player turns it off.
+    pub quit_in_menu: bool,
     pub cheat_wumpa: bool,
     pub cheat_masks: bool,
     pub cheat_turbos: bool,
@@ -243,6 +245,7 @@ impl Settings {
             costume_pick: ini.get_bool("mods", "costume_pick", false),
             skip_intro: ini.get_bool("extras", "skip_intro", false),
             unlock_all: ini.get_bool("extras", "unlock_all", false),
+            quit_in_menu: ini.get_bool("extras", "quit_in_menu", true),
             cheat_wumpa: ini.get_bool("extras", "cheat_wumpa", false),
             cheat_masks: ini.get_bool("extras", "cheat_masks", false),
             cheat_turbos: ini.get_bool("extras", "cheat_turbos", false),
@@ -338,6 +341,7 @@ impl Settings {
         ini.set("mods", "costume_pick", b(self.costume_pick));
         ini.set("extras", "skip_intro", b(self.skip_intro));
         ini.set("extras", "unlock_all", b(self.unlock_all));
+        ini.set("extras", "quit_in_menu", b(self.quit_in_menu));
         ini.set("extras", "cheat_wumpa", b(self.cheat_wumpa));
         ini.set("extras", "cheat_masks", b(self.cheat_masks));
         ini.set("extras", "cheat_turbos", b(self.cheat_turbos));
@@ -378,6 +382,7 @@ mod tests {
         assert_eq!(out.get("graphics", "render_scale").as_deref(), Some("8"));
         assert!(out.text().contains("; kept"));
         assert_eq!(out.get("extras", "unlock_all").as_deref(), Some("0"));
+        assert_eq!(out.get("extras", "quit_in_menu").as_deref(), Some("1"));
         assert_eq!(out.get("camera", "fov").as_deref(), Some("90"));
         s.skip_intro = true;
         s.fov = 300; // a hand edit past the end

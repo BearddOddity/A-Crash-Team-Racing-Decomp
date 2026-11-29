@@ -45,6 +45,8 @@ export interface Settings {
   /** Extras: off unless the player turns them on (ctr_native.ini's [extras], platform/native_extras.c) */
   skip_intro: boolean;
   unlock_all: boolean;
+  /** QUIT in the game's main menu: on by default */
+  quit_in_menu: boolean;
   cheat_wumpa: boolean;
   cheat_masks: boolean;
   cheat_turbos: boolean;
