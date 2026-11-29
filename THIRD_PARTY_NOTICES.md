@@ -213,6 +213,20 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+## stb_truetype
+
+Source: <https://github.com/nothings/stb> (`stb_truetype.h` v1.28)
+
+Path: `externals/stb` (`stb_truetype.h`, unchanged)
+
+Reads the player's own font file and renders its letters as a signed distance field for the
+opt-in in-game font (`platform/native_font.c`). No font is shipped.
+
+License: public domain (The Unlicense) or MIT, at the user's choice; CTR Native
+takes it under MIT. The full text of both is at the end of `stb_truetype.h`.
+
+Copyright (c) 2017 Sean Barrett
+
 ## stb_image
 
 Source: <https://github.com/nothings/stb> (`stb_image.h` v2.30)
