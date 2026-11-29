@@ -48,6 +48,9 @@ struct NativeConfig
 	// warping). Both off by default: only how the frame looks changes, never what the game does.
 	int preciseVertices;
 	int perspectiveTextures;
+	// HD skins (platform/native_hd_skins.c): a worn skin's model_hd.glb, a modern mesh with full-size textures, is
+	// read and drawn in place of its .ctr. Off by default.
+	int hdSkins;
 	// Internal resolution: the 3D is drawn at the PSX display size times this (1 = the PlayStation's own), or at
 	// the screen's own size with NATIVE_CONFIG_RENDER_SCALE_NATIVE.
 	int renderScale;

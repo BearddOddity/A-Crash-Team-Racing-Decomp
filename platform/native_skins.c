@@ -2,6 +2,7 @@
 
 #include "platform/native_config.h"
 #include "platform/native_log.h"
+#include "platform/native_hd_skins.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -31,7 +32,9 @@ struct NativeSkin
 	char label[NATIVE_SKINS_LABEL_BYTES];
 	int character;
 	unsigned char *file;
-	void *model;
+	void *model; // NULL: only an HD model, the disc's .ctr under it
+	int hasHd;
+	struct NativeHdSkin hd;
 };
 
 // Every skin read at start, in the order [mods] skins then costumes name them; each racer wears one or none.
@@ -194,8 +197,8 @@ static void NativeSkins_Label(char *out, const char *name)
 	out[n] = '\0';
 }
 
-// mod.ini's kind, character and name; 1 when it is a skin for a racer.
-static int NativeSkins_ReadInfo(const char *path, int *character, char *label)
+// mod.ini's kind, character, name and the HD model's file and unit; 1 when it is a skin for a racer.
+static int NativeSkins_ReadInfo(const char *path, int *character, char *label, char *hd, size_t hdBytes, float *hdUnit)
 {
 	char line[256];
 	int isSkin = 0;
@@ -235,6 +238,14 @@ static int NativeSkins_ReadInfo(const char *path, int *character, char *label)
 		{
 			NativeSkins_Label(label, value);
 		}
+		else if (NativeSkins_EqualsNoCase(key, "hd"))
+		{
+			snprintf(hd, hdBytes, "%s", value);
+		}
+		else if (NativeSkins_EqualsNoCase(key, "hd_unit"))
+		{
+			*hdUnit = strtof(value, NULL);
+		}
 	}
 	fclose(file);
 	return isSkin && (*character >= 0);
@@ -267,9 +278,14 @@ static void NativeSkins_Load(const char *skin, int wear)
 		Platform_Log("[CTR Skins] %s: too many skins (or too long a name): skipped\n", skin);
 		return;
 	}
+	char hdName[128];
+	float hdUnit = NATIVE_HD_UNIT_DEFAULT;
+	int hasHd = 0;
+
 	label[0] = '\0';
+	snprintf(hdName, sizeof(hdName), "%s", "model_hd.glb");
 	snprintf(path, sizeof(path), "%s/%s/mod.ini", g_nativeConfig.modsDir, skin);
-	if (!NativeSkins_ReadInfo(path, &character, label))
+	if (!NativeSkins_ReadInfo(path, &character, label, hdName, sizeof(hdName), &hdUnit))
 	{
 		Platform_Log("[CTR Skins] %s: no mod.ini with kind = skin and a racer's character: skipped\n", skin);
 		return;
@@ -281,13 +297,57 @@ static void NativeSkins_Load(const char *skin, int wear)
 		snprintf(path, sizeof(path), "%s/%s/%s.ctr", g_nativeConfig.modsDir, skin, s_nativeSkinCharacters[character]);
 		bytes = NativeSkins_ReadFile(path, &size);
 	}
-	if ((bytes == NULL) || !NativeSkins_Relocate(bytes, size, &model))
+	if ((bytes != NULL) && !NativeSkins_Relocate(bytes, size, &model))
+	{
+		free(bytes);
+		bytes = NULL;
+		model = NULL;
+	}
+	slot = &s_nativeSkins[s_nativeSkinCount];
+	memset(slot, 0, sizeof(*slot));
+	// The HD model ([graphics] hd_skins): a bare file name in the skin's folder, model_hd.glb unless mod.ini's hd says.
+	if (g_nativeConfig.hdSkins && (hdName[0] != '\0'))
+	{
+		char error[256];
+		if ((strchr(hdName, '/') != NULL) || (strchr(hdName, '\\') != NULL) || (strchr(hdName, ':') != NULL) || (strstr(hdName, "..") != NULL))
+		{
+			Platform_Log("[CTR Skins] %s: hd = %s is a path, not a file in the skin's folder: no HD model\n", skin, hdName);
+		}
+		else
+		{
+			FILE *probe;
+			int exists;
+			snprintf(path, sizeof(path), "%s/%s/%s", g_nativeConfig.modsDir, skin, hdName);
+			// A skin with no HD model says nothing; one mod.ini names and that is missing is said below.
+			probe = fopen(path, "rb");
+			exists = probe != NULL;
+			if (exists)
+			{
+				fclose(probe);
+				hasHd = NativeHdSkin_Load(&slot->hd, path, hdUnit, error, sizeof(error));
+			}
+			else
+			{
+				snprintf(error, sizeof(error), "no such file");
+			}
+			if (hasHd)
+			{
+				Platform_Log("[CTR Skins] %s: HD model %s: %u vertices, %u triangles, %d animation frames, %d textures, %u KB\n", skin, hdName,
+							 slot->hd.vertexCount, slot->hd.indexCount / 3, slot->hd.frameCount - 1, slot->hd.imageCount,
+							 (unsigned)(NativeHdSkin_Bytes(&slot->hd) >> 10));
+			}
+			else if (exists || (strcmp(hdName, "model_hd.glb") != 0))
+			{
+				Platform_Log("[CTR Skins] %s: HD model %s: %s\n", skin, hdName, error);
+			}
+		}
+	}
+	if ((model == NULL) && !hasHd)
 	{
 		Platform_Log("[CTR Skins] %s: no model.ctr the game can read: %s stays the original\n", skin, s_nativeSkinCharacters[character]);
 		free(bytes);
 		return;
 	}
-	slot = &s_nativeSkins[s_nativeSkinCount];
 	snprintf(slot->folder, sizeof(slot->folder), "%s", skin);
 	if (label[0] == '\0')
 	{
@@ -301,6 +361,7 @@ static void NativeSkins_Load(const char *skin, int wear)
 	slot->character = character;
 	slot->file = bytes;
 	slot->model = model;
+	slot->hasHd = hasHd;
 	if (wear)
 	{
 		s_nativeSkinWorn[character] = s_nativeSkinCount;
@@ -347,8 +408,13 @@ void *NativeSkins_ForModel(const char *name, void *disc)
 	{
 		return disc;
 	}
-	// The skin goes by the disc model's name and id, so the game finds and treats it as that racer.
+	// The skin goes by the disc model's name and id, so the game finds and treats it as that racer. An HD-only skin
+	// rides on the disc's model (its animations, its .ctr where HD isn't drawn).
 	skin = (unsigned char *)s_nativeSkins[s_nativeSkinWorn[character]].model;
+	if (skin == NULL)
+	{
+		return disc;
+	}
 	memcpy(skin, disc, NATIVE_SKIN_MODEL_NAME_BYTES);
 	memcpy(skin + NATIVE_SKIN_MODEL_ID, (const unsigned char *)disc + NATIVE_SKIN_MODEL_ID, sizeof(int16_t));
 	return skin;
@@ -408,6 +474,16 @@ const char *NativeSkins_WornLabel(const char *name)
 		return NULL;
 	}
 	return (s_nativeSkinWorn[character] < 0) ? "ORIGINAL" : s_nativeSkins[s_nativeSkinWorn[character]].label;
+}
+
+const struct NativeHdSkin *NativeSkins_WornHd(const char *name)
+{
+	const int character = NativeSkins_CharacterIndex(name);
+	if ((character < 0) || (s_nativeSkinWorn[character] < 0) || !s_nativeSkins[s_nativeSkinWorn[character]].hasHd)
+	{
+		return NULL;
+	}
+	return &s_nativeSkins[s_nativeSkinWorn[character]].hd;
 }
 
 int NativeSkins_Count(void)

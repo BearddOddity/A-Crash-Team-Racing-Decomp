@@ -9,6 +9,9 @@
 //   mod.ini     kind = skin, character = crash (the game's own name for one of the 16 racers: crash, cortex, tiny,
 //               coco, ngin, dingo, polar, pura, pinstripe, papu, roo, joe, ntropy, pen, fake, oxide), name = ...
 //   model.ctr   the model, as CTR-tools writes a .ctr (or <character>.ctr)
+//   model_hd.glb  optional, read only with [graphics] hd_skins on: the same racer as a modern mesh (mod.ini's
+//               hd = <file> names another; hd_unit = Blender units per CTR unit, 0.01 by default). See
+//               native_hd_skins.h. A skin may have only this: the disc's model is then kept under it.
 // [mods] skins are worn from the start (a later one for the same racer wins); [mods] costumes are read too but worn
 // only when a player picks one on the character select screen (L1 / R1 cycles Original and the racer's skins).
 
@@ -29,6 +32,8 @@ int NativeSkins_Costumes(const char *name);
 int NativeSkins_Cycle(const char *name, int dir);
 // What the racer wears, as the game's font draws it ("GOLD CRASH", "ORIGINAL"); NULL when it has no skins.
 const char *NativeSkins_WornLabel(const char *name);
+// The HD model the racer's worn skin has, or NULL (none, or [graphics] hd_skins off). A struct NativeHdSkin.
+const struct NativeHdSkin *NativeSkins_WornHd(const char *name);
 // How many characters have a skin on.
 int NativeSkins_Count(void);
 // The character index (0..15, the order above) a name is, or -1.

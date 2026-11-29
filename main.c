@@ -42,6 +42,8 @@
 #include "platform/native_disc_image.c"
 #include "platform/native_extras.c"
 #include "platform/native_mods.c"
+#include "platform/native_hd_libs.c"
+#include "platform/native_hd_skins.c"
 #include "platform/native_skins.c"
 #include "platform/native_assets.c"
 #include "platform/native_audio.c"
