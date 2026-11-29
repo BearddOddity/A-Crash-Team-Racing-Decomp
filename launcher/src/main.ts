@@ -120,11 +120,13 @@ function renderPage() {
       <section class="box settings" id="settingsBox">
         <div class="boxTitle">${gt("SETTINGS")}</div><div class="rule"></div>
         <div class="menu"><div class="hilite" id="hilite"></div><div id="rows"></div></div>
+        <div class="more" id="more">${ARROW_R}</div>
       </section>
       <section class="box" id="hintBox">
         <div class="small" id="hint"></div>
         <div class="small faint keys">↑ ↓ choose &middot; ← → change &middot; Enter select &middot; Esc back &middot; PgUp PgDn tabs</div>
       </section>`;
+    document.querySelector("#settingsBox .menu")?.addEventListener("scroll", moreCue);
   }
   const list = $("rows");
   list.addEventListener("mousemove", (e) => pointAt(e as MouseEvent));
@@ -228,6 +230,19 @@ function placeHilite() {
   bar.style.height = `${h}px`;
   // A long tab (CHEATS) scrolls inside its box: keep the chosen row in sight.
   ($("rows").children[currentSel()] as HTMLElement | undefined)?.scrollIntoView({ block: "nearest" });
+  moreCue();
+}
+
+/** A tab with more rows than its box (GRAPHICS, CHEATS) shows an arrow at the box's foot: down while rows
+ *  are hidden below, up once only rows above are. Nothing said there were more, and BACK sat out of sight. */
+function moreCue() {
+  const box = document.getElementById("settingsBox");
+  const menu = box?.querySelector<HTMLElement>(".menu");
+  if (!box || !menu) return;
+  const below = menu.scrollTop + menu.clientHeight < menu.scrollHeight - 1;
+  const above = menu.scrollTop > 1;
+  box.classList.toggle("moreBelow", below);
+  box.classList.toggle("moreAbove", above && !below);
 }
 
 function drawProgress() {

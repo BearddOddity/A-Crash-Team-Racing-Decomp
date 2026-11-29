@@ -472,6 +472,43 @@ button:focus {
   scroll-padding: 48px 0 10px;
 }
 
+/* More rows than the box shows: an arrow at its foot, pointing where they are (main.ts moreCue). */
+#settingsBox .more {
+  position: absolute;
+  left: calc(50% - 9px);
+  bottom: 1px;
+  width: 18px;
+  height: 18px;
+  display: none;
+  pointer-events: none;
+  animation: nudge 0.9s ease-in-out infinite alternate;
+}
+
+#settingsBox .more svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+#settingsBox.moreBelow .more {
+  display: block;
+  rotate: 90deg;
+}
+
+#settingsBox.moreAbove .more {
+  display: block;
+  rotate: -90deg;
+}
+
+@keyframes nudge {
+  from {
+    translate: 0 -2px;
+  }
+  to {
+    translate: 0 2px;
+  }
+}
+
 #settingsBox .menu .row:first-child {
   position: sticky;
   top: 0;
