@@ -81,6 +81,8 @@ pub struct Settings {
     pub unlock_all: bool,
     /// QUIT at the foot of the game's main menu: on unless the player turns it off.
     pub quit_in_menu: bool,
+    /// The launcher's own: the Cheats tab is there only while this is on (the game never reads it).
+    pub show_cheats: bool,
     pub cheat_wumpa: bool,
     pub cheat_masks: bool,
     pub cheat_turbos: bool,
@@ -204,6 +206,22 @@ fn choice(ini: &Ini, section: &str, key: &str, words: &[&str], default: usize) -
 }
 
 impl Settings {
+    /// Any of the twelve cheats on.
+    pub fn any_cheat(&self) -> bool {
+        self.cheat_wumpa
+            || self.cheat_masks
+            || self.cheat_turbos
+            || self.cheat_bombs
+            || self.cheat_invisible
+            || self.cheat_engine
+            || self.cheat_icy
+            || self.cheat_turbo_pads
+            || self.cheat_turbo_count
+            || self.cheat_one_lap
+            || self.cheat_super_hard
+            || self.cheat_hard_adventure
+    }
+
     pub fn load(ini: &Ini, default: (i32, i32)) -> Settings {
         let mut s = Settings {
             width: ini.get_int("video", "width", default.0 as i64) as i32,
@@ -246,6 +264,7 @@ impl Settings {
             skip_intro: ini.get_bool("extras", "skip_intro", false),
             unlock_all: ini.get_bool("extras", "unlock_all", false),
             quit_in_menu: ini.get_bool("extras", "quit_in_menu", true),
+            show_cheats: false,
             cheat_wumpa: ini.get_bool("extras", "cheat_wumpa", false),
             cheat_masks: ini.get_bool("extras", "cheat_masks", false),
             cheat_turbos: ini.get_bool("extras", "cheat_turbos", false),
@@ -259,6 +278,7 @@ impl Settings {
             cheat_super_hard: ini.get_bool("extras", "cheat_super_hard", false),
             cheat_hard_adventure: ini.get_bool("extras", "cheat_hard_adventure", false),
         };
+        s.show_cheats = ini.get_bool("extras", "show_cheats", s.any_cheat());
         if s.width < 320 || s.height < 240 {
             s.width = default.0;
             s.height = default.1;
@@ -269,6 +289,21 @@ impl Settings {
 
     /// Values a hand edit or an old file could hold, put back in range; something always drives the kart.
     pub fn tidy(&mut self) {
+        if !self.show_cheats {
+            // A folded-away Cheats tab is no cheats: nothing the player can't see changes their race.
+            self.cheat_wumpa = false;
+            self.cheat_masks = false;
+            self.cheat_turbos = false;
+            self.cheat_bombs = false;
+            self.cheat_invisible = false;
+            self.cheat_engine = false;
+            self.cheat_icy = false;
+            self.cheat_turbo_pads = false;
+            self.cheat_turbo_count = false;
+            self.cheat_one_lap = false;
+            self.cheat_super_hard = false;
+            self.cheat_hard_adventure = false;
+        }
         if self.upscale >= UPSCALE.len() {
             self.upscale = 0;
         }
@@ -342,6 +377,7 @@ impl Settings {
         ini.set("extras", "skip_intro", b(self.skip_intro));
         ini.set("extras", "unlock_all", b(self.unlock_all));
         ini.set("extras", "quit_in_menu", b(self.quit_in_menu));
+        ini.set("extras", "show_cheats", b(self.show_cheats));
         ini.set("extras", "cheat_wumpa", b(self.cheat_wumpa));
         ini.set("extras", "cheat_masks", b(self.cheat_masks));
         ini.set("extras", "cheat_turbos", b(self.cheat_turbos));
@@ -388,6 +424,7 @@ mod tests {
         s.fov = 300; // a hand edit past the end
         s.tidy();
         assert_eq!(s.fov, 120);
+        s.show_cheats = true;
         s.cheat_one_lap = true;
         assert!(!s.precise_vertices && !s.perspective_textures);
         s.perspective_textures = true;
@@ -397,6 +434,30 @@ mod tests {
         assert_eq!(out.get("graphics", "perspective_textures").as_deref(), Some("1"));
         assert_eq!(out.get("extras", "cheat_one_lap").as_deref(), Some("1"));
         assert_eq!(Settings::load(&out, (1, 1)), s);
+    }
+
+    #[test]
+    fn cheats_hide_behind_their_toggle() {
+        // An ini from before the toggle with a cheat on keeps it shown and on.
+        let s = Settings::load(&Ini::parse("[extras]\ncheat_icy = 1\n"), (1920, 1080));
+        assert!(s.show_cheats && s.cheat_icy);
+        // None on: hidden.
+        let s = Settings::load(&Ini::parse("[extras]\nunlock_all = 1\n"), (1920, 1080));
+        assert!(!s.show_cheats);
+        // Hidden by hand with one on: hidden means off.
+        let mut s = Settings::load(&Ini::parse("[extras]\nshow_cheats = 0\ncheat_icy = 1\n"), (1920, 1080));
+        assert!(!s.show_cheats && !s.cheat_icy);
+        s.show_cheats = true;
+        s.cheat_one_lap = true;
+        s.tidy();
+        let mut out = Ini::parse("");
+        s.save(&mut out);
+        assert_eq!(out.get("extras", "show_cheats").as_deref(), Some("1"));
+        assert_eq!(out.get("extras", "cheat_one_lap").as_deref(), Some("1"));
+        s.show_cheats = false;
+        s.tidy();
+        s.save(&mut out);
+        assert_eq!(out.get("extras", "cheat_one_lap").as_deref(), Some("0"));
     }
 
     #[test]
