@@ -263,6 +263,7 @@ brightness = 0        ; -2 .. 2
 texture_filter = 0    ; bilinear filtering in 3D
 precise_vertices = 0  ; 1 = no vertex wobble (3D points not rounded to whole pixels)
 perspective_textures = 0 ; 1 = no texture warping (textures laid on in perspective)
+hd_skins = 0          ; 1 = a worn skin's model_hd.glb (high-poly mesh, full-size textures) is read
 integer_scale = 0     ; whole-number scaling only
 [input]
 keyboard = 1
