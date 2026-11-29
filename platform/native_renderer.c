@@ -2377,7 +2377,7 @@ global_variable const char *ctr_post_final_shader = NATIVE_POST_VERTEX
 	"uniform vec2 inSize;\n"  // the texture read here
 	"uniform vec2 srcSize;\n" // the PSX frame (for scanlines)
 	"uniform float rcas;\n"   // 0 off, else exp2(-sharpness stops)
-	"uniform int crt;\n"      // 0 off, 1 scanlines, 2 curved, 3 true CRT
+	"uniform int crt;\n"      // 0 off, 1 scanlines, 2 curved, 3 tube TV (ctr_native.ini's "true")
 	"uniform float gamma;\n"
 	"vec3 load(ivec2 p) { return texelFetch(s_texture, clamp(p, ivec2(0), ivec2(inSize) - 1), 0).rgb; }\n"
 	"vec3 sharpened(vec2 uv) {\n"
@@ -2393,10 +2393,11 @@ global_variable const char *ctr_post_final_shader = NATIVE_POST_VERTEX
 	"\tfloat lobe = max(-(0.25 - (1.0 / 16.0)), min(max(lobeRGB.r, max(lobeRGB.g, lobeRGB.b)), 0.0)) * rcas;\n"
 	"\treturn (lobe * (b + d + f + h) + e) / (4.0 * lobe + 1.0);\n"
 	"}\n"
-	// True CRT: the picture as a TV's electron beam draws it, in linear light. Each of the PSX frame's lines is
+	// Tube TV: the picture as a TV's electron beam draws it, in linear light. Each of the PSX frame's lines is
 	// a beam softened across (a TV's limited bandwidth) and a Gaussian down, wider where it is brighter, so dark
 	// lines show the black between them and bright ones bloom into it; an aperture grille of the screen's own
-	// pixels, a little glow around the bright parts, a curved screen with rounded corners.
+	// pixels, a little glow around the bright parts, a curved screen with rounded corners and the black around
+	// it. The only effect that draws a border: the others fill the window whatever its shape.
 	"vec3 crtLinear(vec2 p) { vec3 c = texture2D(s_texture, p).rgb; return c * c; }\n"
 	"vec3 crtLine(float x, float line) {\n"
 	"\tfloat y = (line + 0.5) / srcSize.y;\n"
@@ -2424,14 +2425,19 @@ global_variable const char *ctr_post_final_shader = NATIVE_POST_VERTEX
 	"}\n"
 	"void main() {\n"
 	"\tvec2 uv = v_uv;\n"
-	"\tif (crt >= 2) {\n"
+	"\tif (crt == 2) {\n"
+	// Curved CRT: the same bend, scaled so the corners stay on the window's corners and the picture fills it
+	// (the middle of each edge reaches a little past the window, as a TV's overscan): no black anywhere.
+	"\t\tvec2 c = uv * 2.0 - 1.0;\n"
+	"\t\tvec2 k = vec2(0.045, 0.065);\n"
+	"\t\tuv = c * (1.0 + c.yx * c.yx * k) / (1.0 + k) * 0.5 + 0.5;\n"
+	"\t}\n"
+	"\tif (crt == 3) {\n"
 	"\t\tvec2 c = uv * 2.0 - 1.0;\n"
 	"\t\tc.x *= 1.0 + c.y * c.y * 0.045;\n"
 	"\t\tc.y *= 1.0 + c.x * c.x * 0.065;\n"
 	"\t\tuv = c * 0.5 + 0.5;\n"
 	"\t\tif (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) { fragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }\n"
-	"\t}\n"
-	"\tif (crt == 3) {\n"
 	"\t\tvec2 corner = max(abs(uv * 2.0 - 1.0) - vec2(0.94), vec2(0.0));\n"
 	"\t\tfloat edge = 1.0 - smoothstep(0.045, 0.06, length(corner));\n"
 	"\t\tfloat vig = 16.0 * uv.x * uv.y * (1.0 - uv.x) * (1.0 - uv.y);\n"
@@ -2450,8 +2456,9 @@ global_variable const char *ctr_post_final_shader = NATIVE_POST_VERTEX
 	"\t\t\tvec3 mask = vec3(0.86);\n"
 	"\t\t\tif (m == 0) mask.r = 1.08; else if (m == 1) mask.g = 1.08; else mask.b = 1.08;\n"
 	"\t\t\tcolor *= mask;\n"
+	// dark corners, never black: the edges keep at least half their light
 	"\t\t\tfloat vig = 16.0 * uv.x * uv.y * (1.0 - uv.x) * (1.0 - uv.y);\n"
-	"\t\t\tcolor *= pow(clamp(vig, 0.0, 1.0), 0.18);\n"
+	"\t\t\tcolor *= mix(0.5, 1.0, pow(clamp(vig, 0.0, 1.0), 0.25));\n"
 	"\t\t}\n"
 	"\t}\n"
 	"\tcolor = pow(clamp(color, 0.0, 1.0), vec3(gamma));\n"

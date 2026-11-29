@@ -258,7 +258,7 @@ vsync = 1
 upscale = fsr         ; sharp | smooth | fsr
 sharpness = medium    ; low | medium | high (FSR only)
 antialiasing = fxaa   ; off | fxaa
-crt = off             ; off | scanlines | curved
+crt = off             ; off | scanlines | curved | true (Tube TV)
 brightness = 0        ; -2 .. 2
 texture_filter = 0    ; bilinear filtering in 3D
 precise_vertices = 0  ; 1 = no vertex wobble (3D points not rounded to whole pixels)
@@ -275,7 +275,7 @@ vibration = 1
 Command line: `--config FILE`, `--width N`, `--height N`, `--resolution WxH`,
 `--fullscreen`, `--windowed`, `--widescreen`, `--no-widescreen`, `--vsync`,
 `--no-vsync`, `--upscale sharp|smooth|fsr`, `--aa off|fxaa`,
-`--crt off|scanlines|curved`, `--no-keyboard`, `--no-controller`, `--no-xbox`,
+`--crt off|scanlines|curved|true`, `--no-keyboard`, `--no-controller`, `--no-xbox`,
 `--no-playstation`. Environment: `CTR_NATIVE_WIDTH`, `_HEIGHT`, `_FULLSCREEN`,
 `_ASPECT` (`4:3`, `16:9`, `16:10`), `_KEYBOARD`, `_GAMEPAD`.
 
