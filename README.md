@@ -271,7 +271,8 @@ precise_vertices = 0  ; 1 = no vertex wobble (3D points not rounded to whole pix
 perspective_textures = 0 ; 1 = no texture warping (textures laid on in perspective)
 hd_skins = 0          ; 1 = a worn skin's model_hd.glb (high-poly mesh, full-size textures) is read
 integer_scale = 0     ; whole-number scaling only
-font =                ; a .ttf / .otf in fonts_dir the game's text is drawn from (empty = the PS1's letters)
+hd_text = 0           ; 1 = the disc's own letters rebuilt smooth at 8x (same shapes, colours, outline)
+font =                ; HD text's guide: a .ttf / .otf in fonts_dir whose curves a letter takes where its shape matches (empty = none)
 fonts_dir = fonts     ; where the fonts are (the launcher names its data folder's fonts\)
 [input]
 keyboard = 1

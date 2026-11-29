@@ -138,6 +138,47 @@ button:focus {
   background-clip: text;
 }
 
+/* HD text: the game's own letters, rebuilt from the player's disc (src/hdtext.ts gives each its width and picture).
+   The letter's shape cuts the line's gradient, as the game tints its letters, and its own shading lies over it. */
+.gt.hd {
+  font-style: normal;
+  letter-spacing: 0;
+  padding: 0;
+  -webkit-text-stroke: 0;
+  text-shadow: none;
+  height: 1.12em;
+  vertical-align: top;
+}
+
+.gt.hd::after {
+  content: none;
+}
+
+.gt.hd > i {
+  position: relative;
+  display: inline-block;
+  height: 1.12em;
+  vertical-align: top;
+}
+
+.gt.hd > i > b {
+  position: absolute;
+  background: linear-gradient(180deg, var(--g1) 24%, var(--g2) 84%);
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  isolation: isolate;
+}
+
+.gt.hd > i > b::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-size: 100% 100%;
+  /* the PlayStation tints a texel by colour * texel / 128, so its full-bright texels show the colour itself */
+  filter: brightness(2);
+  mix-blend-mode: multiply;
+}
+
 .peri {
   --g1: #c8c8ff;
   --g2: #a0a0e1;

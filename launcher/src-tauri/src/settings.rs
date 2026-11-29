@@ -76,8 +76,11 @@ pub struct Settings {
     pub skins: Vec<String>,
     /// Costumes on the character select screen: L1 / R1 tries on every skin found for the highlighted racer.
     pub costume_pick: bool,
-    /// In-game font: a TrueType / OpenType file in the data folder's fonts\ the game's text is drawn from (the
-    /// player's own, platform/native_font.c); empty = the PlayStation's letters.
+    /// HD text: the game's own letters rebuilt smooth at a high resolution (platform/native_font.c).
+    #[serde(default)]
+    pub hd_text: bool,
+    /// HD text's guide font: a TrueType / OpenType file in the data folder's fonts\ whose curves the rebuilt letters
+    /// take where they match (the player's own); empty = each letter's own shape.
     #[serde(default)]
     pub font: String,
     /// Extras, off unless the player turns them on: [extras] in ctr_native.ini (platform/native_extras.c).
@@ -269,6 +272,7 @@ impl Settings {
                 .map(|v| v.split(',').map(|m| m.trim().to_string()).filter(|m| is_mod_name(m)).collect())
                 .unwrap_or_default(),
             costume_pick: ini.get_bool("mods", "costume_pick", false),
+            hd_text: ini.get_bool("graphics", "hd_text", false),
             font: ini.get("graphics", "font").map(|v| v.trim().to_string()).unwrap_or_default(),
             skip_intro: ini.get_bool("extras", "skip_intro", false),
             unlock_all: ini.get_bool("extras", "unlock_all", false),
@@ -361,6 +365,7 @@ impl Settings {
         ini.set("graphics", "precise_vertices", b(self.precise_vertices));
         ini.set("graphics", "perspective_textures", b(self.perspective_textures));
         ini.set("graphics", "integer_scale", b(self.intscale));
+        ini.set("graphics", "hd_text", b(self.hd_text));
         ini.set("graphics", "font", &self.font);
         let scale = if self.renderscale == 0 { "native".to_string() } else { self.renderscale.to_string() };
         ini.set("graphics", "render_scale", &scale);
@@ -472,6 +477,8 @@ mod tests {
     fn font_is_off_by_default_and_stays_a_file_name() {
         let mut s = Settings::load(&Ini::parse(""), (1920, 1080));
         assert_eq!(s.font, "");
+        assert!(!s.hd_text);
+        s.hd_text = true;
         let mut out = Ini::parse("");
         s.save(&mut out);
         assert_eq!(out.get("graphics", "font").as_deref(), Some(""));
@@ -480,6 +487,8 @@ mod tests {
         s.save(&mut out);
         assert_eq!(out.get("graphics", "font").as_deref(), Some("Crash-a-like.ttf"));
         assert_eq!(Settings::load(&out, (1920, 1080)).font, "Crash-a-like.ttf");
+        assert_eq!(out.get("graphics", "hd_text").as_deref(), Some("1"));
+        assert!(Settings::load(&out, (1920, 1080)).hd_text);
         for bad in ["..\\x.ttf", "C:\\Windows\\Fonts\\arial.ttf", "notes.txt", ".ttf"] {
             s.font = bad.into();
             s.tidy();

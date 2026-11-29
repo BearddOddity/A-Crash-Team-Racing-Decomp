@@ -63,7 +63,9 @@ export interface Settings {
   skins: string[];
   /** L1 / R1 on the character select screen tries on every skin found for the highlighted racer */
   costume_pick: boolean;
-  /** in-game font: a font file in the data folder's fonts\ the game's text is drawn from; "" = the PS1's letters */
+  /** HD text: the game's own letters rebuilt smooth at a high resolution */
+  hd_text: boolean;
+  /** HD text's guide font: a font file in the data folder's fonts\ whose curves the letters take where they match; "" = none */
   font: string;
 }
 
@@ -132,9 +134,32 @@ export interface View {
   skins_found: Skin[];
   /** the font files found in the data folder's fonts\ */
   fonts_found: string[];
+  /** changes when the game writes its rebuilt letters again (HD text on); empty with none */
+  hd_key: string;
   version: string;
   /** update information from GitHub */
   update?: UpdateInfo;
+}
+
+/** One of the game's letters, rebuilt smooth from the player's disc (fonts/hd/0/). */
+export interface HdLetter {
+  /** the byte it is drawn for */
+  c: number;
+  /** game pixels to the next letter */
+  advance: number;
+  /** the line's height, game pixels */
+  height: number;
+  /** the letter's texels; its picture is (w + 2 margin) x (h + 2 margin) of them */
+  w: number;
+  h: number;
+  /** the PNG, as a data URL */
+  url: string;
+}
+
+export interface HdFont {
+  scale: number;
+  margin: number;
+  letters: HdLetter[];
 }
 
 export type LauncherEvent =
@@ -157,6 +182,8 @@ export interface Backend {
   showLog(): Promise<void>;
   openMods(): Promise<View>;
   openFonts(): Promise<View>;
+  /** the game's rebuilt letters, or null (HD text off, or the game has not written them yet) */
+  hdLetters(): Promise<HdFont | null>;
   quit(): Promise<void>;
   pickDisc(): Promise<string | null>;
   pickCover(): Promise<string | null>;
@@ -187,6 +214,7 @@ function tauriBackend(): Backend {
     showLog: () => invoke<void>("show_log"),
     openMods: () => invoke<View>("open_mods"),
     openFonts: () => invoke<View>("open_fonts"),
+    hdLetters: () => invoke<HdFont | null>("hd_letters"),
     quit: () => invoke<void>("quit"),
     checkUpdate: () => invoke<UpdateInfo>("check_update"),
     installUpdate: () => invoke<string>("install_update"),

@@ -8,6 +8,7 @@
 
 mod cover;
 mod disc;
+mod hdtext;
 mod ini;
 mod merges;
 mod paths;
@@ -74,6 +75,8 @@ struct View {
     skins_found: Vec<settings::Skin>,
     /// The font files in the data folder's fonts\.
     fonts_found: Vec<String>,
+    /// Changes when the game writes its rebuilt letters again (HD text on); empty with none.
+    hd_key: String,
     version: &'static str,
 }
 
@@ -97,6 +100,7 @@ fn view(app: &Shared) -> View {
         mods_found: settings::find_mods(&app.paths.mods_dir()),
         skins_found: settings::find_skins(&app.paths.mods_dir()),
         fonts_found: settings::find_fonts(&app.paths.fonts_dir()),
+        hd_key: if inner.settings.hd_text { hdtext::key(&app.paths.fonts_dir()) } else { String::new() },
         version: env!("CARGO_PKG_VERSION"),
     }
 }
@@ -215,14 +219,24 @@ const FONTS_README: &str = "\
 Crash Team Racing in-game fonts
 ===============================
 
-Put a TrueType or OpenType font file (.ttf, .otf or .ttc) in this folder, then pick it in the
-launcher's Settings > Graphics > In-game font. The game's letters, digits and signs are drawn
-from it, sharp at any resolution, in the game's own colours with a black outline. Button
-symbols, accents and Japanese text stay the disc's. PS1 puts the original letters back.
+HD text (Settings > Graphics) rebuilds the game's own letters smooth at your resolution, from
+your disc. A guide font makes their curves smoother still: put a TrueType or OpenType font
+(.ttf, .otf or .ttc) in this folder, such as \"Crash-a-like\" from dafont.com, and pick it under
+Guide font. A letter takes the guide's curves only where the guide's letter has the same shape
+as the disc's; every other keeps its own. No font comes with the game: use one you are allowed to.
 
-No font comes with the game: use one you are allowed to use, for example a free font such as
-\"Crash-a-like\" from dafont.com (check its author's terms).
+hd\\ holds the rebuilt letters the game writes for the launcher's own menus. They are made
+from your disc: keep them to yourself.
 ";
+
+/// The game's rebuilt letters for the menus' lettering (HD text on and the game has written them).
+#[tauri::command]
+fn hd_letters(app: State<'_, App>) -> Option<hdtext::HdFont> {
+    if !app.inner.lock().unwrap().settings.hd_text {
+        return None;
+    }
+    hdtext::read(&app.paths.fonts_dir(), hdtext::MENU_FONT)
+}
 
 #[tauri::command]
 fn open_fonts(app: State<'_, App>) -> Result<View, String> {
@@ -484,6 +498,7 @@ fn run(paths: Paths) -> tauri::Result<()> {
             save_settings,
             open_mods,
             open_fonts,
+            hd_letters,
             start,
             cancel,
             show_log,

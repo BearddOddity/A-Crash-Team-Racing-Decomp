@@ -35,9 +35,9 @@ const WIDESCREEN_HINT = [
   "Fills the screen without stretching: the race shows more to the left and right.",
 ];
 
-/** A font file's menu name: its name without the extension; "" is the PlayStation's own letters. */
+/** A guide font file's menu name: its name without the extension; "" is none. */
 export function fontLabel(font: string): string {
-  return font === "" ? "PS1" : font.replace(/\.(ttf|otf|ttc)$/i, "").toUpperCase();
+  return font === "" ? "NONE" : font.replace(/\.(ttf|otf|ttc)$/i, "").toUpperCase();
 }
 
 export function widescreenIndex(s: Settings): number {
@@ -143,14 +143,15 @@ function toggle(id: keyof Settings, label: string, s: Settings, hint: string, en
 }
 
 function fontRow(v: View): Row {
-  const font = v.settings.font;
+  const s = v.settings;
+  const font = s.font;
   const missing = font !== "" && !v.fonts_found.some((f) => same(f, font));
   let hint: string;
-  if (missing) hint = `fonts\\${font} is not there any more, so the game draws the PlayStation's letters. Left or right picks another.`;
-  else if (font !== "") hint = `The game's letters and numbers drawn from fonts\\${font}: sharp at any resolution, in the game's own colours with a black outline. Button symbols and accents stay the disc's.`;
-  else if (v.fonts_found.length === 0) hint = "The PlayStation's own letters. Open the fonts folder and put a .ttf or .otf font in it to draw the game's text from it instead.";
-  else hint = "The PlayStation's own letters. Left and right pick a font from your fonts folder to draw the game's text with.";
-  return { id: "font", kind: "choice", label: "IN-GAME FONT", value: missing ? "MISSING" : fontLabel(font), enabled: true, hint };
+  if (missing) hint = `fonts\\${font} is not there any more, so each letter keeps its own shape. Left or right picks another.`;
+  else if (font !== "") hint = `Letters whose shape fonts\\${font} matches take its smooth curves; the rest keep their own. Your disc's letters still decide the look.`;
+  else if (v.fonts_found.length === 0) hint = "Optional: a .ttf or .otf in the fonts folder (such as Crash-a-like) makes the rebuilt letters' curves smoother still, where its letters match the game's.";
+  else hint = "None: each letter rebuilt from its own shape. Left and right pick a font from your fonts folder to guide the curves.";
+  return { id: "font", kind: "choice", label: "GUIDE FONT", value: missing ? "MISSING" : fontLabel(font), enabled: s.hd_text, hint };
 }
 
 export function settingsRows(v: View, tab: number): Row[] {
@@ -236,13 +237,14 @@ export function settingsRows(v: View, tab: number): Row[] {
       { id: "dither", kind: "choice", label: "DITHERING", value: DITHER[s.dither], enabled: true, hint: DITHER_HINT[s.dither] },
       toggle("precise_vertices", "NO VERTEX WOBBLE", s, "Keeps every 3D point where it really is. The PlayStation rounded each one to a whole pixel, so walls and karts shook as they moved."),
       toggle("perspective_textures", "NO TEXTURE WARPING", s, "Lays textures on in perspective. The PlayStation laid them flat on the screen, so the road and walls bent as you drove past."),
+      toggle("hd_text", "HD TEXT", s, "The game's own letters rebuilt smooth at your resolution: the same shapes, colours and outline as the PlayStation's, without the square pixels. The launcher's menus use them too once the game has run."),
       fontRow(v),
       {
         id: "openfonts",
         kind: "action",
         label: "OPEN FONTS FOLDER",
         enabled: true,
-        hint: "Put a .ttf or .otf font in here, then pick it under In-game font. No font comes with the game: use one you are allowed to, such as a free one from dafont.com.",
+        hint: "Put a .ttf or .otf font in here, then pick it under Guide font. No font comes with the game: use one you are allowed to, such as a free one from dafont.com.",
       },
     );
   } else if (tab === 3) {

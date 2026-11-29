@@ -924,18 +924,18 @@ global_variable const char *gpu_shader_common = "	varying vec4 v_texcoord;\n"
 const char *gte_shader_4 = GPU_FRAGMENT_SAMPLE_SHADER(4);
 const char *gte_shader_8 = GPU_FRAGMENT_SAMPLE_SHADER(8);
 const char *gte_shader_16 = GPU_FRAGMENT_SAMPLE_SHADER(16);
-// fontSdf: the in-game font's atlas (platform/native_font.c), a distance field in alpha: the letter white (tinted
-// by the packet's colours as the PS1's are), a black outline around it, nothing past that.
+// hdText: HD text's atlas (platform/native_font.c): the rebuilt letters' colours, alpha 0.5 at their edge, cut there
+// (as the PS1 cuts its transparent texels) and tinted by the packet's colours as the PS1's letters are.
 const char *gte_shader_32_rgba = "	uniform sampler2D s_texture;\n"
                                  "	uniform int psxDrawMaskSet;\n"
-                                 "	uniform int fontSdf;\n"
+                                 "	uniform int hdText;\n"
                                  "	uniform vec2 texelSize;\n"
                                  "	void main() {\n"
                                  "		vec2 tc = v_texcoord.xy * texelSize + texelSize * 0.5;\n"
                                  "		vec4 color = texture2D(s_texture, tc);\n"
-                                 "		if (fontSdf != 0) {\n"
-                                 "			if (color.a < 0.251) { discard; } // NATIVE_FONT_OUTLINE / 255\n"
-                                 "			color = (color.a < 0.502) ? vec4(0.0, 0.0, 0.0, 1.0) : vec4(1.0);\n"
+                                 "		if (hdText != 0) {\n"
+                                 "			if (color.a < 0.5) { discard; }\n"
+                                 "			color.a = 1.0;\n"
                                  "		}\n"
                                  "		fragColor = dither(color * v_color);\n"
                                  "		fragColor.a = float(psxDrawMaskSet);\n"
@@ -1174,26 +1174,19 @@ internal void NativeRenderer_InitialisePSXShaders(void)
 	NativeRenderer_CompilePSXShader(&s_gteShader8, gte_shader_8);
 	NativeRenderer_CompilePSXShader(&s_gteShader16, gte_shader_16);
 	NativeRenderer_CompilePSXShader(&s_gteShader32Rgba, gte_shader_32_rgba);
-	s_fontSdfLoc = glGetUniformLocation(s_gteShader32Rgba.shader, "fontSdf");
+	s_fontSdfLoc = glGetUniformLocation(s_gteShader32Rgba.shader, "hdText");
 }
 
-// The in-game font's atlas (include/platform/native_font.h): white, the SDF as alpha, filtered so the edge the
-// shader cuts lies between texels. 0 when GL could not make it.
-unsigned int NativeRenderer_CreateFontTexture(const unsigned char *sdf, int width, int height)
+// HD text's atlas (include/platform/native_font.h): empty until letters are rebuilt into it, filtered so their
+// edges (alpha 0.5) fall between its pixels. 0 when GL could not make it.
+unsigned int NativeRenderer_CreateFontTexture(int width, int height)
 {
 	TextureID texture = 0;
-	u8 *rgba = (u8 *)malloc((size_t)width * (size_t)height * 4u);
+	u8 *empty = (u8 *)calloc((size_t)width * (size_t)height, 4u);
 
-	if (rgba == NULL)
+	if (empty == NULL)
 	{
 		return 0;
-	}
-	for (int i = 0; i < width * height; i++)
-	{
-		rgba[i * 4 + 0] = 255;
-		rgba[i * 4 + 1] = 255;
-		rgba[i * 4 + 2] = 255;
-		rgba[i * 4 + 3] = sdf[i];
 	}
 	glGenTextures(1, &texture);
 	if (texture != 0)
@@ -1204,13 +1197,39 @@ unsigned int NativeRenderer_CreateFontTexture(const unsigned char *sdf, int widt
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, empty);
 		// The next split binds its own texture again.
 		glBindTexture(GL_TEXTURE_2D, s_lastBoundTexture == (TextureID)-1 ? 0 : s_lastBoundTexture);
 	}
-	free(rgba);
+	free(empty);
 	s_fontTexture = texture;
 	return texture;
+}
+
+void NativeRenderer_UpdateFontTexture(unsigned int texture, int x, int y, int width, int height, const unsigned char *rgba)
+{
+	GLint previousRowLength;
+	GLint previousAlignment;
+
+	if (texture == 0)
+	{
+		return;
+	}
+	// Letters already queued this frame are drawn first, with the atlas as it was.
+	if (NativeGpu_HasPendingSplits())
+	{
+		DrawAllSplits();
+	}
+	glGetIntegerv(GL_UNPACK_ROW_LENGTH, &previousRowLength);
+	glGetIntegerv(GL_UNPACK_ALIGNMENT, &previousAlignment);
+	glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+	glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+	glActiveTexture(GL_TEXTURE0);
+	glBindTexture(GL_TEXTURE_2D, texture);
+	glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, width, height, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+	glBindTexture(GL_TEXTURE_2D, s_lastBoundTexture == (TextureID)-1 ? 0 : s_lastBoundTexture);
+	glPixelStorei(GL_UNPACK_ROW_LENGTH, previousRowLength);
+	glPixelStorei(GL_UNPACK_ALIGNMENT, previousAlignment);
 }
 
 // NOTE(aalhendi): GPU VRAM pack. Samples an RGBA render texture and writes PS1
