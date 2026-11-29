@@ -131,6 +131,34 @@ TextureID NativeRenderer_GetWhiteTexture(void)
 	return s_whiteTexture;
 }
 
+// An HD skin's own texture (native_hd_draw.c): full size, repeating, mipmapped. The white texture when it can't be
+// made.
+TextureID NativeRenderer_CreateHdTexture(const unsigned char *rgba, int width, int height)
+{
+	TextureID texture = 0;
+	if ((rgba == NULL) || (width <= 0) || (height <= 0))
+	{
+		return s_whiteTexture;
+	}
+	glGenTextures(1, &texture);
+	if (texture == 0)
+	{
+		return s_whiteTexture;
+	}
+	glActiveTexture(GL_TEXTURE0);
+	glBindTexture(GL_TEXTURE_2D, texture);
+	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+	glGenerateMipmap(GL_TEXTURE_2D);
+	glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+	glBindTexture(GL_TEXTURE_2D, (s_lastBoundTexture == (TextureID)-1) ? 0 : s_lastBoundTexture);
+	return texture;
+}
+
 int g_windowWidth = 0;
 int g_windowHeight = 0;
 
@@ -771,6 +799,7 @@ global_variable GTEShader s_gteShader4;
 global_variable GTEShader s_gteShader8;
 global_variable GTEShader s_gteShader16;
 global_variable GTEShader s_gteShader32Rgba;
+global_variable GTEShader s_gteShaderHd;
 
 GLint u_projectionLoc;
 GLint u_bilinearFilterLoc;
@@ -925,6 +954,42 @@ const char *gte_shader_32_rgba = "	uniform sampler2D s_texture;\n"
                                  "		fragColor = dither(color * v_color);\n"
                                  "		fragColor.a = float(psxDrawMaskSet);\n"
                                  "	}\n";
+
+// An HD skin's triangles (native_hd_draw.c): u in x and page, v in y and clut, each an 8.24 fixed-point number in
+// two 16-bit halves; the corner on the screen and its depth in a_precise, so its texture and color follow it in
+// perspective; a_extra.x -1 for an opaque material, else the alpha cutoff * 127 below which a texel is not drawn.
+const char *gte_shader_hd = "#ifdef VERTEX\n"
+                            "	attribute vec4 a_position;\n"
+                            "	attribute vec4 a_texcoord;\n"
+                            "	attribute vec4 a_color;\n"
+                            "	attribute vec4 a_extra;\n"
+                            "	attribute vec3 a_precise;\n"
+                            "	uniform mat4 Projection;\n"
+                            "	varying vec2 v_uv;\n"
+                            "	varying vec4 v_color;\n"
+                            "	flat varying float v_cutoff;\n"
+                            "	float hdHalf(float lo) { return (lo < 0.0) ? lo + 65536.0 : lo; }\n"
+                            "	void main() {\n"
+                            "		v_uv = vec2(a_position.x / 256.0 + hdHalf(a_position.z) / 16777216.0,\n"
+                            "		            a_position.y / 256.0 + hdHalf(a_position.w) / 16777216.0);\n"
+                            "		v_color = a_color;\n"
+                            "		v_color.xyz *= a_texcoord.z;\n"
+                            "		v_cutoff = a_extra.x / 127.0;\n"
+                            "		gl_Position = Projection * vec4(a_precise.xy, 0.0, 1.0);\n"
+                            "		gl_Position *= a_precise.z;\n"
+                            "	}\n"
+                            "#else\n"
+                            "	uniform sampler2D s_texture;\n"
+                            "	uniform int psxDrawMaskSet;\n"
+                            "	varying vec2 v_uv;\n"
+                            "	varying vec4 v_color;\n"
+                            "	flat varying float v_cutoff;\n"
+                            "	void main() {\n"
+                            "		vec4 color = texture2D(s_texture, v_uv) * v_color;\n"
+                            "		if (v_cutoff >= 0.0 && color.a < v_cutoff) { discard; }\n"
+                            "		fragColor = vec4(color.rgb, float(psxDrawMaskSet));\n"
+                            "	}\n"
+                            "#endif\n";
 
 // a_precise (native_precise.h): z 0 = the corner as the PS1 rounded it; below 0 = xy before rounding; above 0 = xy
 // before rounding at depth z, so the polygon's texture is laid on in perspective (gl_Position scaled by its depth:
@@ -1159,6 +1224,17 @@ internal void NativeRenderer_InitialisePSXShaders(void)
 	NativeRenderer_CompilePSXShader(&s_gteShader8, gte_shader_8);
 	NativeRenderer_CompilePSXShader(&s_gteShader16, gte_shader_16);
 	NativeRenderer_CompilePSXShader(&s_gteShader32Rgba, gte_shader_32_rgba);
+	{
+		GTEShader *sh = &s_gteShaderHd;
+		memset(sh, 0, sizeof(*sh));
+		sh->shader = NativeRenderer_Shader_Compile(gte_shader_hd, false);
+		sh->projectionLoc = glGetUniformLocation(sh->shader, "Projection");
+		sh->psxDrawMaskSetLoc = glGetUniformLocation(sh->shader, "psxDrawMaskSet");
+		sh->bilinearFilterLoc = -1;
+		sh->texelSizeLoc = -1;
+		sh->psxSemiTransPassLoc = -1;
+		sh->psxTextureOutputStpLoc = -1;
+	}
 }
 
 // NOTE(aalhendi): GPU VRAM pack. Samples an RGBA render texture and writes PS1
@@ -1489,6 +1565,15 @@ void NativeRenderer_SetTexture(TextureID texture, TexFormat texFormat)
 		u_psxSemiTransPassLoc = s_gteShader32Rgba.psxSemiTransPassLoc;
 		u_psxDrawMaskSetLoc = s_gteShader32Rgba.psxDrawMaskSetLoc;
 		u_psxTextureOutputStpLoc = s_gteShader32Rgba.psxTextureOutputStpLoc;
+		break;
+	case TF_HD_RGBA:
+		NativeRenderer_SetShader(s_gteShaderHd.shader);
+		u_bilinearFilterLoc = -1;
+		u_projectionLoc = s_gteShaderHd.projectionLoc;
+		u_texelSizeLoc = -1;
+		u_psxSemiTransPassLoc = -1;
+		u_psxDrawMaskSetLoc = s_gteShaderHd.psxDrawMaskSetLoc;
+		u_psxTextureOutputStpLoc = -1;
 		break;
 	}
 
