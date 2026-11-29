@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Settings, View } from "./api";
-import { CHEATS, change, fixRow, homeRows, newProgress, onPhase, onStep, playLabel, settingsRows, stepRow, TABS, targetPct, tick } from "./menu";
+import { CHEATS, CHEATS_TAB, change, fixRow, fixTab, homeRows, newProgress, onPhase, onStep, playLabel, settingsRows, shownTabs, stepRow, stepTab, targetPct, tick } from "./menu";
 
 const RES = [
   { w: 1280, h: 800, aspect: "16:10" },
@@ -122,7 +122,7 @@ describe("moving through a menu", () => {
 
 describe("settings", () => {
   test("each tab starts with the tabs row and ends with Back", () => {
-    for (const tab of [0, 1, 2, 3, 4]) {
+    for (const tab of [0, 1, 2, 3, 4, 5]) {
       const rows = settingsRows(view(), tab);
       expect(rows[0].kind).toBe("tabs");
       expect(rows[rows.length - 1].id).toBe("back");
@@ -162,34 +162,38 @@ describe("settings", () => {
   });
 
   test("every extra and cheat starts off and flips", () => {
-    const shown = settings({ show_cheats: true });
-    for (const r of settingsRows(view({ settings: shown }), 3).filter((r) => r.kind === "toggle" && r.id !== "show_cheats")) {
-      expect(r.value).toBe("OFF");
-      const on = change(shown, r.id, 1, RES);
-      expect((on as unknown as Record<string, boolean>)[r.id]).toBe(true);
+    const open = settings({ show_cheats: true });
+    for (const tab of [3, 4]) {
+      for (const r of settingsRows(view(), tab).filter((r) => r.kind === "toggle" && r.id !== "show_cheats")) {
+        expect(r.value).toBe("OFF");
+        const on = change(open, r.id, 1, RES);
+        expect((on as unknown as Record<string, boolean>)[r.id]).toBe(true);
+      }
     }
   });
 
-  test("the cheats are hidden until Show cheats in Extras lists them, and hiding them turns them off", () => {
-    expect(TABS).not.toContain("CHEATS");
-    const hidden = settingsRows(view(), 3);
-    expect(hidden.find((r) => r.id === "show_cheats")!.value).toBe("OFF");
-    expect(hidden.some((r) => r.id.startsWith("cheat_"))).toBe(false);
-    const shown = change(settings(), "show_cheats", 1, RES);
-    expect(shown.show_cheats).toBe(true);
-    const rows = settingsRows(view({ settings: shown }), 3);
-    expect(rows.filter((r) => r.id.startsWith("cheat_")).map((r) => r.id)).toEqual([...CHEATS]);
-    expect(rows.findIndex((r) => r.id === "cheat_wumpa")).toBe(rows.findIndex((r) => r.id === "show_cheats") + 1);
-    const on = change(change(shown, "cheat_icy", 1, RES), "cheat_one_lap", 1, RES);
-    const off = change(on, "show_cheats", 1, RES);
-    expect(off.show_cheats).toBe(false);
-    for (const c of CHEATS) expect(off[c]).toBe(false);
-    expect(change(off, "show_cheats", 1, RES).cheat_icy).toBe(false);
+  test("the Cheats tab opens only while Show cheats in Extras is on, and folding it away turns the cheats off", () => {
+    expect(shownTabs(settings())).toEqual([0, 1, 2, 3, 5]);
+    expect(settingsRows(view(), 3).find((r) => r.id === "show_cheats")!.value).toBe("OFF");
+    expect(stepTab(settings(), 3, 1)).toBe(5);
+    expect(stepTab(settings(), 5, -1)).toBe(3);
+    expect(stepTab(settings(), 5, 1)).toBe(0);
+    expect(fixTab(settings(), CHEATS_TAB)).toBe(3);
+    const open = change(settings(), "show_cheats", 1, RES);
+    expect(shownTabs(open)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(stepTab(open, 3, 1)).toBe(CHEATS_TAB);
+    expect(fixTab(open, CHEATS_TAB)).toBe(CHEATS_TAB);
+    const on = change(change(open, "cheat_icy", 1, RES), "cheat_one_lap", 1, RES);
+    expect([on.cheat_icy, on.cheat_one_lap]).toEqual([true, true]);
+    const folded = change(on, "show_cheats", 1, RES);
+    expect(folded.show_cheats).toBe(false);
+    for (const c of CHEATS) expect(folded[c]).toBe(false);
+    expect(change(folded, "show_cheats", 1, RES).cheat_icy).toBe(false);
   });
 
   test("mods are offered by folder, turn on in the order picked and a gone one can be turned off", () => {
     const v = view({ mods_found: ["HD Karts", "Night"], settings: settings({ mods: ["Gone"] }) });
-    const rows = settingsRows(v, 4);
+    const rows = settingsRows(v, 5);
     expect(rows[1].id).toBe("openmods");
     expect(rows.filter((r) => r.kind === "toggle").map((r) => [r.label, r.value])).toEqual([
       ["HD KARTS", "OFF"],
@@ -210,10 +214,10 @@ describe("settings", () => {
       { folder: "Pink", character: "coco", name: "Pink Coco" },
     ];
     const v = view({ skins_found: found, settings: settings({ skins: ["Pink", "Gone"] }) });
-    const rows = settingsRows(v, 4);
+    const rows = settingsRows(v, 5);
     expect(rows.find((r) => r.id === "costume_pick")!.value).toBe("OFF");
     expect(change(v.settings, "costume_pick", 1, RES, found).costume_pick).toBe(true);
-    expect(settingsRows(view(), 4).some((r) => r.id === "costume_pick")).toBe(false);
+    expect(settingsRows(view(), 5).some((r) => r.id === "costume_pick")).toBe(false);
     expect(rows.filter((r) => r.id.startsWith("skin")).map((r) => [r.id, r.label, r.value])).toEqual([
       ["skin:crash", "CRASH SKIN", "ORIGINAL"],
       ["skin:coco", "COCO SKIN", "PINK COCO"],

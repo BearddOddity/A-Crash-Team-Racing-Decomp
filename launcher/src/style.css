@@ -299,7 +299,7 @@ button:focus {
   overflow: visible;
 }
 
-/* Five tabs (with EXTRAS and MODS) have to fit the 536px box on one line, between the arrows, in whatever
+/* Six tabs (with CHEATS and MODS) have to fit the 536px box on one line, between the arrows, in whatever
    font this PC draws them with: main.ts fitTabs() takes the size down from 16px until they do. */
 .tabs {
   flex: 1 1 0;
@@ -462,7 +462,7 @@ button:focus {
   width: 536px;
 }
 
-/* EXTRAS with its cheats shown has more rows than fit above the hint box: the list scrolls (with the wheel, or by moving
+/* CHEATS has more rows than fit above the hint box: the list scrolls (with the wheel, or by moving
    the selection) instead of running over the hint box. */
 #settingsBox .menu {
   max-height: 400px; /* ten whole 38px rows and the menu's padding: no row is cut in half */

@@ -79,7 +79,7 @@ pub struct Settings {
     /// Extras, off unless the player turns them on: [extras] in ctr_native.ini (platform/native_extras.c).
     pub skip_intro: bool,
     pub unlock_all: bool,
-    /// The launcher's own: Extras lists the cheats only while this is on (the game never reads it).
+    /// The launcher's own: the Cheats tab is there only while this is on (the game never reads it).
     pub show_cheats: bool,
     pub cheat_wumpa: bool,
     pub cheat_masks: bool,
@@ -287,7 +287,7 @@ impl Settings {
     /// Values a hand edit or an old file could hold, put back in range; something always drives the kart.
     pub fn tidy(&mut self) {
         if !self.show_cheats {
-            // Hidden cheats are off cheats: nothing the player can't see is changing their race.
+            // A folded-away Cheats tab is no cheats: nothing the player can't see changes their race.
             self.cheat_wumpa = false;
             self.cheat_masks = false;
             self.cheat_turbos = false;

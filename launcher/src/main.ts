@@ -5,7 +5,7 @@
 import "./style.css";
 import { backend, type Backend, type LauncherEvent, type View } from "./api";
 import { Flag } from "./flag";
-import { change, fixRow, homeRows, newProgress, onPhase, onStep, settingsRows, stepRow, TABS, tick, type Row, type RowKind } from "./menu";
+import { change, fixRow, homeRows, newProgress, onPhase, onStep, settingsRows, shownTabs, stepRow, stepTab, fixTab, TABS, tick, type Row, type RowKind } from "./menu";
 
 const $ = (id: string) => document.getElementById(id)!;
 const stage = $("stage");
@@ -134,12 +134,18 @@ function renderPage() {
   update();
 }
 
-/** The tab row's font size that fits all five names in this PC's font (0 = not measured yet). */
+/** The tab row's font size that fits its names in this PC's font (0 = not measured yet), and for how many:
+ *  CHEATS opening or folding away measures again. */
 let tabSize = 0;
+let tabCount = 0;
 
 function fitTabs(): void {
   const t = document.querySelector<HTMLElement>("#rows .tabs");
   if (!t) return;
+  if (t.children.length !== tabCount) {
+    tabCount = t.children.length;
+    tabSize = 0;
+  }
   if (!tabSize) {
     let size = 16;
     t.style.fontSize = `${size}px`;
@@ -161,7 +167,7 @@ void document.fonts?.ready.then(() => {
 function rowHtml(r: Row, i: number, sel: number): string {
   const cls = ["row", r.enabled ? "" : "off", i === sel ? "sel" : ""].join(" ");
   if (r.kind === "tabs") {
-    const names = TABS.map((t, k) => `<span data-tab="${k}">${gt(t, k === tab ? "" : "gray")}</span>`).join("");
+    const names = shownTabs(v.settings).map((k) => `<span data-tab="${k}">${gt(TABS[k], k === tab ? "" : "gray")}</span>`).join("");
     return `<div class="${cls}" data-i="${i}"><span class="arrow l">${ARROW_L}</span><span class="tabs">${names}</span><span class="arrow r">${ARROW_R}</span></div>`;
   }
   let value = "";
@@ -186,6 +192,7 @@ function update() {
   if (!v) return;
   document.body.classList.toggle("busy", v.busy);
   flag.fast = v.busy && (v.phase === "copy" || v.phase === "configure" || v.phase === "build");
+  if (page === "settings") tab = fixTab(v.settings, tab);
   rows = page === "home" ? homeRows(v) : settingsRows(v, tab);
   const sel = fixRow(rows, currentSel());
   setSel(sel);
@@ -228,12 +235,12 @@ function placeHilite() {
   const h = 38;
   bar.style.top = `${10 + currentSel() * h}px`;
   bar.style.height = `${h}px`;
-  // A long tab (EXTRAS with its cheats shown) scrolls inside its box: keep the chosen row in sight.
+  // A long tab (CHEATS) scrolls inside its box: keep the chosen row in sight.
   ($("rows").children[currentSel()] as HTMLElement | undefined)?.scrollIntoView({ block: "nearest" });
   moreCue();
 }
 
-/** A tab with more rows than its box (GRAPHICS, EXTRAS with its cheats shown) shows an arrow at the box's foot: down while rows
+/** A tab with more rows than its box (GRAPHICS, CHEATS) shows an arrow at the box's foot: down while rows
  *  are hidden below, up once only rows above are. Nothing said there were more, and BACK sat out of sight. */
 function moreCue() {
   const box = document.getElementById("settingsBox");
@@ -338,7 +345,7 @@ async function activate(r: Row, dir: 1 | -1) {
       page = "home";
       return renderPage();
     case "tabs":
-      tab = (tab + dir + TABS.length) % TABS.length;
+      tab = stepTab(v.settings, tab, dir);
       return update();
     default:
       if (r.kind === "toggle" || r.kind === "choice") {
@@ -511,7 +518,7 @@ function control(c: Control) {
     case "prev":
     case "next":
       if (page === "settings") {
-        tab = (tab + (c === "prev" ? -1 : 1) + TABS.length) % TABS.length;
+        tab = stepTab(v.settings, tab, c === "prev" ? -1 : 1);
         update();
       }
   }
@@ -645,7 +652,7 @@ function onEvent(e: LauncherEvent) {
       break;
   }
   if (page === "home") update();
-  else rows = settingsRows(v, tab);
+  else rows = settingsRows(v, (tab = fixTab(v.settings, tab)));
 }
 
 async function main() {
@@ -659,7 +666,7 @@ async function main() {
   const q = new URLSearchParams(location.search);
   if (q.get("page") === "settings") {
     page = "settings";
-    tab = Number(q.get("tab") ?? 0) % TABS.length;
+    tab = fixTab(v.settings, Number(q.get("tab") ?? 0) % TABS.length);
   }
   homeSel = v.disc.state === 1 || v.disc.state === 2 ? 0 : 1;
   api.onEvent(onEvent);
