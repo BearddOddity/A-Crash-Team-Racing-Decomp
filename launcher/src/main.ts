@@ -120,17 +120,43 @@ function renderPage() {
       <section class="box settings" id="settingsBox">
         <div class="boxTitle">${gt("SETTINGS")}</div><div class="rule"></div>
         <div class="menu"><div class="hilite" id="hilite"></div><div id="rows"></div></div>
+        <div class="more" id="more">${ARROW_R}</div>
       </section>
       <section class="box" id="hintBox">
         <div class="small" id="hint"></div>
         <div class="small faint keys">↑ ↓ choose &middot; ← → change &middot; Enter select &middot; Esc back &middot; PgUp PgDn tabs</div>
       </section>`;
+    document.querySelector("#settingsBox .menu")?.addEventListener("scroll", moreCue);
   }
   const list = $("rows");
   list.addEventListener("mousemove", (e) => pointAt(e as MouseEvent));
   list.addEventListener("click", (e) => void clickRow(e as MouseEvent));
   update();
 }
+
+/** The tab row's font size that fits all six names in this PC's font (0 = not measured yet). */
+let tabSize = 0;
+
+function fitTabs(): void {
+  const t = document.querySelector<HTMLElement>("#rows .tabs");
+  if (!t) return;
+  if (!tabSize) {
+    let size = 16;
+    t.style.fontSize = `${size}px`;
+    while (t.scrollWidth > t.clientWidth && size > 10) {
+      size -= 0.5;
+      t.style.fontSize = `${size}px`;
+    }
+    tabSize = size;
+  }
+  t.style.fontSize = `${tabSize}px`;
+}
+
+// A font that arrives late changes the widths: measure again.
+void document.fonts?.ready.then(() => {
+  tabSize = 0;
+  fitTabs();
+});
 
 function rowHtml(r: Row, i: number, sel: number): string {
   const cls = ["row", r.enabled ? "" : "off", i === sel ? "sel" : ""].join(" ");
@@ -164,6 +190,7 @@ function update() {
   const sel = fixRow(rows, currentSel());
   setSel(sel);
   $("rows").innerHTML = rows.map((r, i) => rowHtml(r, i, sel)).join("");
+  fitTabs();
   placeHilite();
 
   if (page === "home") {
@@ -203,6 +230,19 @@ function placeHilite() {
   bar.style.height = `${h}px`;
   // A long tab (CHEATS) scrolls inside its box: keep the chosen row in sight.
   ($("rows").children[currentSel()] as HTMLElement | undefined)?.scrollIntoView({ block: "nearest" });
+  moreCue();
+}
+
+/** A tab with more rows than its box (GRAPHICS, CHEATS) shows an arrow at the box's foot: down while rows
+ *  are hidden below, up once only rows above are. Nothing said there were more, and BACK sat out of sight. */
+function moreCue() {
+  const box = document.getElementById("settingsBox");
+  const menu = box?.querySelector<HTMLElement>(".menu");
+  if (!box || !menu) return;
+  const below = menu.scrollTop + menu.clientHeight < menu.scrollHeight - 1;
+  const above = menu.scrollTop > 1;
+  box.classList.toggle("moreBelow", below);
+  box.classList.toggle("moreAbove", above && !below);
 }
 
 function drawProgress() {
@@ -321,6 +361,7 @@ function askQuit() {
 }
 
 async function checkAndInstallUpdate() {
+  const before = { status: v.status, detail: v.detail };
   try {
     say("Checking for updates...");
     const info = await api.checkUpdate();
@@ -336,7 +377,8 @@ async function checkAndInstallUpdate() {
       rows.push({ id: "install", kind: "action" as RowKind, label: merges ? "TAKE THEM IN" : "DOWNLOAD AND INSTALL", enabled: true, hint: "" });
     }
     if (info.can_rollback) {
-      rows.push({ id: "rollback", kind: "action" as RowKind, label: `ROLL BACK TO ${info.rollback_version.toUpperCase()}`, enabled: true, hint: "" });
+      // the version is in the dialog's text: a commit's 12 digits on the button ran past the dialog's edge
+      rows.push({ id: "rollback", kind: "action" as RowKind, label: "ROLL BACK", enabled: true, hint: "" });
     }
     const notes = info.release_notes.length > 400 ? `${info.release_notes.slice(0, 400)}...` : info.release_notes;
     const then = info.restart ? "The launcher restarts once it is in." : "The next Play rebuilds the game with it.";
@@ -348,6 +390,11 @@ async function checkAndInstallUpdate() {
         ? `${notes || `The game's source is up to date (master's ${info.current_version}).`}${info.can_rollback ? `\n\nRolling back puts the source from ${info.rollback_version} back. ${then}` : ""}`
         : `You have the latest launcher (${info.current_version}). Rolling back puts ${info.rollback_version} back and restarts.${notes ? `\n\n${notes}` : ""}`;
     const title = info.available ? (merges ? "NEW MERGES" : "UPDATE AVAILABLE") : merges ? "GAME SOURCE" : "LAUNCHER VERSION";
+    // The check is over and the dialog tells the rest: the status box goes back to what it said (it read
+    // "Checking for updates..." until something else was done).
+    v.status = before.status;
+    v.detail = before.detail;
+    if (page === "home") update();
     openDialog(title, text, rows, (id) => {
       const doing = merges ? "Taking the merges in..." : "Downloading the update...";
       if (id === "install") void runUpdate(doing, info.restart, () => api.installUpdate());
@@ -382,10 +429,12 @@ function drawDialog() {
   if (!dialog) {
     m.hidden = true;
     m.innerHTML = "";
+    document.body.classList.remove("dialog");
     return;
   }
   const d = dialog;
   m.hidden = false;
+  document.body.classList.add("dialog");
   m.innerHTML = `<section class="box">
       <div class="boxTitle">${gt(d.title)}</div><div class="rule"></div>
       <div class="small" style="padding:12px 26px 0;white-space:pre-line;max-height:180px;overflow-y:auto">${esc(d.text)}</div>

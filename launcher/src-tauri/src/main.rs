@@ -273,7 +273,23 @@ fn set_status(app: &App, status: &str) {
 #[tauri::command]
 async fn check_update(app: State<'_, App>) -> Result<UpdateInfo, String> {
     let paths = app.paths.clone();
-    blocking(move || update::check(&paths)).await
+    let log = paths.log_dir.clone();
+    let got = blocking(move || update::check(&paths)).await;
+    match &got {
+        Ok(i) => webview::note(
+            &log,
+            &format!(
+                "update check ({}): on {}, newest {}, {}{}",
+                i.source,
+                i.current_version,
+                if i.latest_version.is_empty() { "?" } else { &i.latest_version },
+                if i.available { "an update to take" } else { "nothing new" },
+                if i.can_rollback { format!(", rollback to {}", i.rollback_version) } else { String::new() }
+            ),
+        ),
+        Err(e) => webview::note(&log, &format!("update check failed: {e}")),
+    }
+    got
 }
 
 /// Installs the update (launcher.ini's source: the game's source, or the launcher) and says what happened.
@@ -283,7 +299,13 @@ async fn install_update(app: State<'_, App>) -> Result<String, String> {
         return Err("Wait until the build or the race is over, then update".into());
     }
     let paths = app.paths.clone();
-    let done = blocking(move || update::apply(&paths)).await?;
+    let log = paths.log_dir.clone();
+    let done = blocking(move || update::apply(&paths)).await;
+    webview::note(&log, &match &done {
+        Ok(d) => format!("update: {d}"),
+        Err(e) => format!("update failed: {e}"),
+    });
+    let done = done?;
     set_status(&app, &done);
     Ok(done)
 }
@@ -294,7 +316,13 @@ async fn rollback_update_cmd(app: State<'_, App>) -> Result<String, String> {
         return Err("Wait until the build or the race is over, then roll back".into());
     }
     let paths = app.paths.clone();
-    let done = blocking(move || update::rollback(&paths)).await?;
+    let log = paths.log_dir.clone();
+    let done = blocking(move || update::rollback(&paths)).await;
+    webview::note(&log, &match &done {
+        Ok(d) => format!("rollback: {d}"),
+        Err(e) => format!("rollback failed: {e}"),
+    });
+    let done = done?;
     set_status(&app, &done);
     Ok(done)
 }

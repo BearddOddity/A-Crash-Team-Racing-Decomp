@@ -258,16 +258,19 @@ def load(path: Path = RECIPE) -> dict:
 
 
 def read_build_id(src: Path) -> str:
+    """A git checkout's commit (as CMakeLists.txt and the launcher take it), else a package's BUILD_ID."""
+    if (src / ".git").exists():
+        try:
+            h = subprocess.run(["git", "rev-parse", "--short=12", "HEAD"], cwd=src, capture_output=True, text=True,
+                               check=True).stdout.strip()
+            dirty = subprocess.run(["git", "diff", "--quiet"], cwd=src).returncode != 0
+            return h + ("-dirty" if dirty else "")
+        except (OSError, subprocess.CalledProcessError):
+            pass
     f = src / "BUILD_ID"
     if f.is_file():
         return f.read_text(encoding="utf-8").strip() or "unknown"
-    try:
-        h = subprocess.run(["git", "rev-parse", "--short=12", "HEAD"], cwd=src, capture_output=True, text=True,
-                           check=True).stdout.strip()
-        dirty = subprocess.run(["git", "diff", "--quiet"], cwd=src).returncode != 0
-        return h + ("-dirty" if dirty else "")
-    except (OSError, subprocess.CalledProcessError):
-        return "unknown"
+    return "unknown"
 
 
 def fill(token: str, values: dict[str, str]) -> str:

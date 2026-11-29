@@ -22,6 +22,8 @@
 # CTR Launcher settings when it runs from a checkout.
 /ctr_native.ini
 /launcher.ini
+# The commit a CTR Launcher package's source copy came from (tools/launcher/package_windows.py writes it).
+/BUILD_ID
 *.log
 
 # Compiler outputs.

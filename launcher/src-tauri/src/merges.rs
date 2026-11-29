@@ -441,6 +441,55 @@ fn no_window(cmd: &mut Command) {
 #[cfg(not(windows))]
 fn no_window(_cmd: &mut Command) {}
 
+/// The game's build id when its source is a git checkout, as CMakeLists.txt makes it: the first 12 digits of
+/// HEAD (read from .git itself, so git need not be installed), "-dirty" when git says a tracked file changed.
+/// None when the source is no checkout (a package's copy: its BUILD_ID names the commit).
+pub fn checkout_id(src: &Path) -> Option<String> {
+    let head = head_commit(src)?;
+    let mut cmd = Command::new("git");
+    cmd.arg("-C").arg(src).args(["diff", "--quiet"]).env("GIT_TERMINAL_PROMPT", "0").stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    no_window(&mut cmd);
+    let dirty = cmd.status().map(|s| s.code() == Some(1)).unwrap_or(false);
+    Some(format!("{}{}", &head[..12], if dirty { "-dirty" } else { "" }))
+}
+
+/// HEAD's commit, from the files in .git: a folder, or a worktree's "gitdir:" file; a branch's ref loose or
+/// in packed-refs (a worktree keeps those in its commondir).
+fn head_commit(src: &Path) -> Option<String> {
+    let dot = src.join(".git");
+    let dir = if dot.is_dir() {
+        dot
+    } else {
+        let text = fs::read_to_string(&dot).ok()?;
+        let p = PathBuf::from(text.trim().strip_prefix("gitdir:")?.trim());
+        if p.is_absolute() { p } else { src.join(p) }
+    };
+    let common = match fs::read_to_string(dir.join("commondir")) {
+        Ok(c) => {
+            let p = PathBuf::from(c.trim());
+            if p.is_absolute() { p } else { dir.join(p) }
+        }
+        Err(_) => dir.clone(),
+    };
+    let head = fs::read_to_string(dir.join("HEAD")).ok()?;
+    let head = head.trim();
+    let sha = match head.strip_prefix("ref:") {
+        None => head.to_string(),
+        Some(name) => {
+            let name = name.trim();
+            match fs::read_to_string(dir.join(name)).or_else(|_| fs::read_to_string(common.join(name))) {
+                Ok(s) => s.trim().to_string(),
+                Err(_) => fs::read_to_string(common.join("packed-refs")).ok()?.lines().find_map(|l| {
+                    let mut it = l.split_whitespace();
+                    let sha = it.next()?;
+                    (it.next()? == name).then(|| sha.to_string())
+                })?,
+            }
+        }
+    };
+    (sha.len() >= 12 && sha.bytes().all(|b| b.is_ascii_hexdigit())).then(|| sha.to_ascii_lowercase())
+}
+
 fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
     let mut cmd = Command::new("git");
     cmd.arg("-C").arg(dir).args(args).env("GIT_TERMINAL_PROMPT", "0");
@@ -577,6 +626,35 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn head_commit_read_from_git_files() {
+        const SHA: &str = "88cc1770123456789abcdef0123456789abcdef0";
+        let src = temp("head");
+        assert_eq!(head_commit(&src), None, "no .git: a package's copy");
+        let git = src.join(".git");
+        fs::create_dir_all(git.join("refs/heads")).unwrap();
+        fs::write(git.join("HEAD"), "ref: refs/heads/master\n").unwrap();
+        fs::write(git.join("packed-refs"), format!("# pack-refs with: peeled\n{SHA} refs/heads/master\n")).unwrap();
+        assert_eq!(head_commit(&src).as_deref(), Some(SHA), "a packed ref");
+        let loose = SHA.replace("88cc", "99dd");
+        fs::write(git.join("refs/heads/master"), format!("{loose}\n")).unwrap();
+        assert_eq!(head_commit(&src).as_deref(), Some(loose.as_str()), "a loose ref outranks the packed one");
+        fs::write(git.join("HEAD"), format!("{}\n", SHA.to_uppercase())).unwrap();
+        assert_eq!(head_commit(&src).as_deref(), Some(SHA), "detached");
+        // A worktree: .git is a file naming its folder, whose commondir holds the refs.
+        let wt = temp("head-worktree");
+        let own = git.join("worktrees/wt");
+        fs::create_dir_all(&own).unwrap();
+        fs::write(own.join("HEAD"), "ref: refs/heads/master\n").unwrap();
+        fs::write(own.join("commondir"), "../..\n").unwrap();
+        fs::write(wt.join(".git"), format!("gitdir: {}\n", own.display())).unwrap();
+        assert_eq!(head_commit(&wt).as_deref(), Some(loose.as_str()));
+        fs::write(git.join("HEAD"), "ref: refs/heads/gone\n").unwrap();
+        assert_eq!(head_commit(&src), None, "a branch with no commit yet");
+        let _ = fs::remove_dir_all(&src);
+        let _ = fs::remove_dir_all(&wt);
     }
 
     #[test]
