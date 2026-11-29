@@ -140,6 +140,19 @@ int main(void)
 		EXPECT(c.skipIntro == 0 && c.unlockAll == 0 && c.cheats == 0);
 	}
 
+	// Main menu QUIT: on by default, off by hand; a replay leaves the menu's rows as the disc has them.
+	{
+		char *argv[] = {"ctr_native", "--record"};
+		NativeConfig_SetDefaults(&c);
+		EXPECT(c.quitInMenu == 1);
+		NativeConfig_ParseText(&c, "[extras]\nquit_in_menu=0\n");
+		EXPECT(c.quitInMenu == 0);
+		NativeConfig_ParseText(&c, "[extras]\nquit_in_menu=1\n");
+		EXPECT(c.quitInMenu == 1);
+		NativeConfig_ApplyArgs(&c, 2, argv);
+		EXPECT(c.quitInMenu == 0);
+	}
+
 	// Camera: the PS1's 90 degrees and 100% by default, hand edits kept in range.
 	NativeConfig_SetDefaults(&c);
 	EXPECT(c.fov == 90 && c.cameraDistance == 100);
