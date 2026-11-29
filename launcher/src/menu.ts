@@ -15,6 +15,42 @@ export interface Row {
 }
 
 export const TABS = ["DISPLAY", "GRAPHICS", "CONTROLS", "EXTRAS", "CHEATS", "MODS"];
+/** CHEATS' place in TABS: it is there only while SHOW CHEATS (in Extras) is on. */
+export const CHEATS_TAB = 4;
+
+/** The tabs this player sees, by their place in TABS: CHEATS folds away while SHOW CHEATS is off. */
+export function shownTabs(s: Settings): number[] {
+  return TABS.map((_, k) => k).filter((k) => k !== CHEATS_TAB || s.show_cheats);
+}
+
+/** The tab `dir` steps from `tab` among the shown ones, wrapping; a tab that folded away steps from Extras. */
+export function stepTab(s: Settings, tab: number, dir: number): number {
+  const shown = shownTabs(s);
+  const at = shown.indexOf(tab);
+  const from = at < 0 ? shown.indexOf(CHEATS_TAB - 1) : at;
+  return shown[(((from + dir) % shown.length) + shown.length) % shown.length];
+}
+
+/** `tab` if it is shown, else Extras (where SHOW CHEATS lives). */
+export function fixTab(s: Settings, tab: number): number {
+  return shownTabs(s).includes(tab) ? tab : CHEATS_TAB - 1;
+}
+
+/** The twelve cheats, as the game reads them ([extras] cheat_<name>). */
+export const CHEATS = [
+  "cheat_wumpa",
+  "cheat_masks",
+  "cheat_turbos",
+  "cheat_bombs",
+  "cheat_invisible",
+  "cheat_engine",
+  "cheat_icy",
+  "cheat_turbo_pads",
+  "cheat_turbo_count",
+  "cheat_one_lap",
+  "cheat_super_hard",
+  "cheat_hard_adventure",
+] as const;
 
 export const UPSCALE = ["SHARP PIXELS", "SMOOTH", "FSR 1"];
 export const SHARPNESS = ["LOW", "MEDIUM", "HIGH"];
@@ -157,7 +193,7 @@ function fontRow(v: View): Row {
 export function settingsRows(v: View, tab: number): Row[] {
   const s = v.settings;
   const rows: Row[] = [
-    { id: "tabs", kind: "tabs", label: TABS[tab], enabled: true, hint: "Left and right switch between Display, Graphics, Controls, Extras, Cheats and Mods." },
+    { id: "tabs", kind: "tabs", label: TABS[tab], enabled: true, hint: s.show_cheats ? "Left and right switch between Display, Graphics, Controls, Extras, Cheats and Mods." : "Left and right switch between Display, Graphics, Controls, Extras and Mods." },
   ];
   if (tab === 0) {
     rows.push(
@@ -251,6 +287,15 @@ export function settingsRows(v: View, tab: number): Row[] {
     rows.push(
       toggle("skip_intro", "SKIP INTRO", s, "Straight to the title screen: no Sony voice, no copyright hold, and the Naughty Dog crate cut short."),
       toggle("unlock_all", "UNLOCK EVERYTHING", s, "Every hidden character, Turbo Track, the locked battle arenas and the scrapbook, as the game's own unlock codes give them. Saved with your profile, as theirs are."),
+      toggle("quit_in_menu", "QUIT IN MAIN MENU", s, "Adds QUIT below the game's own main menu rows, so you can close the game from the title screen with the pad. Picking it closes the game as closing its window does."),
+      toggle(
+        "show_cheats",
+        "SHOW CHEATS",
+        s,
+        s.show_cheats
+          ? "The Cheats tab is open, next to this one. Turning this off folds it away and turns every cheat off."
+          : "Opens a Cheats tab next to this one with the game's cheat codes, each a toggle of its own. While it is folded away every cheat is off.",
+      ),
     );
   } else if (tab === 4) {
     rows.push(
@@ -414,6 +459,8 @@ export function change(s: Settings, id: string, dir: 1 | -1, list: Resolution[],
       }
       const key = id as keyof Settings;
       if (typeof s[key] === "boolean") (n as unknown as Record<string, boolean>)[key] = !s[key];
+      // A folded-away Cheats tab is no cheats: nothing the player can't see changes their race.
+      if (id === "show_cheats" && !n.show_cheats) for (const c of CHEATS) n[c] = false;
     }
   }
   if (!n.keyboard && !n.controller) n.keyboard = true;

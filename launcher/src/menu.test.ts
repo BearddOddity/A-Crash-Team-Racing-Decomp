@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Settings, View } from "./api";
-import { change, fixRow, homeRows, newProgress, onPhase, onStep, playLabel, settingsRows, stepRow, targetPct, tick } from "./menu";
+import { CHEATS, CHEATS_TAB, change, fixRow, fixTab, homeRows, newProgress, onPhase, onStep, playLabel, settingsRows, shownTabs, stepRow, stepTab, targetPct, tick } from "./menu";
 
 const RES = [
   { w: 1280, h: 800, aspect: "16:10" },
@@ -37,6 +37,8 @@ function settings(over: Partial<Settings> = {}): Settings {
     camera_distance: 100,
     skip_intro: false,
     unlock_all: false,
+    quit_in_menu: true,
+    show_cheats: false,
     cheat_wumpa: false,
     cheat_masks: false,
     cheat_turbos: false,
@@ -186,13 +188,40 @@ describe("settings", () => {
   });
 
   test("every extra and cheat starts off and flips", () => {
+    const open = settings({ show_cheats: true });
     for (const tab of [3, 4]) {
-      for (const r of settingsRows(view(), tab).filter((r) => r.kind === "toggle")) {
+      // QUIT in the main menu changes no gameplay: the one extra that starts on.
+      for (const r of settingsRows(view(), tab).filter((r) => r.kind === "toggle" && r.id !== "show_cheats" && r.id !== "quit_in_menu")) {
         expect(r.value).toBe("OFF");
-        const on = change(settings(), r.id, 1, RES);
+        const on = change(open, r.id, 1, RES);
         expect((on as unknown as Record<string, boolean>)[r.id]).toBe(true);
       }
     }
+  });
+
+  test("QUIT in the main menu starts on and turns off", () => {
+    const r = settingsRows(view(), 3).find((r) => r.id === "quit_in_menu");
+    expect(r?.value).toBe("ON");
+    expect(change(settings(), "quit_in_menu", 1, RES).quit_in_menu).toBe(false);
+  });
+
+  test("the Cheats tab opens only while Show cheats in Extras is on, and folding it away turns the cheats off", () => {
+    expect(shownTabs(settings())).toEqual([0, 1, 2, 3, 5]);
+    expect(settingsRows(view(), 3).find((r) => r.id === "show_cheats")!.value).toBe("OFF");
+    expect(stepTab(settings(), 3, 1)).toBe(5);
+    expect(stepTab(settings(), 5, -1)).toBe(3);
+    expect(stepTab(settings(), 5, 1)).toBe(0);
+    expect(fixTab(settings(), CHEATS_TAB)).toBe(3);
+    const open = change(settings(), "show_cheats", 1, RES);
+    expect(shownTabs(open)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(stepTab(open, 3, 1)).toBe(CHEATS_TAB);
+    expect(fixTab(open, CHEATS_TAB)).toBe(CHEATS_TAB);
+    const on = change(change(open, "cheat_icy", 1, RES), "cheat_one_lap", 1, RES);
+    expect([on.cheat_icy, on.cheat_one_lap]).toEqual([true, true]);
+    const folded = change(on, "show_cheats", 1, RES);
+    expect(folded.show_cheats).toBe(false);
+    for (const c of CHEATS) expect(folded[c]).toBe(false);
+    expect(change(folded, "show_cheats", 1, RES).cheat_icy).toBe(false);
   });
 
   test("mods are offered by folder, turn on in the order picked and a gone one can be turned off", () => {

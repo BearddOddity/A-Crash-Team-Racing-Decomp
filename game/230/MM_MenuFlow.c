@@ -1,5 +1,9 @@
 #include <common.h>
 
+#ifdef CTR_NATIVE
+#include <platform/native_extras.h>
+#endif
+
 s32 MM_TransitionInOut(struct TransitionMeta *meta, s32 framesPassed, s32 numFrames)
 {
 	s16 negativeTransitionState;
@@ -63,6 +67,12 @@ void MM_MenuProc_Main(struct RectMenu *menu)
 	{
 		MM_MENU_MAIN.rows = MM_ROWS_MAIN_WITH_SCRAPBOOK;
 	}
+#ifdef CTR_NATIVE
+	// PC only: QUIT below the game's rows ([extras] quit_in_menu).
+	MM_MENU_MAIN.rows = NativeExtras_MainMenuRows(
+	    MM_MENU_MAIN.rows,
+	    (MM_GAME_UNLOCKS[MEMCARD_BIT_WORD(GAME_UNLOCK_BIT_SCRAPBOOK)] & MEMCARD_BIT_MASK(GAME_UNLOCK_BIT_SCRAPBOOK)) != 0);
+#endif
 
 	MM_ParseCheatCodes();
 	MM_ToggleRows_Difficulty();
@@ -276,6 +286,13 @@ void MM_MenuProc_Main(struct RectMenu *menu)
 		// Set next stage to Scrapbook
 		MM_DESIRED_MENU_INDEX = MM_EXIT_ROUTE_SCRAPBOOK;
 		return;
+
+#ifdef CTR_NATIVE
+	// Quit (PC only): close the game.
+	case LNG_QUIT:
+		NativeExtras_Quit();
+		return;
+#endif
 
 	default:
 		return;
