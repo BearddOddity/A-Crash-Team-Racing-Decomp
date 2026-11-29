@@ -63,6 +63,8 @@ export interface Settings {
   skins: string[];
   /** L1 / R1 on the character select screen tries on every skin found for the highlighted racer */
   costume_pick: boolean;
+  /** in-game font: a font file in the data folder's fonts\ the game's text is drawn from; "" = the PS1's letters */
+  font: string;
 }
 
 /** a skin folder under mods\: a racer's model in place of the disc's while it is on */
@@ -128,6 +130,8 @@ export interface View {
   mods_found: string[];
   /** the skin folders found under mods\, by racer */
   skins_found: Skin[];
+  /** the font files found in the data folder's fonts\ */
+  fonts_found: string[];
   version: string;
   /** update information from GitHub */
   update?: UpdateInfo;
@@ -152,6 +156,7 @@ export interface Backend {
   cancel(): Promise<void>;
   showLog(): Promise<void>;
   openMods(): Promise<View>;
+  openFonts(): Promise<View>;
   quit(): Promise<void>;
   pickDisc(): Promise<string | null>;
   pickCover(): Promise<string | null>;
@@ -181,6 +186,7 @@ function tauriBackend(): Backend {
     cancel: () => invoke<void>("cancel"),
     showLog: () => invoke<void>("show_log"),
     openMods: () => invoke<View>("open_mods"),
+    openFonts: () => invoke<View>("open_fonts"),
     quit: () => invoke<void>("quit"),
     checkUpdate: () => invoke<UpdateInfo>("check_update"),
     installUpdate: () => invoke<string>("install_update"),

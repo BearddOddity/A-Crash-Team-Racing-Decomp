@@ -232,6 +232,19 @@ if(BUILD_TESTING)
     ctr_native_sanitize(ctr_native_mods_test)
     add_test(NAME ctr_native_mods COMMAND $<TARGET_FILE:ctr_native_mods_test> ${CMAKE_CURRENT_BINARY_DIR})
 
+    add_executable(ctr_native_font_test tests/native_font_test.c platform/native_config.c platform/native_font.c)
+    set_target_properties(ctr_native_font_test PROPERTIES
+        C_STANDARD 17
+        C_STANDARD_REQUIRED ON
+        C_EXTENSIONS OFF
+    )
+    target_include_directories(ctr_native_font_test PRIVATE ${CMAKE_SOURCE_DIR}/include)
+    if(NOT MSVC)
+        target_link_libraries(ctr_native_font_test PRIVATE m)
+    endif()
+    ctr_native_sanitize(ctr_native_font_test)
+    add_test(NAME ctr_native_font COMMAND $<TARGET_FILE:ctr_native_font_test>)
+
     add_executable(ctr_native_hd_skins_test tests/native_hd_skins_test.c platform/native_config.c platform/native_skins.c
         platform/native_hd_skins.c platform/native_hd_libs.c)
     set_target_properties(ctr_native_hd_skins_test PROPERTIES

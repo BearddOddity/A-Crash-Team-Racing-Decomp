@@ -72,6 +72,8 @@ struct View {
     mods_found: Vec<String>,
     /// The skin folders under mods\, each with the racer it dresses.
     skins_found: Vec<settings::Skin>,
+    /// The font files in the data folder's fonts\.
+    fonts_found: Vec<String>,
     version: &'static str,
 }
 
@@ -94,6 +96,7 @@ fn view(app: &Shared) -> View {
         has_game: app.paths.game_exe().is_some(),
         mods_found: settings::find_mods(&app.paths.mods_dir()),
         skins_found: settings::find_skins(&app.paths.mods_dir()),
+        fonts_found: settings::find_fonts(&app.paths.fonts_dir()),
         version: env!("CARGO_PKG_VERSION"),
     }
 }
@@ -163,6 +166,7 @@ fn save_settings(app: State<'_, App>, settings: Settings) -> View {
     let mut ini = Ini::load(&app.paths.game_ini);
     s.save(&mut ini);
     settings::write_mods_folder(&mut ini, &s, &app.paths.mods_dir());
+    settings::write_fonts_folder(&mut ini, &app.paths.fonts_dir());
     let _ = ini.save(&app.paths.game_ini);
     app.inner.lock().unwrap().settings = s;
     view(&app)
@@ -203,6 +207,35 @@ fn open_mods(app: State<'_, App>) -> Result<View, String> {
     ini.set("mods", "mods_dir", &dir.display().to_string());
     let _ = ini.save(&app.paths.game_ini);
     open_with_default(&dir).map_err(|e| format!("Could not open the mods folder: {e}"))?;
+    Ok(view(&app))
+}
+
+/// What the fonts folder holds, written there the first time it is opened (never over the player's own).
+const FONTS_README: &str = "\
+Crash Team Racing in-game fonts
+===============================
+
+Put a TrueType or OpenType font file (.ttf, .otf or .ttc) in this folder, then pick it in the
+launcher's Settings > Graphics > In-game font. The game's letters, digits and signs are drawn
+from it, sharp at any resolution, in the game's own colours with a black outline. Button
+symbols, accents and Japanese text stay the disc's. PS1 puts the original letters back.
+
+No font comes with the game: use one you are allowed to use, for example a free font such as
+\"Crash-a-like\" from dafont.com (check its author's terms).
+";
+
+#[tauri::command]
+fn open_fonts(app: State<'_, App>) -> Result<View, String> {
+    let dir = app.paths.fonts_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not make the fonts folder: {e}"))?;
+    let readme = dir.join("README.txt");
+    if !readme.exists() {
+        let _ = std::fs::write(&readme, FONTS_README);
+    }
+    let mut ini = Ini::load(&app.paths.game_ini);
+    settings::write_fonts_folder(&mut ini, &dir);
+    let _ = ini.save(&app.paths.game_ini);
+    open_with_default(&dir).map_err(|e| format!("Could not open the fonts folder: {e}"))?;
     Ok(view(&app))
 }
 
@@ -450,6 +483,7 @@ fn run(paths: Paths) -> tauri::Result<()> {
             set_cover,
             save_settings,
             open_mods,
+            open_fonts,
             start,
             cancel,
             show_log,

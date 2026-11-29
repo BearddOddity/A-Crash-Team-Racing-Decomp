@@ -35,6 +35,11 @@ const WIDESCREEN_HINT = [
   "Fills the screen without stretching: the race shows more to the left and right.",
 ];
 
+/** A font file's menu name: its name without the extension; "" is the PlayStation's own letters. */
+export function fontLabel(font: string): string {
+  return font === "" ? "PS1" : font.replace(/\.(ttf|otf|ttc)$/i, "").toUpperCase();
+}
+
 export function widescreenIndex(s: Settings): number {
   return !s.widescreen ? 0 : s.true_widescreen ? 2 : 1;
 }
@@ -137,6 +142,17 @@ function toggle(id: keyof Settings, label: string, s: Settings, hint: string, en
   return { id, kind: "toggle", label, value: onOff(Boolean(s[id])), enabled, hint };
 }
 
+function fontRow(v: View): Row {
+  const font = v.settings.font;
+  const missing = font !== "" && !v.fonts_found.some((f) => same(f, font));
+  let hint: string;
+  if (missing) hint = `fonts\\${font} is not there any more, so the game draws the PlayStation's letters. Left or right picks another.`;
+  else if (font !== "") hint = `The game's letters and numbers drawn from fonts\\${font}: sharp at any resolution, in the game's own colours with a black outline. Button symbols and accents stay the disc's.`;
+  else if (v.fonts_found.length === 0) hint = "The PlayStation's own letters. Open the fonts folder and put a .ttf or .otf font in it to draw the game's text from it instead.";
+  else hint = "The PlayStation's own letters. Left and right pick a font from your fonts folder to draw the game's text with.";
+  return { id: "font", kind: "choice", label: "IN-GAME FONT", value: missing ? "MISSING" : fontLabel(font), enabled: true, hint };
+}
+
 export function settingsRows(v: View, tab: number): Row[] {
   const s = v.settings;
   const rows: Row[] = [
@@ -220,6 +236,14 @@ export function settingsRows(v: View, tab: number): Row[] {
       { id: "dither", kind: "choice", label: "DITHERING", value: DITHER[s.dither], enabled: true, hint: DITHER_HINT[s.dither] },
       toggle("precise_vertices", "NO VERTEX WOBBLE", s, "Keeps every 3D point where it really is. The PlayStation rounded each one to a whole pixel, so walls and karts shook as they moved."),
       toggle("perspective_textures", "NO TEXTURE WARPING", s, "Lays textures on in perspective. The PlayStation laid them flat on the screen, so the road and walls bent as you drove past."),
+      fontRow(v),
+      {
+        id: "openfonts",
+        kind: "action",
+        label: "OPEN FONTS FOLDER",
+        enabled: true,
+        hint: "Put a .ttf or .otf font in here, then pick it under In-game font. No font comes with the game: use one you are allowed to, such as a free one from dafont.com.",
+      },
     );
   } else if (tab === 3) {
     rows.push(
@@ -313,7 +337,7 @@ function wrap(i: number, n: number): number {
 }
 
 /** A toggle flipped or a choice moved by `dir`; something always drives the kart. */
-export function change(s: Settings, id: string, dir: 1 | -1, list: Resolution[], skins: Skin[] = []): Settings {
+export function change(s: Settings, id: string, dir: 1 | -1, list: Resolution[], skins: Skin[] = [], fonts: string[] = []): Settings {
   const n: Settings = { ...s };
   switch (id) {
     case "resolution": {
@@ -353,6 +377,12 @@ export function change(s: Settings, id: string, dir: 1 | -1, list: Resolution[],
     case "camera_distance":
       n.camera_distance = Math.min(CAMERA_DISTANCE.max, Math.max(CAMERA_DISTANCE.min, s.camera_distance + dir * CAMERA_DISTANCE.step));
       break;
+    case "font": {
+      const options = ["", ...fonts];
+      const at = options.findIndex((f) => same(f, s.font));
+      n.font = at < 0 ? options[dir > 0 ? Math.min(1, options.length - 1) : 0] : options[wrap(at + dir, options.length)];
+      break;
+    }
     case "renderscale":
       {
         const at = Math.max(0, RENDER_SCALES.indexOf(s.renderscale));

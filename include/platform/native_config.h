@@ -75,6 +75,11 @@ struct NativeConfig
 	char skins[512];
 	// Costumes: skin folders read too, worn only when picked on the character select screen.
 	char costumes[1024];
+	// In-game font (platform/native_font.c): a TrueType / OpenType file in fontsDir (or a path) the game's text is
+	// drawn from. Empty: the PlayStation's own letters.
+	char font[512];
+	// Where the fonts are: fonts/ beside the game by default; the launcher names its data folder's.
+	char fontsDir[512];
 };
 
 #define NATIVE_CONFIG_FOV_DEFAULT 90

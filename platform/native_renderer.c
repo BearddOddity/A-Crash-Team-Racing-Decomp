@@ -777,6 +777,8 @@ global_variable GTEShader s_gteShader4;
 global_variable GTEShader s_gteShader8;
 global_variable GTEShader s_gteShader16;
 global_variable GTEShader s_gteShader32Rgba;
+global_variable GLint s_fontSdfLoc = -1;
+global_variable TextureID s_fontTexture = 0;
 
 GLint u_projectionLoc;
 GLint u_bilinearFilterLoc;
@@ -922,12 +924,19 @@ global_variable const char *gpu_shader_common = "	varying vec4 v_texcoord;\n"
 const char *gte_shader_4 = GPU_FRAGMENT_SAMPLE_SHADER(4);
 const char *gte_shader_8 = GPU_FRAGMENT_SAMPLE_SHADER(8);
 const char *gte_shader_16 = GPU_FRAGMENT_SAMPLE_SHADER(16);
+// fontSdf: the in-game font's atlas (platform/native_font.c), a distance field in alpha: the letter white (tinted
+// by the packet's colours as the PS1's are), a black outline around it, nothing past that.
 const char *gte_shader_32_rgba = "	uniform sampler2D s_texture;\n"
                                  "	uniform int psxDrawMaskSet;\n"
+                                 "	uniform int fontSdf;\n"
                                  "	uniform vec2 texelSize;\n"
                                  "	void main() {\n"
                                  "		vec2 tc = v_texcoord.xy * texelSize + texelSize * 0.5;\n"
                                  "		vec4 color = texture2D(s_texture, tc);\n"
+                                 "		if (fontSdf != 0) {\n"
+                                 "			if (color.a < 0.251) { discard; } // NATIVE_FONT_OUTLINE / 255\n"
+                                 "			color = (color.a < 0.502) ? vec4(0.0, 0.0, 0.0, 1.0) : vec4(1.0);\n"
+                                 "		}\n"
                                  "		fragColor = dither(color * v_color);\n"
                                  "		fragColor.a = float(psxDrawMaskSet);\n"
                                  "	}\n";
@@ -1165,6 +1174,43 @@ internal void NativeRenderer_InitialisePSXShaders(void)
 	NativeRenderer_CompilePSXShader(&s_gteShader8, gte_shader_8);
 	NativeRenderer_CompilePSXShader(&s_gteShader16, gte_shader_16);
 	NativeRenderer_CompilePSXShader(&s_gteShader32Rgba, gte_shader_32_rgba);
+	s_fontSdfLoc = glGetUniformLocation(s_gteShader32Rgba.shader, "fontSdf");
+}
+
+// The in-game font's atlas (include/platform/native_font.h): white, the SDF as alpha, filtered so the edge the
+// shader cuts lies between texels. 0 when GL could not make it.
+unsigned int NativeRenderer_CreateFontTexture(const unsigned char *sdf, int width, int height)
+{
+	TextureID texture = 0;
+	u8 *rgba = (u8 *)malloc((size_t)width * (size_t)height * 4u);
+
+	if (rgba == NULL)
+	{
+		return 0;
+	}
+	for (int i = 0; i < width * height; i++)
+	{
+		rgba[i * 4 + 0] = 255;
+		rgba[i * 4 + 1] = 255;
+		rgba[i * 4 + 2] = 255;
+		rgba[i * 4 + 3] = sdf[i];
+	}
+	glGenTextures(1, &texture);
+	if (texture != 0)
+	{
+		glActiveTexture(GL_TEXTURE0);
+		glBindTexture(GL_TEXTURE_2D, texture);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+		// The next split binds its own texture again.
+		glBindTexture(GL_TEXTURE_2D, s_lastBoundTexture == (TextureID)-1 ? 0 : s_lastBoundTexture);
+	}
+	free(rgba);
+	s_fontTexture = texture;
+	return texture;
 }
 
 // NOTE(aalhendi): GPU VRAM pack. Samples an RGBA render texture and writes PS1
@@ -1495,6 +1541,10 @@ void NativeRenderer_SetTexture(TextureID texture, TexFormat texFormat)
 		u_psxSemiTransPassLoc = s_gteShader32Rgba.psxSemiTransPassLoc;
 		u_psxDrawMaskSetLoc = s_gteShader32Rgba.psxDrawMaskSetLoc;
 		u_psxTextureOutputStpLoc = s_gteShader32Rgba.psxTextureOutputStpLoc;
+		if (s_fontSdfLoc >= 0)
+		{
+			glUniform1i(s_fontSdfLoc, (s_fontTexture != 0) && (texture == s_fontTexture));
+		}
 		break;
 	}
 

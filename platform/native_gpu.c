@@ -1159,6 +1159,10 @@ void ParsePrimitivesLinkedList(u32 *p, int singlePrimitive)
 
 	NativePerf_BeginScope(NATIVE_PERF_BUCKET_DRAW_OTAG_PARSE);
 
+	// A DR_PSYX_TEX override (the in-game font's letters, platform/native_font.c) is ended by its own packet; a
+	// list never starts with one left on from another.
+	s_gpu.overrideTexture = 0;
+
 #ifdef CTR_NATIVE
 	if (!singlePrimitive && !NativeGpuLinks_IsRegisteredHostPointer(p) && !isendprim(p))
 	{

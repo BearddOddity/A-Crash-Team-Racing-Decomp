@@ -76,6 +76,10 @@ pub struct Settings {
     pub skins: Vec<String>,
     /// Costumes on the character select screen: L1 / R1 tries on every skin found for the highlighted racer.
     pub costume_pick: bool,
+    /// In-game font: a TrueType / OpenType file in the data folder's fonts\ the game's text is drawn from (the
+    /// player's own, platform/native_font.c); empty = the PlayStation's letters.
+    #[serde(default)]
+    pub font: String,
     /// Extras, off unless the player turns them on: [extras] in ctr_native.ini (platform/native_extras.c).
     pub skip_intro: bool,
     pub unlock_all: bool,
@@ -109,6 +113,30 @@ pub fn is_mod_name(name: &str) -> bool {
         && name != "."
         && !name.contains("..")
         && !name.chars().any(|c| matches!(c, '/' | '\\' | ':' | ',' | ';' | '#' | '\r' | '\n'))
+}
+
+/// A font is a .ttf, .otf or .ttc file right under fonts\: no path.
+pub fn is_font_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    is_mod_name(name) && [".ttf", ".otf", ".ttc"].iter().any(|ext| lower.ends_with(ext) && lower.len() > ext.len())
+}
+
+/// The font files under `dir`, sorted by name.
+pub fn find_fonts(dir: &std::path::Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut fonts: Vec<String> = entries
+        .flatten()
+        .filter(|e| e.path().is_file())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| is_font_name(n))
+        .collect();
+    fonts.sort_by_key(|n| n.to_lowercase());
+    fonts
+}
+
+/// Where the game finds the font named in [graphics] font.
+pub fn write_fonts_folder(ini: &mut Ini, dir: &std::path::Path) {
+    ini.set("graphics", "fonts_dir", &dir.display().to_string());
 }
 
 /// The 16 racers a skin can dress, by the game's own names (platform/native_skins.c), in its order.
@@ -241,6 +269,7 @@ impl Settings {
                 .map(|v| v.split(',').map(|m| m.trim().to_string()).filter(|m| is_mod_name(m)).collect())
                 .unwrap_or_default(),
             costume_pick: ini.get_bool("mods", "costume_pick", false),
+            font: ini.get("graphics", "font").map(|v| v.trim().to_string()).unwrap_or_default(),
             skip_intro: ini.get_bool("extras", "skip_intro", false),
             unlock_all: ini.get_bool("extras", "unlock_all", false),
             cheat_wumpa: ini.get_bool("extras", "cheat_wumpa", false),
@@ -300,6 +329,9 @@ impl Settings {
         self.skins.retain(|m| is_mod_name(m));
         let mut seen = std::collections::HashSet::new();
         self.skins.retain(|m| seen.insert(m.to_lowercase()));
+        if !self.font.is_empty() && !is_font_name(&self.font) {
+            self.font.clear();
+        }
         if !self.keyboard && !self.controller {
             self.keyboard = true;
         }
@@ -329,6 +361,7 @@ impl Settings {
         ini.set("graphics", "precise_vertices", b(self.precise_vertices));
         ini.set("graphics", "perspective_textures", b(self.perspective_textures));
         ini.set("graphics", "integer_scale", b(self.intscale));
+        ini.set("graphics", "font", &self.font);
         let scale = if self.renderscale == 0 { "native".to_string() } else { self.renderscale.to_string() };
         ini.set("graphics", "render_scale", &scale);
         ini.set("camera", "fov", &self.fov.to_string());
@@ -432,6 +465,34 @@ mod tests {
         write_mods_folder(&mut out, &s, &dir);
         assert_eq!(out.get("mods", "costumes").as_deref(), Some("Gold, Pink"));
         assert!(Settings::load(&out, (1920, 1080)).costume_pick);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn font_is_off_by_default_and_stays_a_file_name() {
+        let mut s = Settings::load(&Ini::parse(""), (1920, 1080));
+        assert_eq!(s.font, "");
+        let mut out = Ini::parse("");
+        s.save(&mut out);
+        assert_eq!(out.get("graphics", "font").as_deref(), Some(""));
+        s.font = "Crash-a-like.ttf".into();
+        s.tidy();
+        s.save(&mut out);
+        assert_eq!(out.get("graphics", "font").as_deref(), Some("Crash-a-like.ttf"));
+        assert_eq!(Settings::load(&out, (1920, 1080)).font, "Crash-a-like.ttf");
+        for bad in ["..\\x.ttf", "C:\\Windows\\Fonts\\arial.ttf", "notes.txt", ".ttf"] {
+            s.font = bad.into();
+            s.tidy();
+            assert_eq!(s.font, "", "{bad}");
+        }
+        let dir = std::env::temp_dir().join(format!("ctr-fonts-test-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sub.ttf")).unwrap();
+        for f in ["b.OTF", "a.ttf", "README.txt", "c.ttc"] {
+            std::fs::write(dir.join(f), "x").unwrap();
+        }
+        assert_eq!(find_fonts(&dir), vec!["a.ttf", "b.OTF", "c.ttc"]);
+        write_fonts_folder(&mut out, &dir);
+        assert_eq!(out.get("graphics", "fonts_dir"), Some(dir.display().to_string()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

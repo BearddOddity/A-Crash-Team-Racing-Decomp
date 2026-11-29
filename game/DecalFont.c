@@ -20,6 +20,89 @@
 	                     (transparency), (scale))
 #endif
 
+#ifdef CTR_NATIVE
+#include "platform/native_font.h"
+
+enum
+{
+	DECAL_FONT_NATIVE_TEX_CODE = 0xb1000000u, // DR_PSYX_TEX: the override texture's id in the low 24 bits
+	DECAL_FONT_NATIVE_TEX_TAG_LENGTH = 0x02000000u,
+	DECAL_FONT_NATIVE_POLY_GT4_CODE = 0x3c000000u, // as DecalHUD_DrawPolyGT4's: opaque, textured, shaded
+	DECAL_FONT_NATIVE_POLY_GT4_TAG_LENGTH = 0x0c000000u,
+};
+
+// A DR_PSYX_TEX packet: the textured packets after it sample `texture` (0 ends the override).
+static void DecalFont_NativeTexture(struct PrimMem *primMem, u32 *ot, u32 texture)
+{
+	DR_PSYX_TEX *p = (DR_PSYX_TEX *)primMem->cursor;
+	p->code[0] = DECAL_FONT_NATIVE_TEX_CODE | (texture & 0xffffffu);
+	p->code[1] = (u32)NATIVE_FONT_UV_SIZE | ((u32)NATIVE_FONT_UV_SIZE << 16);
+	p->tag = *ot | DECAL_FONT_NATIVE_TEX_TAG_LENGTH;
+	*ot = CtrGpu_PrimToOTLink24(p);
+	primMem->cursor = p + 1;
+}
+
+// The in-game font (Graphics > In-game font, off by default): letter c drawn from the player's vector font over the
+// box the PS1's letter would fill (its height, centred on its width), in its colours. 0 when the PS1's is drawn:
+// no font, a button symbol or accent, or a byte the font lacks.
+static int DecalFont_NativeGlyph(s32 c, struct Icon *icon, s32 posX, s32 posY, struct PrimMem *primMem, u32 *ot, Color *colors, s16 scale)
+{
+	u32 uv0, uv1, texture;
+	s32 width, height, side, left, u, v;
+	POLY_GT4 *p;
+	Color c0, c1, c2, c3;
+
+	if ((icon == NULL) || !NativeFont_HasGlyph(c))
+	{
+		return 0;
+	}
+	texture = NativeFont_Texture();
+	if (texture == 0)
+	{
+		return 0;
+	}
+	uv1 = CTR_ReadU32LE(&icon->texLayout.u1);
+	uv0 = CTR_ReadU32LE(&icon->texLayout.u0);
+	width = (s32)(((uv1 & 0xff) - (uv0 & 0xff)) * scale) >> 12;
+	height = (s32)((icon->texLayout.v2 - ((s32)uv0 >> 8 & 0xff)) * scale) >> 12;
+	side = height;
+	left = posX + ((width - side) >> 1);
+	NativeFont_CellUV(c, &u, &v);
+	c0 = ColorCode_Load(&colors[0]);
+	c1 = ColorCode_Load(&colors[1]);
+	c2 = ColorCode_Load(&colors[2]);
+	c3 = ColorCode_Load(&colors[3]);
+
+	// Linked to the front of the list, so drawn in the other order: texture on, the letter, texture off.
+	DecalFont_NativeTexture(primMem, ot, 0);
+
+	p = (POLY_GT4 *)primMem->cursor;
+	CtrGpu_WriteColorCode(&p->r0, (ColorCode_GetPacked(&c0) & 0xffffffu) | DECAL_FONT_NATIVE_POLY_GT4_CODE);
+	CtrGpu_WriteColorCode(&p->r1, ColorCode_GetPacked(&c1));
+	CtrGpu_WriteColorCode(&p->r2, ColorCode_GetPacked(&c2));
+	CtrGpu_WriteColorCode(&p->r3, ColorCode_GetPacked(&c3));
+	// The icon's own page and palette words keep the packet's page what the PS1 letter's was.
+	CtrGpu_WritePackedUVWord(&p->u0, (uv0 & 0xffff0000u) | (u32)u | ((u32)v << 8));
+	CtrGpu_WritePackedUVWord(&p->u1, (uv1 & 0xffff0000u) | (u32)(u + NATIVE_FONT_UV_CELL) | ((u32)v << 8));
+	CtrGpu_WritePackedUV(&p->u2, (u16)((u32)u | ((u32)(v + NATIVE_FONT_UV_CELL) << 8)));
+	CtrGpu_WritePackedUV(&p->u3, (u16)((u32)(u + NATIVE_FONT_UV_CELL) | ((u32)(v + NATIVE_FONT_UV_CELL) << 8)));
+	p->x0 = (s16)left;
+	p->y0 = (s16)posY;
+	p->x1 = (s16)(left + side);
+	p->y1 = (s16)posY;
+	p->x2 = (s16)left;
+	p->y2 = (s16)(posY + height);
+	p->x3 = (s16)(left + side);
+	p->y3 = (s16)(posY + height);
+	p->tag = *ot | DECAL_FONT_NATIVE_POLY_GT4_TAG_LENGTH;
+	*ot = CtrGpu_PrimToOTLink24(p);
+	primMem->cursor = p + 1;
+
+	DecalFont_NativeTexture(primMem, ot, texture);
+	return 1;
+}
+#endif
+
 s32 DecalFont_GetLineWidthStrlen(char *str, s16 len, s16 fontType)
 {
 	s16 width = 0;
@@ -135,6 +218,16 @@ void DecalFont_DrawLineStrlen(char *str, s16 len, s16 posX, s16 posY, s16 fontTy
 				if (iconID < group->numIcons)
 				{
 					struct Icon **icons = ICONGROUP_GETICONS(group);
+#ifdef CTR_NATIVE
+					// Only the plain letters (NativeFont_HasGlyph: 0x21..0x7e): button symbols, accents (bytes 1, 2)
+					// and kana keep the disc's.
+					if ((rawCode != '@') && (rawCode != '[') && (rawCode != '^') && (rawCode != '*') && (iconGroupID == FONT_ICON_GROUP[fontType]) &&
+					    DecalFont_NativeGlyph(rawCode, icons[iconID], x + extraX, posY + extraY, &gGT->backBuffer->primMem, gGT->pushBuffer_UI.ptrOT,
+					                          colors, iconScale))
+					{
+					}
+					else
+#endif
 					FONT_DRAW_POLY_GT4(icons[iconID], x + extraX, posY + extraY, &gGT->backBuffer->primMem, gGT->pushBuffer_UI.ptrOT, colors[0], colors[1],
 					                   colors[2], colors[3], 0, iconScale);
 				}
