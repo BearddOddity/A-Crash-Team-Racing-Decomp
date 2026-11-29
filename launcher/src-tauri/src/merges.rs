@@ -1,8 +1,10 @@
 //! Update from merged pull requests: what CHECK FOR UPDATE does by default (launcher.ini `[update] source =
 //! merges`; `releases` is update.rs, the launcher itself, for later).
 //!
-//! What changes is the game's source, never the launcher: Play recompiles the game from it, so a pull
-//! request merged into master on GitHub (BearddOddity/ctr-native) reaches the player at their next Play.
+//! What changes is the game's source: Play recompiles the game from it, so a pull request merged into master
+//! on GitHub (BearddOddity/ctr-native) reaches the player at their next Play. When the source is a git checkout
+//! and the merges changed launcher\, the launcher is built again on this PC and takes the running one's place
+//! (rebuild.rs; Bun and Rust needed), and Rollback brings the one it replaced back.
 //!
 //! Two kinds of source:
 //!   a package's source\ (a copy; BUILD_ID names the commit it came from): GitHub's zip of master's newest
@@ -26,6 +28,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::paths::{looks_like_source, Mode, Paths};
+use crate::rebuild;
 use crate::recipe::Recipe;
 use crate::update::{client, UpdateInfo, REPO_NAME, REPO_OWNER};
 
@@ -103,6 +106,8 @@ fn info(current: &str, (can_rollback, rollback_version): (bool, String)) -> Upda
         rollback_version,
         source: "merges".into(),
         restart: false,
+        rollback_restart: false,
+        launcher_version: String::new(),
     }
 }
 
@@ -110,7 +115,7 @@ fn info(current: &str, (can_rollback, rollback_version): (bool, String)) -> Upda
 pub fn check(paths: &Paths) -> Result<UpdateInfo, String> {
     match tree(paths)? {
         Tree::Copy(src) => copy_check(&src, &api()),
-        Tree::Git(dir) => git_check(&dir),
+        Tree::Git(dir) => git_check(paths, &dir),
     }
 }
 
@@ -118,15 +123,15 @@ pub fn check(paths: &Paths) -> Result<UpdateInfo, String> {
 pub fn apply(paths: &Paths) -> Result<String, String> {
     match tree(paths)? {
         Tree::Copy(src) => copy_apply(&src, &api()),
-        Tree::Git(dir) => git_apply(&dir),
+        Tree::Git(dir) => git_apply(paths, &dir),
     }
 }
 
-/// Puts the source the last update replaced back.
+/// Puts the source the last update replaced back (and the launcher, when that update rebuilt it).
 pub fn rollback(paths: &Paths) -> Result<String, String> {
     match tree(paths)? {
         Tree::Copy(src) => copy_rollback(&src),
-        Tree::Git(dir) => git_rollback(&dir),
+        Tree::Git(dir) => git_rollback(paths, &dir),
     }
 }
 
@@ -433,23 +438,20 @@ fn copy_rollback(src: &Path) -> Result<String, String> {
 // ------------------------------------------------------------------------------------------ a git checkout
 
 #[cfg(windows)]
-fn no_window(cmd: &mut Command) {
+pub(crate) fn no_window(cmd: &mut Command) {
     use std::os::windows::process::CommandExt;
     cmd.creation_flags(0x0800_0000);
 }
 
 #[cfg(not(windows))]
-fn no_window(_cmd: &mut Command) {}
+pub(crate) fn no_window(_cmd: &mut Command) {}
 
 /// The game's build id when its source is a git checkout, as CMakeLists.txt makes it: the first 12 digits of
 /// HEAD (read from .git itself, so git need not be installed), "-dirty" when git says a tracked file changed.
 /// None when the source is no checkout (a package's copy: its BUILD_ID names the commit).
 pub fn checkout_id(src: &Path) -> Option<String> {
     let head = head_commit(src)?;
-    let mut cmd = Command::new("git");
-    cmd.arg("-C").arg(src).args(["diff", "--quiet"]).env("GIT_TERMINAL_PROMPT", "0").stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-    no_window(&mut cmd);
-    let dirty = cmd.status().map(|s| s.code() == Some(1)).unwrap_or(false);
+    let dirty = git_status(src, &["diff", "--quiet"]) == Some(1);
     Some(format!("{}{}", &head[..12], if dirty { "-dirty" } else { "" }))
 }
 
@@ -490,7 +492,15 @@ fn head_commit(src: &Path) -> Option<String> {
     (sha.len() >= 12 && sha.bytes().all(|b| b.is_ascii_hexdigit())).then(|| sha.to_ascii_lowercase())
 }
 
-fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
+/// git's exit code (`merge-base --is-ancestor`, `diff --quiet`: 0 yes, 1 no), None when it can't run.
+pub(crate) fn git_status(dir: &Path, args: &[&str]) -> Option<i32> {
+    let mut cmd = Command::new("git");
+    cmd.arg("-C").arg(dir).args(args).env("GIT_TERMINAL_PROMPT", "0").stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    no_window(&mut cmd);
+    cmd.status().ok()?.code()
+}
+
+pub(crate) fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
     let mut cmd = Command::new("git");
     cmd.arg("-C").arg(dir).args(args).env("GIT_TERMINAL_PROMPT", "0");
     no_window(&mut cmd);
@@ -531,19 +541,64 @@ fn rollback_note(dir: &Path) -> Option<PathBuf> {
     git(dir, &["rev-parse", "--absolute-git-dir"]).ok().map(|d| PathBuf::from(d).join(ROLLBACK_NOTE))
 }
 
-/// (the commit before the last update, the one it went to), from the note the update left.
-fn git_noted(dir: &Path) -> Option<(String, String)> {
+/// What the last update left for Rollback: the commit before it, the one it went to, and whether it rebuilt
+/// the launcher (its "launcher" word; the launcher it replaced is CTR Launcher.exe.backup).
+struct Noted {
+    before: String,
+    after: String,
+    launcher: bool,
+}
+
+fn git_noted(dir: &Path) -> Option<Noted> {
     let text = fs::read_to_string(rollback_note(dir)?).ok()?;
     let mut it = text.split_whitespace();
-    Some((it.next()?.to_string(), it.next()?.to_string()))
+    let (before, after) = (it.next()?.to_string(), it.next()?.to_string());
+    Some(Noted { before, after, launcher: it.next() == Some("launcher") })
+}
+
+fn write_note(dir: &Path, before: &str, after: &str, launcher: bool) {
+    if let Some(note) = rollback_note(dir) {
+        let _ = fs::write(note, format!("{before} {after}{}\n", if launcher { " launcher" } else { "" }));
+    }
 }
 
 /// Rollback is offered while the checkout is still on the commit the last update took it to.
 fn git_backup(dir: &Path, head: &str) -> (bool, String) {
     match git_noted(dir) {
-        Some((before, after)) if after == head => (true, short(&before)),
+        Some(n) if n.after == head => (true, short(&n.before)),
         _ => (false, String::new()),
     }
+}
+
+/// The running launcher, when Update keeps it in step with the source: a package's CTR Launcher.exe (not a
+/// developer's build in target\).
+fn package_exe(paths: &Paths) -> Option<PathBuf> {
+    if paths.mode != Mode::Package {
+        return None;
+    }
+    crate::update::exe_path().ok()
+}
+
+/// Whether the launcher in the checkout at `target` differs from the running one, and Update can build it:
+/// then the update is available, restarts the window, and its notes are what changed the launcher.
+fn launcher_look(paths: &Paths, dir: &Path, target: &str, info: &mut UpdateInfo) -> bool {
+    let Some(own) = rebuild::BUILT_FROM else { return false };
+    if package_exe(paths).is_none() {
+        return false;
+    }
+    let Some(changes) = rebuild::behind(dir, own, target) else { return false };
+    if rebuild::tools().is_none() {
+        let why = "The launcher changed too. Building it needs Bun and Rust on this PC, so it stays as it is.";
+        info.release_notes = if info.release_notes.is_empty() { why.into() } else { format!("{}\n\n{why}", info.release_notes) };
+        return false;
+    }
+    info.available = true;
+    info.restart = true;
+    info.launcher_version = short(target);
+    if info.release_notes.is_empty() {
+        info.release_notes = notes(&changes);
+    }
+    true
 }
 
 /// The check, and master's newest commit it fetched (when it is one to take).
@@ -585,34 +640,68 @@ fn git_look(dir: &Path) -> Result<(UpdateInfo, String), String> {
     Ok((info, latest))
 }
 
-fn git_check(dir: &Path) -> Result<UpdateInfo, String> {
-    git_look(dir).map(|(info, _)| info)
+fn git_check(paths: &Paths, dir: &Path) -> Result<UpdateInfo, String> {
+    let (mut info, latest) = git_look(dir)?;
+    let target = if info.available { latest } else { git(dir, &["rev-parse", "HEAD"])? };
+    launcher_look(paths, dir, &target, &mut info);
+    // Rollback brings back the launcher the last update replaced, when it rebuilt one.
+    if info.can_rollback && git_noted(dir).is_some_and(|n| n.launcher) {
+        info.rollback_restart = package_exe(paths).is_some_and(|exe| crate::update::rollback_info(&exe).0);
+    }
+    Ok(info)
 }
 
-fn git_apply(dir: &Path) -> Result<String, String> {
-    let (info, latest) = git_look(dir)?;
-    if !info.available {
+/// Fast-forwards the checkout to master's newest commit, then rebuilds the launcher when that changed it.
+fn git_apply(paths: &Paths, dir: &Path) -> Result<String, String> {
+    let (mut info, latest) = git_look(dir)?;
+    let source = info.available;
+    let head = git(dir, &["rev-parse", "HEAD"])?;
+    let target = if source { latest.clone() } else { head.clone() };
+    let launcher = launcher_look(paths, dir, &target, &mut info);
+    if !source && !launcher {
         return Err(if info.release_notes.is_empty() { "The game's source is up to date".into() } else { info.release_notes });
     }
-    let head = git(dir, &["rev-parse", "HEAD"])?;
-    git(dir, &["merge", "--ff-only", "--quiet", &latest])?;
-    if let Some(note) = rollback_note(dir) {
-        let _ = fs::write(note, format!("{head} {latest}\n"));
+    // A launcher-only update keeps the source's own way back (the commit before the last update).
+    let before = match git_noted(dir) {
+        Some(n) if !source && n.after == head => n.before,
+        _ => head.clone(),
+    };
+    if source {
+        git(dir, &["merge", "--ff-only", "--quiet", &latest])?;
+        write_note(dir, &before, &latest, false);
+    }
+    if launcher {
+        let exe = package_exe(paths).ok_or("This launcher is not a package's")?;
+        let built = rebuild::build(dir, &target, &paths.log_dir.join("launcher-build.log"));
+        let done = built.and_then(|b| rebuild::install(&exe, &b, &short(rebuild::BUILT_FROM.unwrap_or_default())));
+        if let Err(e) = done {
+            return Err(if source { format!("Updated to {}, launcher not rebuilt: {e}", short(&latest)) } else { e });
+        }
+        write_note(dir, &before, &target, true);
+        return Ok(if source { format!("Updated to {}, new launcher: restarting", short(&latest)) } else { "New launcher built: restarting".into() });
     }
     Ok(format!("Updated to {}: Play rebuilds the game", short(&latest)))
 }
 
-fn git_rollback(dir: &Path) -> Result<String, String> {
+/// Puts the commit before the last update back, and the launcher it replaced when it rebuilt one.
+fn git_rollback(paths: &Paths, dir: &Path) -> Result<String, String> {
     let head = git(dir, &["rev-parse", "HEAD"])?;
-    let Some((before, after)) = git_noted(dir) else { return Err("No earlier source to roll back to".into()) };
-    if after != head {
+    let Some(n) = git_noted(dir) else { return Err("No earlier source to roll back to".into()) };
+    if n.after != head {
         return Err("The checkout has moved since the last update: roll it back with git".into());
     }
-    git(dir, &["reset", "--keep", "--quiet", &before])?;
+    let exe = package_exe(paths).filter(|exe| n.launcher && crate::update::rollback_info(exe).0);
+    if n.before != head {
+        git(dir, &["reset", "--keep", "--quiet", &n.before])?;
+    }
     if let Some(note) = rollback_note(dir) {
         let _ = fs::remove_file(note);
     }
-    Ok(format!("Back to {}: Play rebuilds the game", short(&before)))
+    if let Some(exe) = exe {
+        crate::update::rollback_at(&exe).map_err(|e| format!("Back to {}, but {e}", short(&n.before)))?;
+        return Ok(format!("Back to {} and the old launcher: restarting", short(&n.before)));
+    }
+    Ok(format!("Back to {}: Play rebuilds the game", short(&n.before)))
 }
 
 #[cfg(test)]
@@ -851,37 +940,40 @@ mod tests {
         let src = root.join("source");
         sh(&root, &["clone", "-q", "-o", "fork", hub.to_str().unwrap(), src.to_str().unwrap()]);
         sh(&src, &["remote", "add", "upstream", root.join("elsewhere").to_str().unwrap()]);
+        // a developer's checkout (Mode::Dev): the launcher running is no package's, so only the source moves
+        let paths = Paths::find(&src);
+        assert_eq!(paths.mode, Mode::Dev);
 
-        let info = git_check(&src).unwrap();
+        let info = git_check(&paths, &src).unwrap();
         assert!(!info.available && !info.can_rollback);
 
         fs::write(hub.join("main.c"), "v2").unwrap();
         sh(&hub, &["commit", "-q", "-am", "Merge pull request #31 from a/b\n\nTwo"]);
-        let info = git_check(&src).unwrap();
+        let info = git_check(&paths, &src).unwrap();
         assert!(info.available, "{}", info.release_notes);
         assert_eq!(info.release_notes, "#31 Two");
         let first = sh(&src, &["rev-parse", "HEAD"]);
         assert_eq!(info.current_version, short(&first));
 
-        git_apply(&src).unwrap();
+        git_apply(&paths, &src).unwrap();
         assert_eq!(fs::read_to_string(src.join("main.c")).unwrap(), "v2");
-        let info = git_check(&src).unwrap();
+        let info = git_check(&paths, &src).unwrap();
         assert!(!info.available);
         assert_eq!((info.can_rollback, info.rollback_version.clone()), (true, short(&first)));
 
-        git_rollback(&src).unwrap();
+        git_rollback(&paths, &src).unwrap();
         assert_eq!(fs::read_to_string(src.join("main.c")).unwrap(), "v1");
-        assert!(!git_check(&src).unwrap().can_rollback);
+        assert!(!git_check(&paths, &src).unwrap().can_rollback);
 
         // on another branch, or with a commit of its own: left as it is
         sh(&src, &["checkout", "-q", "-b", "mine"]);
-        let info = git_check(&src).unwrap();
+        let info = git_check(&paths, &src).unwrap();
         assert!(!info.available && info.release_notes.contains("branch mine"), "{}", info.release_notes);
-        assert!(git_apply(&src).is_err());
+        assert!(git_apply(&paths, &src).is_err());
         sh(&src, &["checkout", "-q", BRANCH]);
         fs::write(src.join("game/a.c"), "mine").unwrap();
         sh(&src, &["commit", "-q", "-am", "mine"]);
-        let info = git_check(&src).unwrap();
+        let info = git_check(&paths, &src).unwrap();
         assert!(!info.available && info.release_notes.contains("commits master doesn't"), "{}", info.release_notes);
         let _ = fs::remove_dir_all(&root);
     }

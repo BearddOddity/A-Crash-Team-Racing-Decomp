@@ -184,6 +184,12 @@ game with them (only what they changed is recompiled). A package's `source/`
 is replaced by master's newest commit, the old one kept as `source.backup/`; a
 source that is a git checkout is fast-forwarded with git, only while it is on
 `master` with no commits of its own. Roll back puts the earlier source back.
+When the source is a git checkout and the merges changed `launcher/`, the
+launcher builds itself again there (Bun and Rust on that PC, as
+`package_windows.py` builds it; the output goes to `logs/launcher-build.log`),
+takes the running one's place and restarts; the one it replaced is kept as
+`CTR Launcher.exe.backup` and comes back with Roll back. A PC without Bun and
+Rust keeps its launcher until there are releases.
 That is the default, saved in `launcher.ini` as `source = merges` under
 `[update]`; `source = releases` instead installs a newer launcher from a
 published GitHub release (a `CTR-Launcher.zip`), for when there are releases.
