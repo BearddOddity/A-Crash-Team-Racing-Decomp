@@ -63,7 +63,9 @@ typedef enum
 	TF_8_BIT,
 	TF_16_BIT,
 
-	TF_32_BIT_RGBA
+	TF_32_BIT_RGBA,
+
+	TF_HD_RGBA // an HD skin's own texture (native_hd_draw.c): uv 0-1, the screen position and depth in a_precise
 } TexFormat;
 
 typedef u32 TextureID;

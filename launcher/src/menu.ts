@@ -273,6 +273,7 @@ export function settingsRows(v: View, tab: number): Row[] {
       { id: "dither", kind: "choice", label: "DITHERING", value: DITHER[s.dither], enabled: true, hint: DITHER_HINT[s.dither] },
       toggle("precise_vertices", "NO VERTEX WOBBLE", s, "Keeps every 3D point where it really is. The PlayStation rounded each one to a whole pixel, so walls and karts shook as they moved."),
       toggle("perspective_textures", "NO TEXTURE WARPING", s, "Lays textures on in perspective. The PlayStation laid them flat on the screen, so the road and walls bent as you drove past."),
+      toggle("hd_skins", "HD SKINS", s, "Skins that come with a high-detail model (model_hd.glb) are drawn with it: more polygons and full-size textures. Off draws every skin as the PlayStation model it has."),
       toggle("hd_text", "HD TEXT", s, "The game's own letters rebuilt smooth at your resolution: the same shapes, colours and outline as the PlayStation's, without the square pixels. The launcher's menus use them too once the game has run."),
       fontRow(v),
       {

@@ -13,6 +13,7 @@
 
 #include "platform/native_config.h"
 #include "platform/native_extras.h"
+#include "platform/native_hd_draw.h"
 #include "platform/native_precise.h"
 #include "platform/native_log.h"
 #include "platform/native_perf.h"
@@ -1065,6 +1066,7 @@ void DrawAllSplits()
 
 // forward declarations
 int ParsePrimitive(P_TAG *polyTag);
+internal void NativeHdDraw_Run(u32 code); // native_hd_draw.c, built after this file
 int ParseTaglessPrimitive(u32 *command);
 
 internal bool NativeGpu_IsValidOTLink(uintptr_t link)
@@ -1917,6 +1919,16 @@ internal int ProcessPsyXPrims(P_TAG *polyTag)
 		DR_PSYX_DBGMARKER *psydbg = (DR_PSYX_DBGMARKER *)polyTag;
 		s_gpu.currentSplitDebugText = psydbg->text;
 		return 2;
+	}
+	case (NATIVE_HD_DRAW_CODE & 0x0F):
+	{
+		// An HD skin's draw (native_hd_draw.h): its code word names the queued draw.
+		const u32 code = ((const u32 *)polyTag)[1];
+		if ((code >> 24) == NATIVE_HD_DRAW_CODE)
+		{
+			NativeHdDraw_Run(code);
+		}
+		return NATIVE_HD_DRAW_PACKET_WORDS;
 	}
 	}
 

@@ -31,6 +31,8 @@ export interface Settings {
   precise_vertices: boolean;
   /** textures laid on in perspective, not flat on the screen (no texture warping) */
   perspective_textures: boolean;
+  /** a skin's HD model (model_hd.glb) drawn in place of its PS1 model, where it has one */
+  hd_skins: boolean;
   /** internal resolution: the 3D at the PlayStation's size times this, 1 to 8 */
   renderscale: number;
   keyboard: boolean;
