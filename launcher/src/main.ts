@@ -134,7 +134,7 @@ function renderPage() {
   update();
 }
 
-/** The tab row's font size that fits all six names in this PC's font (0 = not measured yet). */
+/** The tab row's font size that fits all five names in this PC's font (0 = not measured yet). */
 let tabSize = 0;
 
 function fitTabs(): void {
@@ -228,12 +228,12 @@ function placeHilite() {
   const h = 38;
   bar.style.top = `${10 + currentSel() * h}px`;
   bar.style.height = `${h}px`;
-  // A long tab (CHEATS) scrolls inside its box: keep the chosen row in sight.
+  // A long tab (EXTRAS with its cheats shown) scrolls inside its box: keep the chosen row in sight.
   ($("rows").children[currentSel()] as HTMLElement | undefined)?.scrollIntoView({ block: "nearest" });
   moreCue();
 }
 
-/** A tab with more rows than its box (GRAPHICS, CHEATS) shows an arrow at the box's foot: down while rows
+/** A tab with more rows than its box (GRAPHICS, EXTRAS with its cheats shown) shows an arrow at the box's foot: down while rows
  *  are hidden below, up once only rows above are. Nothing said there were more, and BACK sat out of sight. */
 function moreCue() {
   const box = document.getElementById("settingsBox");

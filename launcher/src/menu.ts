@@ -14,7 +14,23 @@ export interface Row {
   hint: string;
 }
 
-export const TABS = ["DISPLAY", "GRAPHICS", "CONTROLS", "EXTRAS", "CHEATS", "MODS"];
+export const TABS = ["DISPLAY", "GRAPHICS", "CONTROLS", "EXTRAS", "MODS"];
+
+/** The twelve cheats, as the game reads them ([extras] cheat_<name>); Extras lists them only while SHOW CHEATS is on. */
+export const CHEATS = [
+  "cheat_wumpa",
+  "cheat_masks",
+  "cheat_turbos",
+  "cheat_bombs",
+  "cheat_invisible",
+  "cheat_engine",
+  "cheat_icy",
+  "cheat_turbo_pads",
+  "cheat_turbo_count",
+  "cheat_one_lap",
+  "cheat_super_hard",
+  "cheat_hard_adventure",
+] as const;
 
 export const UPSCALE = ["SHARP PIXELS", "SMOOTH", "FSR 1"];
 export const SHARPNESS = ["LOW", "MEDIUM", "HIGH"];
@@ -140,7 +156,7 @@ function toggle(id: keyof Settings, label: string, s: Settings, hint: string, en
 export function settingsRows(v: View, tab: number): Row[] {
   const s = v.settings;
   const rows: Row[] = [
-    { id: "tabs", kind: "tabs", label: TABS[tab], enabled: true, hint: "Left and right switch between Display, Graphics, Controls, Extras, Cheats and Mods." },
+    { id: "tabs", kind: "tabs", label: TABS[tab], enabled: true, hint: "Left and right switch between Display, Graphics, Controls, Extras and Mods." },
   ];
   if (tab === 0) {
     rows.push(
@@ -225,23 +241,31 @@ export function settingsRows(v: View, tab: number): Row[] {
     rows.push(
       toggle("skip_intro", "SKIP INTRO", s, "Straight to the title screen: no Sony voice, no copyright hold, and the Naughty Dog crate cut short."),
       toggle("unlock_all", "UNLOCK EVERYTHING", s, "Every hidden character, Turbo Track, the locked battle arenas and the scrapbook, as the game's own unlock codes give them. Saved with your profile, as theirs are."),
+      toggle(
+        "show_cheats",
+        "SHOW CHEATS",
+        s,
+        s.show_cheats
+          ? "The game's cheats are listed below. Turning this off hides them again and turns every one of them off."
+          : "Lists the game's cheat codes here, each one a toggle of its own. Hidden, every cheat is off.",
+      ),
     );
+    if (s.show_cheats)
+      rows.push(
+        toggle("cheat_wumpa", "99 WUMPA FRUIT", s, "Every kart starts each race with 99 Wumpa fruit, so every weapon is its juiced-up version. The game turns this one off in Adventure and Time Trial."),
+        toggle("cheat_masks", "INFINITE MASKS", s, "An Aku Aku or Uka Uka mask whenever you want one. The game turns this one off in Adventure and Time Trial."),
+        toggle("cheat_turbos", "INFINITE TURBOS", s, "Turbo boosts in your item slot that never run out. The game turns this one off in Adventure and Time Trial."),
+        toggle("cheat_bombs", "INFINITE BOMBS", s, "Bombs in your item slot that never run out. The game turns this one off in Adventure and Time Trial."),
+        toggle("cheat_invisible", "INFINITE INVISIBILITY", s, "The invisibility item that never runs out."),
+        toggle("cheat_engine", "SUPER ENGINE", s, "Every kart gets a faster engine. The game turns this one off in Adventure and Time Trial."),
+        toggle("cheat_icy", "ICY TRACKS", s, "Every track is as slippery as ice."),
+        toggle("cheat_turbo_pads", "SUPER TURBO PADS", s, "Turbo pads boost harder."),
+        toggle("cheat_turbo_count", "TURBO COUNTER", s, "Your turbo boosts are counted on the HUD."),
+        toggle("cheat_one_lap", "ONE LAP RACES", s, "Every race is a single lap."),
+        toggle("cheat_super_hard", "SUPER HARD", s, "The toughest AI the game has."),
+        toggle("cheat_hard_adventure", "HARD ADVENTURE", s, "Harder AI in Adventure mode."),
+      );
   } else if (tab === 4) {
-    rows.push(
-      toggle("cheat_wumpa", "99 WUMPA FRUIT", s, "Every kart starts each race with 99 Wumpa fruit, so every weapon is its juiced-up version. The game turns this one off in Adventure and Time Trial."),
-      toggle("cheat_masks", "INFINITE MASKS", s, "An Aku Aku or Uka Uka mask whenever you want one. The game turns this one off in Adventure and Time Trial."),
-      toggle("cheat_turbos", "INFINITE TURBOS", s, "Turbo boosts in your item slot that never run out. The game turns this one off in Adventure and Time Trial."),
-      toggle("cheat_bombs", "INFINITE BOMBS", s, "Bombs in your item slot that never run out. The game turns this one off in Adventure and Time Trial."),
-      toggle("cheat_invisible", "INFINITE INVISIBILITY", s, "The invisibility item that never runs out."),
-      toggle("cheat_engine", "SUPER ENGINE", s, "Every kart gets a faster engine. The game turns this one off in Adventure and Time Trial."),
-      toggle("cheat_icy", "ICY TRACKS", s, "Every track is as slippery as ice."),
-      toggle("cheat_turbo_pads", "SUPER TURBO PADS", s, "Turbo pads boost harder."),
-      toggle("cheat_turbo_count", "TURBO COUNTER", s, "Your turbo boosts are counted on the HUD."),
-      toggle("cheat_one_lap", "ONE LAP RACES", s, "Every race is a single lap."),
-      toggle("cheat_super_hard", "SUPER HARD", s, "The toughest AI the game has."),
-      toggle("cheat_hard_adventure", "HARD ADVENTURE", s, "Harder AI in Adventure mode."),
-    );
-  } else if (tab === 5) {
     rows.push({
       id: "openmods",
       kind: "action",
@@ -382,6 +406,8 @@ export function change(s: Settings, id: string, dir: 1 | -1, list: Resolution[],
       }
       const key = id as keyof Settings;
       if (typeof s[key] === "boolean") (n as unknown as Record<string, boolean>)[key] = !s[key];
+      // Hidden cheats are off cheats: nothing the player can't see changes their race.
+      if (id === "show_cheats" && !n.show_cheats) for (const c of CHEATS) n[c] = false;
     }
   }
   if (!n.keyboard && !n.controller) n.keyboard = true;

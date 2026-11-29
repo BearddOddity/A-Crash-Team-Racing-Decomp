@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Settings, View } from "./api";
-import { change, fixRow, homeRows, newProgress, onPhase, onStep, playLabel, settingsRows, stepRow, targetPct, tick } from "./menu";
+import { CHEATS, change, fixRow, homeRows, newProgress, onPhase, onStep, playLabel, settingsRows, stepRow, TABS, targetPct, tick } from "./menu";
 
 const RES = [
   { w: 1280, h: 800, aspect: "16:10" },
@@ -37,6 +37,7 @@ function settings(over: Partial<Settings> = {}): Settings {
     camera_distance: 100,
     skip_intro: false,
     unlock_all: false,
+    show_cheats: false,
     cheat_wumpa: false,
     cheat_masks: false,
     cheat_turbos: false,
@@ -121,7 +122,7 @@ describe("moving through a menu", () => {
 
 describe("settings", () => {
   test("each tab starts with the tabs row and ends with Back", () => {
-    for (const tab of [0, 1, 2, 3, 4, 5]) {
+    for (const tab of [0, 1, 2, 3, 4]) {
       const rows = settingsRows(view(), tab);
       expect(rows[0].kind).toBe("tabs");
       expect(rows[rows.length - 1].id).toBe("back");
@@ -161,18 +162,34 @@ describe("settings", () => {
   });
 
   test("every extra and cheat starts off and flips", () => {
-    for (const tab of [3, 4]) {
-      for (const r of settingsRows(view(), tab).filter((r) => r.kind === "toggle")) {
-        expect(r.value).toBe("OFF");
-        const on = change(settings(), r.id, 1, RES);
-        expect((on as unknown as Record<string, boolean>)[r.id]).toBe(true);
-      }
+    const shown = settings({ show_cheats: true });
+    for (const r of settingsRows(view({ settings: shown }), 3).filter((r) => r.kind === "toggle" && r.id !== "show_cheats")) {
+      expect(r.value).toBe("OFF");
+      const on = change(shown, r.id, 1, RES);
+      expect((on as unknown as Record<string, boolean>)[r.id]).toBe(true);
     }
+  });
+
+  test("the cheats are hidden until Show cheats in Extras lists them, and hiding them turns them off", () => {
+    expect(TABS).not.toContain("CHEATS");
+    const hidden = settingsRows(view(), 3);
+    expect(hidden.find((r) => r.id === "show_cheats")!.value).toBe("OFF");
+    expect(hidden.some((r) => r.id.startsWith("cheat_"))).toBe(false);
+    const shown = change(settings(), "show_cheats", 1, RES);
+    expect(shown.show_cheats).toBe(true);
+    const rows = settingsRows(view({ settings: shown }), 3);
+    expect(rows.filter((r) => r.id.startsWith("cheat_")).map((r) => r.id)).toEqual([...CHEATS]);
+    expect(rows.findIndex((r) => r.id === "cheat_wumpa")).toBe(rows.findIndex((r) => r.id === "show_cheats") + 1);
+    const on = change(change(shown, "cheat_icy", 1, RES), "cheat_one_lap", 1, RES);
+    const off = change(on, "show_cheats", 1, RES);
+    expect(off.show_cheats).toBe(false);
+    for (const c of CHEATS) expect(off[c]).toBe(false);
+    expect(change(off, "show_cheats", 1, RES).cheat_icy).toBe(false);
   });
 
   test("mods are offered by folder, turn on in the order picked and a gone one can be turned off", () => {
     const v = view({ mods_found: ["HD Karts", "Night"], settings: settings({ mods: ["Gone"] }) });
-    const rows = settingsRows(v, 5);
+    const rows = settingsRows(v, 4);
     expect(rows[1].id).toBe("openmods");
     expect(rows.filter((r) => r.kind === "toggle").map((r) => [r.label, r.value])).toEqual([
       ["HD KARTS", "OFF"],
@@ -193,10 +210,10 @@ describe("settings", () => {
       { folder: "Pink", character: "coco", name: "Pink Coco" },
     ];
     const v = view({ skins_found: found, settings: settings({ skins: ["Pink", "Gone"] }) });
-    const rows = settingsRows(v, 5);
+    const rows = settingsRows(v, 4);
     expect(rows.find((r) => r.id === "costume_pick")!.value).toBe("OFF");
     expect(change(v.settings, "costume_pick", 1, RES, found).costume_pick).toBe(true);
-    expect(settingsRows(view(), 5).some((r) => r.id === "costume_pick")).toBe(false);
+    expect(settingsRows(view(), 4).some((r) => r.id === "costume_pick")).toBe(false);
     expect(rows.filter((r) => r.id.startsWith("skin")).map((r) => [r.id, r.label, r.value])).toEqual([
       ["skin:crash", "CRASH SKIN", "ORIGINAL"],
       ["skin:coco", "COCO SKIN", "PINK COCO"],

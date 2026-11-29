@@ -45,6 +45,8 @@ export interface Settings {
   /** Extras: off unless the player turns them on (ctr_native.ini's [extras], platform/native_extras.c) */
   skip_intro: boolean;
   unlock_all: boolean;
+  /** Extras lists the cheats only while this is on (the launcher's own; off hides them and turns them all off). */
+  show_cheats: boolean;
   cheat_wumpa: boolean;
   cheat_masks: boolean;
   cheat_turbos: boolean;
