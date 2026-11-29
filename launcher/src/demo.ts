@@ -55,6 +55,8 @@ export function demoBackend(q: URLSearchParams): Backend {
     camera_distance: 100,
     skip_intro: false,
     unlock_all: false,
+    quit_in_menu: true,
+    show_cheats: false,
     cheat_wumpa: false,
     cheat_masks: false,
     cheat_turbos: false,
@@ -157,8 +159,9 @@ export function demoBackend(q: URLSearchParams): Backend {
     quit: async () => {},
     pickDisc: async () => "D:\\Games\\PS1\\Crash Team Racing (USA)\\Crash Team Racing (USA).cue",
     pickCover: async () => null,
-    // ?update=1 shows merged pull requests waiting, ?rollback=1 a kept earlier source, ?releases=1 a new
-    // launcher instead (launcher.ini's [update] source = releases)
+    // ?update=1 shows merged pull requests waiting, ?rollback=1 a kept earlier source, ?launcher=1 merges that
+    // change the launcher too (built on this PC), ?releases=1 a new launcher instead (launcher.ini's [update]
+    // source = releases)
     checkUpdate: async () =>
       q.has("releases")
         ? {
@@ -171,19 +174,32 @@ export function demoBackend(q: URLSearchParams): Backend {
             rollback_version: q.has("rollback") ? "0.9.0" : "",
             source: "releases",
             restart: true,
+            rollback_restart: true,
+            launcher_version: "",
           }
         : {
-            available: q.has("update"),
+            available: q.has("update") || q.has("launcher"),
             current_version: "8f816232328c",
             latest_version: q.has("update") ? "5d1e0a9b7c42" : "8f816232328c",
-            release_notes: q.has("update") ? "#30 Update takes merged pull requests\n#29 No vertex wobble, no texture warping (opt-in)" : "",
+            release_notes: q.has("update")
+              ? "#30 Update takes merged pull requests\n#29 No vertex wobble, no texture warping (opt-in)"
+              : q.has("launcher")
+                ? "#32 Launcher: the game's version from git, Update logged, UI fixes"
+                : "",
             download_url: "",
             can_rollback: q.has("rollback"),
             rollback_version: q.has("rollback") ? "102f578fa126" : "",
             source: "merges",
-            restart: false,
+            restart: q.has("launcher"),
+            rollback_restart: q.has("rollback") && q.has("launcher"),
+            launcher_version: q.has("launcher") ? (q.has("update") ? "5d1e0a9b7c42" : "8f816232328c") : "",
           },
-    installUpdate: async () => "Updated to 5d1e0a9b7c42: Play rebuilds the game",
+    installUpdate: async () =>
+      q.has("launcher")
+        ? q.has("update")
+          ? "Updated to 5d1e0a9b7c42, new launcher: restarting"
+          : "New launcher built: restarting"
+        : "Updated to 5d1e0a9b7c42: Play rebuilds the game",
     rollbackUpdate: async () => "Back to 102f578fa126: Play rebuilds the game",
     restartLauncher: async () => {},
     onEvent: (cb) => void listeners.push(cb),

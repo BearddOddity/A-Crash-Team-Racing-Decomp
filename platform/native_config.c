@@ -44,6 +44,7 @@ void NativeConfig_SetDefaults(struct NativeConfig *config)
 	config->skipIntro = 0;
 	config->unlockAll = 0;
 	config->cheats = 0;
+	config->quitInMenu = 1;
 	config->fov = NATIVE_CONFIG_FOV_DEFAULT;
 	config->cameraDistance = 100;
 	config->mods[0] = '\0';
@@ -305,6 +306,10 @@ static void NativeConfig_SetKey(struct NativeConfig *config, const char *key, co
 	{
 		NativeConfig_ParseBool(value, &config->unlockAll);
 	}
+	else if (NativeConfig_EqualsNoCase(key, "quit_in_menu"))
+	{
+		NativeConfig_ParseBool(value, &config->quitInMenu);
+	}
 	else
 	{
 		for (int i = 0; i < NATIVE_CHEAT_COUNT; i++)
@@ -532,6 +537,8 @@ void NativeConfig_ApplyArgs(struct NativeConfig *config, int argc, char **argv)
 			config->skipIntro = 0;
 			config->unlockAll = 0;
 			config->cheats = 0;
+			// The extra row moves the menu's cursor (down from OPTIONS): recorded inputs would go elsewhere.
+			config->quitInMenu = 0;
 			config->fov = NATIVE_CONFIG_FOV_DEFAULT;
 			config->cameraDistance = 100;
 			config->trueWidescreen = 0;

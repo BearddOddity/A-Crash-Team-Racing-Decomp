@@ -11,6 +11,12 @@ void NativeExtras_Frame(void);
 // 1 when the intro (the Naughty Dog crate, the "Sony Computer Entertainment presents" voice) is skipped.
 int NativeExtras_SkipIntro(void);
 
+// The title screen's main menu rows: `rows` as the game set them, or the same rows with QUIT below them while
+// [extras] quit_in_menu is on (scrapbook = 1 when the scrapbook row is unlocked). NativeExtras_Quit closes the game.
+struct MenuRow;
+struct MenuRow *NativeExtras_MainMenuRows(struct MenuRow *rows, int scrapbook);
+void NativeExtras_Quit(void);
+
 // The race camera's distance to the screen (the GTE's H) for the field of view picked: the PS1's 90 degrees
 // gives h back. Every reader of the view's H (projection, frustum, skids, effects) then agrees on it.
 int NativeExtras_DistanceToScreen(int h);

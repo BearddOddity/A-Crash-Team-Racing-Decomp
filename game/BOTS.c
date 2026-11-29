@@ -2752,7 +2752,6 @@ UpdateTireColorTimer:
 	{
 		botDriver->botData.ai_quadblock_checkpointIndex = navFrameCurr->goBackCount;
 	}
-	deltaPosThisFrame = CTR_MipsSra(deltaPosThisFrame, 8);
 	if (botDriver->botData.positionBackup.y < botDriver->quadBlockHeight)
 	{
 		u32 oldBotFlags = botDriver->botData.botFlags; // uVar8

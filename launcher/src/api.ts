@@ -47,6 +47,10 @@ export interface Settings {
   /** Extras: off unless the player turns them on (ctr_native.ini's [extras], platform/native_extras.c) */
   skip_intro: boolean;
   unlock_all: boolean;
+  /** QUIT in the game's main menu: on by default */
+  quit_in_menu: boolean;
+  /** The Cheats tab is there only while this is on (the launcher's own; off folds it away and turns every cheat off). */
+  show_cheats: boolean;
   cheat_wumpa: boolean;
   cheat_masks: boolean;
   cheat_turbos: boolean;
@@ -102,8 +106,13 @@ export interface UpdateInfo {
   /** launcher.ini's [update] source: "merges" (merged pull requests into the game's source, the default) or
    * "releases" (a new launcher) */
   source: "merges" | "releases";
-  /** whether the launcher starts again after an install or a rollback (releases only) */
+  /** whether the launcher starts again after an install (a new launcher: a release, or merges that changed
+   * launcher\ and are built on this PC) */
   restart: boolean;
+  /** whether it starts again after a rollback (the launcher an update replaced comes back) */
+  rollback_restart: boolean;
+  /** merges: the commit a new launcher is built from on this PC; empty when the launcher stays as it is */
+  launcher_version: string;
 }
 
 export interface View {
