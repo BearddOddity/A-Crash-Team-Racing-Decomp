@@ -60,6 +60,9 @@ struct NativeConfig
 	int skipIntro; // boot past the Naughty Dog crate and the "Sony Computer Entertainment presents" voice
 	int unlockAll; // every character, track, battle arena and the scrapbook, as the game's own unlock codes do
 	int cheats;    // NATIVE_CHEAT_* bits: the game's own main-menu cheat codes, always on
+	// A QUIT row at the foot of the title screen's main menu that closes the game, as closing its window does.
+	// PC only, and on by default (it changes no race or menu the PS1 has: the row is added below them).
+	int quitInMenu;
 
 	// Camera (Display tab). The race camera's horizontal field of view in degrees for one player, the PS1's
 	// 90 by default (split screen views scale with it), and its distance behind the kart in percent.

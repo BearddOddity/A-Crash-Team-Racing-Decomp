@@ -37,6 +37,7 @@ function settings(over: Partial<Settings> = {}): Settings {
     camera_distance: 100,
     skip_intro: false,
     unlock_all: false,
+    quit_in_menu: true,
     show_cheats: false,
     cheat_wumpa: false,
     cheat_masks: false,
@@ -164,12 +165,19 @@ describe("settings", () => {
   test("every extra and cheat starts off and flips", () => {
     const open = settings({ show_cheats: true });
     for (const tab of [3, 4]) {
-      for (const r of settingsRows(view(), tab).filter((r) => r.kind === "toggle" && r.id !== "show_cheats")) {
+      // QUIT in the main menu changes no gameplay: the one extra that starts on.
+      for (const r of settingsRows(view(), tab).filter((r) => r.kind === "toggle" && r.id !== "show_cheats" && r.id !== "quit_in_menu")) {
         expect(r.value).toBe("OFF");
         const on = change(open, r.id, 1, RES);
         expect((on as unknown as Record<string, boolean>)[r.id]).toBe(true);
       }
     }
+  });
+
+  test("QUIT in the main menu starts on and turns off", () => {
+    const r = settingsRows(view(), 3).find((r) => r.id === "quit_in_menu");
+    expect(r?.value).toBe("ON");
+    expect(change(settings(), "quit_in_menu", 1, RES).quit_in_menu).toBe(false);
   });
 
   test("the Cheats tab opens only while Show cheats in Extras is on, and folding it away turns the cheats off", () => {
