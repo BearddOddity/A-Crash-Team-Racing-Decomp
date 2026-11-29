@@ -31,6 +31,8 @@ struct NativeConfig
 	// Controller families the game opens when controller support is on.
 	int xboxControllers;
 	int playstationControllers;
+	// Pads SDL has no layout for (generic USB pads, sticks, wheels): opened with a standard layout guessed.
+	int otherControllers;
 	int vibration;
 
 	// Graphics: how the PSX frame reaches the window.

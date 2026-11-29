@@ -26,7 +26,7 @@ int main(void)
 	NativeConfig_SetDefaults(&c);
 	NativeConfig_ParseText(&c,
 		"[video]\r\nwidth=2560\r\nheight=1440\r\nfullscreen=1\r\nwidescreen=0\r\n"
-		"[input]\r\nkeyboard=0\r\ncontroller=1\r\nxbox=0\r\nplaystation=1\r\n"
+		"[input]\r\nkeyboard=0\r\ncontroller=1\r\nxbox=0\r\nplaystation=1\r\nother=0\r\n"
 		"[launcher]\r\nbuild_stamp=whatever\r\n");
 	EXPECT(c.width == 2560);
 	EXPECT(c.height == 1440);
@@ -36,6 +36,7 @@ int main(void)
 	EXPECT(c.controller == 1);
 	EXPECT(c.xboxControllers == 0);
 	EXPECT(c.playstationControllers == 1);
+	EXPECT(c.otherControllers == 0);
 
 	// Hand edits: spaces, comments, words, a resolution key, junk values kept out.
 	NativeConfig_SetDefaults(&c);
@@ -89,17 +90,19 @@ int main(void)
 	// Command line wins over the file.
 	{
 		char *argv[] = {"ctr_native", "--config", "x.ini", "--resolution", "1280x800", "--windowed", "--no-widescreen",
-			"--no-xbox", "--no-keyboard", NULL};
+			"--no-xbox", "--no-keyboard", "--no-other-pads", NULL};
 		NativeConfig_SetDefaults(&c);
+		EXPECT(c.otherControllers == 1);
 		c.fullscreen = 1;
-		NativeConfig_ApplyArgs(&c, 9, argv);
+		NativeConfig_ApplyArgs(&c, 10, argv);
 		EXPECT(c.width == 1280);
 		EXPECT(c.height == 800);
 		EXPECT(c.fullscreen == 0);
 		EXPECT(c.widescreen == 0);
 		EXPECT(c.xboxControllers == 0);
 		EXPECT(c.keyboard == 0);
-		EXPECT(NativeConfig_PathFromArgs(9, argv) != NULL);
+		EXPECT(c.otherControllers == 0);
+		EXPECT(NativeConfig_PathFromArgs(10, argv) != NULL);
 	}
 
 	// The dev launcher's environment variables.

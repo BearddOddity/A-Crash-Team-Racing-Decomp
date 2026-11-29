@@ -49,6 +49,7 @@ export function demoBackend(q: URLSearchParams): Backend {
     controller: true,
     xbox: true,
     playstation: true,
+    other: true,
     vibration: true,
     fov: 90,
     camera_distance: 100,

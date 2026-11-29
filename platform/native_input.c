@@ -722,6 +722,95 @@ internal void NativeInput_OpenController(SDL_JoystickID instanceId, s32 slot)
 	NativeInput_MoveKeyboardOffControllerSlot(slot);
 }
 
+// A joystick SDL has no gamepad layout for (a generic USB pad, an arcade stick, a wheel, a pad newer than SDL's own
+// list) is not a gamepad to SDL, so the game would never see it. With [input] other on it gets the layout most
+// DirectInput pads use: buttons 1-4 west, south, east, north, 5-8 shoulders then triggers, 9 select, 10 start,
+// 11-12 the sticks; axes 1-4 the two sticks; the first hat the d-pad (or buttons 13-16 when there is no hat).
+// Only what the device has goes in. SDL then reports it as a gamepad and it is opened as any other. A
+// gamecontrollerdb.txt beside the game maps a device by hand and wins over this guess.
+internal void NativeInput_MapOtherJoystick(SDL_JoystickID instanceId)
+{
+	if ((g_nativeConfig.controller == 0) || (g_nativeConfig.otherControllers == 0) || (SDL_IsGamepad(instanceId) != 0))
+	{
+		return;
+	}
+
+	SDL_Joystick *joystick = SDL_OpenJoystick(instanceId);
+	if (joystick == NULL)
+	{
+		return;
+	}
+	const s32 buttons = SDL_GetNumJoystickButtons(joystick);
+	const s32 axes = SDL_GetNumJoystickAxes(joystick);
+	const s32 hats = SDL_GetNumJoystickHats(joystick);
+	SDL_CloseJoystick(joystick);
+
+	// Fewer than two buttons and no stick is no pad (a lone pedal, a button box): leave it alone.
+	if ((buttons < 2) && (axes < 2) && (hats < 1))
+	{
+		return;
+	}
+
+	static const char *const buttonNames[] = {
+		"x", "a", "b", "y", "leftshoulder", "rightshoulder", "lefttrigger", "righttrigger",
+		"back", "start", "leftstick", "rightstick", "dpup", "dpdown", "dpleft", "dpright",
+	};
+	static const char *const axisNames[] = {"leftx", "lefty", "rightx", "righty"};
+
+	char guid[33];
+	SDL_GUIDToString(SDL_GetJoystickGUIDForID(instanceId), guid, (int)sizeof(guid));
+
+	// The name goes in the mapping; a comma in it would end the field.
+	char name[64];
+	const char *deviceName = SDL_GetJoystickNameForID(instanceId);
+	SDL_strlcpy(name, deviceName != NULL ? deviceName : "Controller", sizeof(name));
+	for (char *c = name; *c != 0; c++)
+	{
+		if (*c == ',')
+		{
+			*c = ' ';
+		}
+	}
+
+	char mapping[512];
+	s32 len = SDL_snprintf(mapping, sizeof(mapping), "%s,%s", guid, name);
+	const s32 namedButtons = (hats > 0) ? 12 : 16;
+	for (s32 i = 0; (i < buttons) && (i < namedButtons); i++)
+	{
+		len += SDL_snprintf(mapping + len, sizeof(mapping) - len, ",%s:b%d", buttonNames[i], (int)i);
+	}
+	for (s32 i = 0; (i < axes) && (i < 4); i++)
+	{
+		len += SDL_snprintf(mapping + len, sizeof(mapping) - len, ",%s:a%d", axisNames[i], (int)i);
+	}
+	if (hats > 0)
+	{
+		len += SDL_snprintf(mapping + len, sizeof(mapping) - len, ",dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8");
+	}
+	SDL_strlcat(mapping, ",", sizeof(mapping));
+
+	// Adding it makes SDL send SDL_EVENT_GAMEPAD_ADDED for the device, which opens it in a free slot.
+	if (SDL_AddGamepadMapping(mapping) < 0)
+	{
+		fprintf(stderr, "[CTR Native] No layout for \"%s\": %s\n", name, SDL_GetError());
+		return;
+	}
+	fprintf(stderr, "[CTR Native] \"%s\" has no known layout; using the standard one (%d buttons, %d axes, %d hats).\n",
+		name, (int)buttons, (int)axes, (int)hats);
+}
+
+internal void NativeInput_MapOtherJoysticks(void)
+{
+	s32 count = 0;
+
+	SDL_JoystickID *joysticks = SDL_GetJoysticks(&count);
+	for (s32 i = 0; i < count; i++)
+	{
+		NativeInput_MapOtherJoystick(joysticks[i]);
+	}
+	SDL_free(joysticks);
+}
+
 internal void NativeInput_OpenKnownControllers(void)
 {
 	s32 count = 0;
@@ -771,6 +860,9 @@ int Platform_InputInit(void)
 	{
 		SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_XBOX, "1");
 	}
+	// Steam Controllers (the first one and the new one) read straight over USB, Bluetooth or their dongle, so they
+	// work with Steam closed. With Steam open, Steam Input owns them and hands the game its own virtual pad instead.
+	SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_STEAM, "1");
 
 	if (SDL_InitSubSystem(SDL_INIT_GAMEPAD | SDL_INIT_HAPTIC) == 0)
 	{
@@ -778,7 +870,19 @@ int Platform_InputInit(void)
 		return 0;
 	}
 
-	SDL_AddGamepadMappingsFromFile("gamecontrollerdb.txt");
+	// A gamecontrollerdb.txt (SDL's format) maps pads by hand: the one in the folder the game starts in, else the one
+	// beside the exe.
+	if (SDL_AddGamepadMappingsFromFile("gamecontrollerdb.txt") < 0)
+	{
+		const char *base = SDL_GetBasePath();
+		if (base != NULL)
+		{
+			char path[1024];
+			SDL_snprintf(path, sizeof(path), "%sgamecontrollerdb.txt", base);
+			SDL_AddGamepadMappingsFromFile(path);
+		}
+	}
+	NativeInput_MapOtherJoysticks();
 	NativeInput_OpenKnownControllers();
 
 	s_inputInitialized = 1;
@@ -849,6 +953,16 @@ void Platform_InputControllerAdded(int deviceIndex)
 	{
 		NativeInput_OpenController(deviceIndex, slot);
 	}
+}
+
+void Platform_InputJoystickAdded(int instanceId)
+{
+	if (s_inputInitialized == 0)
+	{
+		return;
+	}
+
+	NativeInput_MapOtherJoystick((SDL_JoystickID)instanceId);
 }
 
 void Platform_InputControllerRemoved(int instanceId)

@@ -20,6 +20,8 @@ void Platform_InputShutdown(void);
 void Platform_InputUpdate(void);
 void Platform_InputControllerAdded(int deviceIndex);
 void Platform_InputControllerRemoved(int instanceId);
+// A joystick plugged in (any kind): one SDL has no gamepad layout for gets the standard one ([input] other).
+void Platform_InputJoystickAdded(int instanceId);
 int Platform_InputCycleKeyboardController(void);
 int Platform_InputCycleGamepadController(void);
 

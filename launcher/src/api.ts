@@ -37,6 +37,8 @@ export interface Settings {
   controller: boolean;
   xbox: boolean;
   playstation: boolean;
+  /** pads SDL has no layout for (generic USB pads, sticks, wheels) get a standard one */
+  other: boolean;
   vibration: boolean;
   /** the race camera's field of view in degrees, 60 to 120 (90 = the PS1's) */
   fov: number;

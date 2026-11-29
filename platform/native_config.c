@@ -27,6 +27,7 @@ void NativeConfig_SetDefaults(struct NativeConfig *config)
 	config->controller = 1;
 	config->xboxControllers = 1;
 	config->playstationControllers = 1;
+	config->otherControllers = 1;
 	config->vibration = 1;
 	config->vsync = 0;
 	config->upscale = NATIVE_UPSCALE_SHARP;
@@ -197,6 +198,10 @@ static void NativeConfig_SetKey(struct NativeConfig *config, const char *key, co
 	else if (NativeConfig_EqualsNoCase(key, "playstation"))
 	{
 		NativeConfig_ParseBool(value, &config->playstationControllers);
+	}
+	else if (NativeConfig_EqualsNoCase(key, "other"))
+	{
+		NativeConfig_ParseBool(value, &config->otherControllers);
 	}
 	else if (NativeConfig_EqualsNoCase(key, "vibration"))
 	{
@@ -483,6 +488,10 @@ void NativeConfig_ApplyArgs(struct NativeConfig *config, int argc, char **argv)
 		else if (strcmp(arg, "--no-playstation") == 0)
 		{
 			config->playstationControllers = 0;
+		}
+		else if (strcmp(arg, "--no-other-pads") == 0)
+		{
+			config->otherControllers = 0;
 		}
 		else if (strcmp(arg, "--vsync") == 0)
 		{

@@ -285,6 +285,7 @@ export function settingsRows(v: View, tab: number): Row[] {
       toggle("controller", "CONTROLLERS", s, "Gamepads, up to four players. Plug one in any time."),
       toggle("xbox", "XBOX PADS", s, "Xbox 360, One and Series pads (XInput).", s.controller),
       toggle("playstation", "PLAYSTATION PADS", s, "DualShock 3 and 4, DualSense. ✕ accelerate, □ brake, ○ item, R1 hop.", s.controller),
+      toggle("other", "OTHER PADS", s, "Switch, 8BitDo, Steam Controller (no Steam needed), sticks, wheels and generic USB pads.", s.controller),
       toggle("vibration", "VIBRATION", s, "Rumble on pads that have it.", s.controller),
     );
   }
