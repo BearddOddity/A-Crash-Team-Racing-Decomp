@@ -53,8 +53,10 @@ pub struct Values {
 }
 
 impl Values {
+    /// The build id: a git checkout's commit (a BUILD_ID beside it is an old copy's), else the package's BUILD_ID.
     pub fn new(src: &Path, build: &Path) -> Values {
-        let id = fs::read_to_string(src.join("BUILD_ID")).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+        let id = crate::merges::checkout_id(src)
+            .or_else(|| fs::read_to_string(src.join("BUILD_ID")).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()));
         Values { src: slashes(src), build: slashes(build), build_id: id.unwrap_or_else(|| "unknown".into()) }
     }
 
@@ -404,6 +406,20 @@ mod tests {
                 ]}"##,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn build_id_is_a_checkouts_commit_before_a_stale_build_id_file() {
+        let src = std::env::temp_dir().join(format!("ctr-recipe-id-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&src);
+        fs::create_dir_all(src.join(".git")).unwrap();
+        fs::write(src.join("BUILD_ID"), "5cb596285ea6-dirty\n").unwrap();
+        assert_eq!(Values::new(&src, &src).build_id, "5cb596285ea6-dirty", "no HEAD: the file");
+        fs::write(src.join(".git/HEAD"), "88cc1770123456789abcdef0123456789abcdef0\n").unwrap();
+        assert!(Values::new(&src, &src).build_id.starts_with("88cc17701234"), "a checkout: its HEAD");
+        let _ = fs::remove_dir_all(src.join(".git"));
+        assert_eq!(Values::new(&src, &src).build_id, "5cb596285ea6-dirty", "a package's copy: its BUILD_ID");
+        let _ = fs::remove_dir_all(&src);
     }
 
     fn values() -> Values {

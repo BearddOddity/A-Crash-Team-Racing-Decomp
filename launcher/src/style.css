@@ -299,10 +299,15 @@ button:focus {
   overflow: visible;
 }
 
-/* Six tabs (with CHEATS and MODS) have to fit the 536px box on one line. */
+/* Six tabs (with CHEATS and MODS) have to fit the 536px box on one line, between the arrows, in whatever
+   font this PC draws them with: main.ts fitTabs() takes the size down from 16px until they do. */
 .tabs {
+  flex: 1 1 0;
+  min-width: 0;
   display: flex;
-  gap: 12px;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 6px 0 2px; /* the italic lettering leans past its box */
   font-size: 16px;
   white-space: nowrap;
 }
@@ -523,6 +528,12 @@ button:focus {
 
 #modal[hidden] {
   display: none;
+}
+
+/* The page's highlight is added light (plus-lighter): under the dialog's shade it still glowed at full
+   strength beside the dialog. It waits until the dialog is gone. */
+body.dialog #hilite {
+  visibility: hidden;
 }
 
 #modal .box {
