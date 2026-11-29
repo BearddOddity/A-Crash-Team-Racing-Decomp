@@ -201,12 +201,26 @@ export function demoBackend(q: URLSearchParams): Backend {
             rollback_restart: q.has("rollback") && q.has("launcher"),
             launcher_version: q.has("launcher") ? (q.has("update") ? "5d1e0a9b7c42" : "8f816232328c") : "",
           },
-    installUpdate: async () =>
-      q.has("launcher")
+    installUpdate: async () => {
+      // the stages a launcher rebuild sends, sped up
+      const stages: [string, number, number, number][] = [
+        ["Looking for merges", 0, 5, 1],
+        ["Getting the launcher's packages", 8, 12, 1],
+        ["Building the launcher's window", 12, 20, 1],
+        ["Compiling the new launcher", 20, 94, 6],
+        ["Putting the new launcher in", 96, 100, 1],
+      ];
+      for (const [status, at, to, secs] of stages) {
+        listeners.forEach((l) => l({ kind: "status", status: `${status}...` }));
+        listeners.forEach((l) => l({ kind: "stage", at, to, secs }));
+        await new Promise((r) => setTimeout(r, secs * 1000));
+      }
+      return q.has("launcher")
         ? q.has("update")
           ? "Updated to 5d1e0a9b7c42, new launcher: restarting"
           : "New launcher built: restarting"
-        : "Updated to 5d1e0a9b7c42: Play rebuilds the game",
+        : "Updated to 5d1e0a9b7c42: Play rebuilds the game";
+    },
     rollbackUpdate: async () => "Back to 102f578fa126: Play rebuilds the game",
     restartLauncher: async () => {},
     onEvent: (cb) => void listeners.push(cb),

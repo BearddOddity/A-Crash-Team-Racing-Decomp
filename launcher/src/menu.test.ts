@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Settings, View } from "./api";
-import { CHEATS, CHEATS_TAB, change, fixRow, fixTab, homeRows, newProgress, onPhase, onStep, playLabel, settingsRows, shownTabs, stepRow, stepTab, targetPct, tick } from "./menu";
+import { CHEATS, CHEATS_TAB, change, fixRow, fixTab, homeRows, newProgress, onPhase, onStage, onStep, playLabel, settingsRows, shownTabs, stepRow, stepTab, targetPct, tick } from "./menu";
 
 const RES = [
   { w: 1280, h: 800, aspect: "16:10" },
@@ -319,6 +319,24 @@ describe("settings", () => {
 });
 
 describe("progress bar", () => {
+  test("an update's stage creeps toward its end, the next stage carries on from there", () => {
+    const p = newProgress();
+    onPhase(p, "update", 0);
+    onStage(p, 20, 94, 90, 0);
+    expect(targetPct(p, 0)).toBeCloseTo(20);
+    const atExpected = targetPct(p, 90_000);
+    expect(atExpected).toBeGreaterThan(80);
+    expect(atExpected).toBeLessThan(94);
+    expect(targetPct(p, 3_600_000)).toBeLessThan(94);
+    onStage(p, 96, 100, 2, 100_000);
+    expect(targetPct(p, 100_000)).toBeCloseTo(96);
+  });
+
+  test("Play waits while an update runs", () => {
+    const v = { busy: true, phase: "update" } as unknown as View;
+    expect(playLabel(v)).toBe("UPDATING");
+  });
+
   test("configure fills the first 6%, the build the rest", () => {
     const p = newProgress();
     onPhase(p, "configure", 0);

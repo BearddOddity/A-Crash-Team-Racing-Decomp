@@ -30,6 +30,7 @@ use std::process::Command;
 use crate::paths::{looks_like_source, Mode, Paths};
 use crate::rebuild;
 use crate::recipe::Recipe;
+use crate::update::stage;
 use crate::update::{client, UpdateInfo, REPO_NAME, REPO_OWNER};
 
 /// The branch pull requests merge into.
@@ -269,6 +270,7 @@ fn copy_check(src: &Path, api: &str) -> Result<UpdateInfo, String> {
 }
 
 fn copy_apply(src: &Path, api: &str) -> Result<String, String> {
+    stage("Looking for merges", 0, 10, 3);
     let info = copy_check(src, api)?;
     if !info.available {
         return Err(if info.release_notes.is_empty() { "The game's source is up to date".into() } else { info.release_notes });
@@ -277,11 +279,16 @@ fn copy_apply(src: &Path, api: &str) -> Result<String, String> {
     let zip_path = std::env::temp_dir().join(format!("ctr-launcher-source-{}-{stamp}.zip", std::process::id()));
     let new = sibling(src, "new");
     let _ = fs::remove_dir_all(&new);
+    stage("Downloading the game's source", 10, 70, 20);
     let result = download(&info.download_url, &zip_path)
-        .and_then(|_| unpack(&zip_path, &new))
+        .and_then(|_| {
+            stage("Unpacking the game's source", 70, 95, 5);
+            unpack(&zip_path, &new)
+        })
         .and_then(|_| fs::write(new.join("BUILD_ID"), format!("{}\n", info.latest_version)).map_err(|e| e.to_string()))
         .and_then(|_| usable(&new))
         .and_then(|_| {
+            stage("Putting the new source in", 95, 100, 2);
             keep_times(src, &new);
             swap_in(src, &new)
         });
@@ -653,6 +660,7 @@ fn git_check(paths: &Paths, dir: &Path) -> Result<UpdateInfo, String> {
 
 /// Fast-forwards the checkout to master's newest commit, then rebuilds the launcher when that changed it.
 fn git_apply(paths: &Paths, dir: &Path) -> Result<String, String> {
+    stage("Looking for merges", 0, 5, 3);
     let (mut info, latest) = git_look(dir)?;
     let source = info.available;
     let head = git(dir, &["rev-parse", "HEAD"])?;
@@ -667,6 +675,7 @@ fn git_apply(paths: &Paths, dir: &Path) -> Result<String, String> {
         _ => head.clone(),
     };
     if source {
+        stage("Taking the merges in", 5, if launcher { 8 } else { 100 }, 2);
         git(dir, &["merge", "--ff-only", "--quiet", &latest])?;
         write_note(dir, &before, &latest, false);
     }

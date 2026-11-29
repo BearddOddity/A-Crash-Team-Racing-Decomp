@@ -105,13 +105,15 @@ const UPSCALE_HINT = [
 ];
 
 export function playLabel(v: View): string {
+  if (v.busy && v.phase === "update") return "UPDATING";
   if (v.busy && v.phase === "playing") return "RACING";
   if (v.busy && v.phase === "launch") return "STARTING";
   return v.busy ? "CANCEL" : "PLAY";
 }
 
 export function homeRows(v: View): Row[] {
-  const racing = v.busy && (v.phase === "playing" || v.phase === "launch");
+  // racing, or an update at work (it can't be cancelled halfway: Play waits for it)
+  const racing = v.busy && (v.phase === "playing" || v.phase === "launch" || v.phase === "update");
   const updateAvailable = v.update?.available === true;
   return [
     { id: "play", kind: "action", label: playLabel(v), enabled: !racing, hint: "" },
@@ -471,7 +473,8 @@ export function change(s: Settings, id: string, dir: 1 | -1, list: Resolution[],
 
 // ---------------------------------------------------------------------------------------------------------
 // The progress bar: copy, configure (the first 6%), then the build's steps, with a gentle creep while one
-// long step runs (main.c alone takes a while) so the bar never looks stuck.
+// long step runs (main.c alone takes a while) so the bar never looks stuck. Update and Roll Back send stages
+// instead (`at` -> `to` over about `secs`), and the bar creeps across each one the same way.
 
 export interface Progress {
   phase: Phase;
@@ -480,10 +483,14 @@ export interface Progress {
   stepTick: number;
   avgStepMs: number;
   shown: number;
+  /** the update stage under way: from `at` toward `to` percent, expected to take `stageMs` */
+  at: number;
+  to: number;
+  stageMs: number;
 }
 
 export function newProgress(phase: Phase = "idle"): Progress {
-  return { phase, done: 0, total: 0, stepTick: 0, avgStepMs: 400, shown: 0 };
+  return { phase, done: 0, total: 0, stepTick: 0, avgStepMs: 400, shown: 0, at: 0, to: 0, stageMs: 0 };
 }
 
 export function targetPct(p: Progress, now: number): number {
@@ -499,6 +506,11 @@ export function targetPct(p: Progress, now: number): number {
       let f = (now - p.stepTick) / (p.avgStepMs * 3 + 1);
       f = f / (1 + f); // approaches 1, never reaches it
       return base + (next - base) * 0.9 * f;
+    }
+    case "update": {
+      // about 90% of the way at the expected time, never all the way until the next stage says so
+      const f = p.stageMs > 0 ? 1 - Math.exp((-2.3 * (now - p.stepTick)) / p.stageMs) : 0;
+      return p.at + (p.to - p.at) * 0.97 * f;
     }
     case "launch":
     case "playing":
@@ -519,12 +531,21 @@ export function onStep(p: Progress, done: number, total: number, now: number): v
   p.total = total;
 }
 
+export function onStage(p: Progress, at: number, to: number, secs: number, now: number): void {
+  p.phase = "update";
+  p.at = at;
+  p.to = to;
+  p.stageMs = Math.max(secs, 0.1) * 1000;
+  p.stepTick = now;
+}
+
 export function onPhase(p: Progress, phase: Phase, now: number): void {
   p.phase = phase;
   p.stepTick = now;
   p.done = 0;
   p.total = 0;
-  if (phase === "copy" || phase === "configure") p.shown = 0;
+  if (phase === "copy" || phase === "configure" || phase === "update") p.shown = 0;
+  if (phase === "update") p.at = p.to = p.stageMs = 0;
 }
 
 /** One animation tick: the bar eases toward where the work is, and never goes back. */

@@ -29,6 +29,8 @@ pub enum Phase {
     Playing,
     Done,
     Failed,
+    /// Update or Roll Back at work (the bar follows its `Stage` events).
+    Update,
 }
 
 /// What the window hears, on the "launcher" event.
@@ -39,6 +41,8 @@ pub enum Event {
     Detail { detail: String },
     Phase { phase: Phase },
     Step { done: u64, total: u64 },
+    /// A stage of an update: the bar moves from `at` toward `to` (percent) over about `secs`.
+    Stage { at: u8, to: u8, secs: u32 },
     Done { ok: bool },
 }
 

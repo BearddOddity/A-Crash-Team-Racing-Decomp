@@ -6,7 +6,7 @@ import "./style.css";
 import { backend, type Backend, type HdFont, type LauncherEvent, type View } from "./api";
 import { Flag } from "./flag";
 import { hdLetters, hdStyle } from "./hdtext";
-import { change, fixRow, homeRows, newProgress, onPhase, onStep, settingsRows, shownTabs, stepRow, stepTab, fixTab, TABS, tick, type Row, type RowKind } from "./menu";
+import { change, fixRow, homeRows, newProgress, onPhase, onStage, onStep, settingsRows, shownTabs, stepRow, stepTab, fixTab, TABS, tick, type Row, type RowKind } from "./menu";
 
 const $ = (id: string) => document.getElementById(id)!;
 const stage = $("stage");
@@ -218,7 +218,7 @@ function update() {
   if (!v) return;
   void syncHd(v.hd_key);
   document.body.classList.toggle("busy", v.busy);
-  flag.fast = v.busy && (v.phase === "copy" || v.phase === "configure" || v.phase === "build");
+  flag.fast = v.busy && (v.phase === "copy" || v.phase === "configure" || v.phase === "build" || v.phase === "update");
   if (page === "settings") tab = fixTab(v.settings, tab);
   rows = page === "home" ? homeRows(v) : settingsRows(v, tab);
   const sel = fixRow(rows, currentSel());
@@ -465,12 +465,29 @@ async function checkAndInstallUpdate() {
 /** Installs or rolls back and says what happened; a new launcher (a release, or one built here) then starts in
  *  place of this one. */
 async function runUpdate(doing: string, restart: boolean, work: () => Promise<string>) {
+  // The bar shows the update's stages (the launcher sends them as it goes), Play waits until it's over.
+  v.busy = true;
+  v.phase = "update";
+  onPhase(progress, "update", performance.now());
+  say(doing);
   try {
-    say(doing);
     const done = await work();
+    v.busy = false;
+    v.phase = "done";
+    progress.shown = 100;
     say(done);
-    if (restart) setTimeout(() => void api.restartLauncher().catch((e) => say(String(e))), 1200);
+    if (restart) {
+      setTimeout(() => {
+        say("Restarting...");
+        void api.restartLauncher().catch((e) => {
+          v.phase = "failed";
+          say(String(e));
+        });
+      }, 1200);
+    }
   } catch (e) {
+    v.busy = false;
+    v.phase = "failed";
     say(String(e));
   }
 }
@@ -676,6 +693,9 @@ function onEvent(e: LauncherEvent) {
       break;
     case "step":
       onStep(progress, e.done, e.total, now);
+      return;
+    case "stage":
+      onStage(progress, e.at, e.to, e.secs, now);
       return;
     case "done":
       v.busy = false;

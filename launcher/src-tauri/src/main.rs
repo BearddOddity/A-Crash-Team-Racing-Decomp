@@ -340,43 +340,62 @@ async fn check_update(app: State<'_, App>) -> Result<UpdateInfo, String> {
     got
 }
 
-/// Installs the update (launcher.ini's source: the game's source, or the launcher) and says what happened.
-#[tauri::command]
-async fn install_update(app: State<'_, App>) -> Result<String, String> {
+/// Update or Roll Back on tauri's blocking pool, telling the window each stage for its progress bar; the
+/// phase is `update` while it runs, then done or failed.
+async fn run_update(handle: tauri::AppHandle, app: &App, what: &str, work: fn(&Paths) -> Result<String, String>) -> Result<String, String> {
     // Busy while it runs (a launcher rebuild takes minutes): Play waits, and so does a second update.
     if app.busy.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
-        return Err("Wait until the build or the race is over, then update".into());
+        return Err(format!("Wait until the build or the race is over, then {what}"));
     }
     let paths = app.paths.clone();
     let log = paths.log_dir.clone();
-    let done = blocking(move || update::apply(&paths)).await;
+    send(&handle, app, tasks::Event::Phase { phase: Phase::Update });
+    let shared = Arc::clone(app);
+    let h = handle.clone();
+    let done = blocking(move || {
+        let _report = update::report_to(move |st| {
+            send(&h, &shared, tasks::Event::Status { status: format!("{}...", st.status) });
+            send(&h, &shared, tasks::Event::Stage { at: st.at, to: st.to, secs: st.secs });
+        });
+        work(&paths)
+    })
+    .await;
     app.busy.store(false, Ordering::SeqCst);
     webview::note(&log, &match &done {
-        Ok(d) => format!("update: {d}"),
-        Err(e) => format!("update failed: {e}"),
+        Ok(d) => format!("{what}: {d}"),
+        Err(e) => format!("{what} failed: {e}"),
     });
-    let done = done?;
-    set_status(&app, &done);
-    Ok(done)
+    send(&handle, app, tasks::Event::Phase { phase: if done.is_ok() { Phase::Done } else { Phase::Failed } });
+    let text = match &done {
+        Ok(d) => d.clone(),
+        Err(e) => e.clone(),
+    };
+    set_status(app, &text);
+    done
+}
+
+/// An event for the window, kept in the view too (a page drawn again shows the same).
+fn send(handle: &tauri::AppHandle, app: &Shared, event: tasks::Event) {
+    {
+        let mut inner = app.inner.lock().unwrap();
+        match &event {
+            tasks::Event::Status { status } => inner.status = status.clone(),
+            tasks::Event::Phase { phase } => inner.phase = *phase,
+            _ => {}
+        }
+    }
+    let _ = handle.emit("launcher", event);
+}
+
+/// Installs the update (launcher.ini's source: the game's source, or the launcher) and says what happened.
+#[tauri::command]
+async fn install_update(handle: tauri::AppHandle, app: State<'_, App>) -> Result<String, String> {
+    run_update(handle, &app, "update", update::apply).await
 }
 
 #[tauri::command]
-async fn rollback_update_cmd(app: State<'_, App>) -> Result<String, String> {
-    // Busy while it runs (a launcher rebuild takes minutes): Play waits, and so does a second update.
-    if app.busy.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
-        return Err("Wait until the build or the race is over, then roll back".into());
-    }
-    let paths = app.paths.clone();
-    let log = paths.log_dir.clone();
-    let done = blocking(move || update::rollback(&paths)).await;
-    app.busy.store(false, Ordering::SeqCst);
-    webview::note(&log, &match &done {
-        Ok(d) => format!("rollback: {d}"),
-        Err(e) => format!("rollback failed: {e}"),
-    });
-    let done = done?;
-    set_status(&app, &done);
-    Ok(done)
+async fn rollback_update_cmd(handle: tauri::AppHandle, app: State<'_, App>) -> Result<String, String> {
+    run_update(handle, &app, "roll back", update::rollback).await
 }
 
 /// After an update or a rollback: starts the launcher now in place (the new one) and closes this one.
@@ -385,6 +404,7 @@ fn restart_launcher(handle: tauri::AppHandle, app: State<'_, App>) -> Result<(),
     if app.busy.load(Ordering::SeqCst) {
         return Err("Wait until the build or the race is over".into());
     }
+    webview::note(&app.paths.log_dir, "restarting into the new launcher");
     update::relaunch()?;
     handle.exit(0);
     Ok(())
@@ -440,12 +460,17 @@ fn exe_dir() -> PathBuf {
 
 fn main() {
     let dir = exe_dir();
-    update::init();
+    // Started by an update: waits for the old launcher and its window to be gone first (update::init).
+    let restarted = update::init();
     let paths = Paths::find(&dir);
     // launcher.ini names where CHECK FOR UPDATE looks: merged pull requests unless it says releases.
     update::source(&paths.launcher_ini);
     // The window needs WebView2: Windows' own, else the one in webview2\ beside the launcher (webview.rs).
-    webview::new_log(&paths.log_dir);
+    // After an update the log goes on, so what the update did and how the restart went are read together.
+    match &restarted {
+        Some(line) => webview::note(&paths.log_dir, line),
+        None => webview::new_log(&paths.log_dir),
+    }
     let setting = Ini::load(&paths.launcher_ini).get("window", "webview2").unwrap_or_default();
     let picked = webview::prepare(&dir, &setting, &paths.log_dir);
     webview::note(&paths.log_dir, &format!("window: {}", picked.describe()));
@@ -459,8 +484,19 @@ fn main() {
             .or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()))
             .unwrap_or_else(|| "it stopped".to_string()),
     };
-    // Without a window there is nowhere else to say it: a plain Windows message box, and the log.
     webview::note(&log_dir, &format!("the window could not start: {error}"));
+    // Just after an update the old window's WebView2 can still be letting go: one more start, a moment later,
+    // in a process of its own (a window's event loop can't be made twice in one).
+    let args: Vec<String> = std::env::args().collect();
+    if restarted.is_some() && !args.iter().any(|a| a == update::RETRIED) {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        let again = [update::AFTER_UPDATE.to_string(), std::process::id().to_string(), update::RETRIED.to_string()];
+        if update::exe_path().and_then(|exe| update::relaunch_at(&exe, &again)).is_ok() {
+            webview::note(&log_dir, "starting the window once more");
+            std::process::exit(1);
+        }
+    }
+    // Without a window there is nowhere else to say it: a plain Windows message box, and the log.
     webview::message_box(&webview::missing_text(&picked, &error));
     std::process::exit(1);
 }
