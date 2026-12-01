@@ -3,6 +3,8 @@
 #ifdef CTR_NATIVE
 #include <platform/native_extras.h>
 #endif
+// Both builds: NATIVE_LAYER_MARK is nothing in the PS1 build.
+#include <platform/native_layers.h>
 #include <ctr_trig.h>
 
 #ifndef MAIN_FRAME_ACTIVE_MENU
@@ -516,6 +518,7 @@ static __inline__ void MainFrame_RenderSkyboxGlow(struct GameTracker *gGT, struc
 	s32 i CTR_PSX_GLOBAL_REGISTER_HINT("$17");
 	struct PushBuffer *pushBuffer;
 
+	NATIVE_LAYER_MARK(NATIVE_LAYER_SKY);
 	for (i = 0; i < numPlyrCurrGame; i++)
 	{
 		pushBuffer = &gGT->pushBuffer[i];
@@ -649,6 +652,7 @@ static __inline__ void RenderAllLevelGeometry(struct GameTracker *gGT, struct Le
 		DrawLevelOvr1P(&gGT->LevRenderLists[0], pushBuffer, (struct BSP *)level1->ptr_mesh_info, &gGT->backBuffer->primMem, gGT->visMem1->visFaceList[0],
 		               level1->ptr_tex_waterEnvMap); // waterEnvMap?
 
+		NATIVE_LAYER_MARK(NATIVE_LAYER_SKY);
 		DrawSky_Full(level1->ptr_skybox, pushBuffer, &gGT->backBuffer->primMem);
 
 		// skybox gradient
@@ -987,6 +991,9 @@ void MainFrame_RenderFrame(struct GameTracker *gGT, struct GamepadSystem *gGamep
 #ifdef CTR_NATIVE
 	NativeExtras_WideOff();
 	NativeHud_FrameStart();
+	// Render layers: each phase below marks where its polygons start (menus and messages first: the HUD).
+	NativeLayers_FrameStart();
+	NativeLayers_Mark(NATIVE_LAYER_HUD);
 #endif
 
 	MAINFRAME_PERF_BEGIN(NATIVE_PERF_BUCKET_MAINFRAME_SETUP);
@@ -1137,6 +1144,7 @@ DrawFinalLap:
 	MAINFRAME_PERF_END(NATIVE_PERF_BUCKET_MAINFRAME_SETUP);
 
 	MAINFRAME_PERF_BEGIN(NATIVE_PERF_BUCKET_MAINFRAME_EFFECTS);
+	NATIVE_LAYER_MARK(NATIVE_LAYER_EFFECTS);
 	RenderAllWeather(gGT);
 	RenderAllConfetti(gGT);
 	if (((gGT->renderFlags & RENDER_FLAG_STARS) != 0) && (GAME_TRACKER->stars.numStars != 0))
@@ -1151,7 +1159,9 @@ DrawFinalLap:
 	MAINFRAME_PERF_END(NATIVE_PERF_BUCKET_MAINFRAME_EFFECTS);
 
 	MAINFRAME_PERF_BEGIN(NATIVE_PERF_BUCKET_MAINFRAME_HUD);
+	NATIVE_LAYER_MARK(NATIVE_LAYER_HUD);
 	RenderAllHUD(gGT);
+	NATIVE_LAYER_MARK(NATIVE_LAYER_EFFECTS);
 	MAINFRAME_PERF_END(NATIVE_PERF_BUCKET_MAINFRAME_HUD);
 #ifdef CTR_NATIVE
 	// True widescreen: the world's 3D from here on (RenderBucket picks per view again).
@@ -1183,6 +1193,7 @@ DrawFinalLap:
 	MAINFRAME_PERF_END(NATIVE_PERF_BUCKET_MAINFRAME_EFFECTS);
 
 	MAINFRAME_PERF_BEGIN(NATIVE_PERF_BUCKET_MAINFRAME_EXECUTE_INSTANCES);
+	NATIVE_LAYER_MARK(NATIVE_LAYER_MODELS);
 	RenderBucket_ExecuteAllInstances(gGT);
 	MAINFRAME_PERF_END(NATIVE_PERF_BUCKET_MAINFRAME_EXECUTE_INSTANCES);
 
@@ -1191,6 +1202,7 @@ DrawFinalLap:
 
 	RenderAllShadows(gGT);
 
+	NATIVE_LAYER_MARK(NATIVE_LAYER_EFFECTS);
 	RenderAllHeatParticles(gGT);
 
 	PushBuffer_FadeAllWindows();
@@ -1203,11 +1215,14 @@ DrawFinalLap:
 #endif
 		{
 			MAINFRAME_PERF_BEGIN(NATIVE_PERF_BUCKET_MAINFRAME_LEVEL_GEOMETRY);
+			NATIVE_LAYER_MARK(NATIVE_LAYER_TRACK);
 			RenderAllLevelGeometry(gGT, lev, ptr_mesh_info);
 			MAINFRAME_PERF_END(NATIVE_PERF_BUCKET_MAINFRAME_LEVEL_GEOMETRY);
 		}
 
 		MAINFRAME_PERF_BEGIN(NATIVE_PERF_BUCKET_MAINFRAME_POST_LEVEL);
+		// The 3D wumpa counters, the start lights, the split-screen lines: the HUD.
+		NATIVE_LAYER_MARK(NATIVE_LAYER_HUD);
 		RenderDispEnv_World(gGT); // == RenderDispEnv_World ==
 
 		if (((GAME_TRACKER->hudFlags & HUD_FLAG_RACE_HUD) != 0) && (GAME_TRACKER->numPlyrCurrGame > 1))
@@ -1265,6 +1280,7 @@ DrawFinalLap:
 	if ((GAME_TRACKER->gameMode1 & (ADVENTURE_ARENA | END_OF_RACE | MAIN_MENU)) != 0)
 	{
 		MAINFRAME_PERF_BEGIN(NATIVE_PERF_BUCKET_MAINFRAME_REFRESHCARD);
+		NATIVE_LAYER_MARK(NATIVE_LAYER_HUD);
 		RefreshCard_Entry();
 		MAINFRAME_PERF_END(NATIVE_PERF_BUCKET_MAINFRAME_REFRESHCARD);
 	}
@@ -1274,6 +1290,7 @@ DrawFinalLap:
 	    ((gGT->level1->clearColor[0].enable != 0) || (gGT->level1->clearColor[1].enable != 0)))
 	{
 		MAINFRAME_PERF_BEGIN(NATIVE_PERF_BUCKET_MAINFRAME_CLEAR_SCREEN);
+		NATIVE_LAYER_MARK(NATIVE_LAYER_SKY);
 		CAM_ClearScreen(gGT);
 		MAINFRAME_PERF_END(NATIVE_PERF_BUCKET_MAINFRAME_CLEAR_SCREEN);
 	}
@@ -1283,6 +1300,7 @@ DrawFinalLap:
 	NativeExtras_WideOff();
 #endif
 	MAINFRAME_PERF_BEGIN(NATIVE_PERF_BUCKET_MAINFRAME_UI);
+	NATIVE_LAYER_MARK(NATIVE_LAYER_HUD);
 	if ((GAME_TRACKER->renderFlags & RENDER_FLAG_CHECKERED_FLAG) != 0)
 	{
 		RaceFlag_DrawSelf();

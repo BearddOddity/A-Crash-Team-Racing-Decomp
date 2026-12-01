@@ -43,6 +43,7 @@
 #include "platform/native_config.c"
 #include "platform/native_disc_image.c"
 #include "platform/native_extras.c"
+#include "platform/native_layers.c"
 #include "platform/native_mods.c"
 #include "platform/native_font.c"
 #include "platform/native_hd_libs.c"

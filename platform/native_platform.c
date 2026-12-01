@@ -7,6 +7,7 @@
 #include "platform/native_glad.h"
 #include "platform/native_gpu.h"
 #include "platform/native_input.h"
+#include "platform/native_layers.h"
 #include "platform/native_log.h"
 #include "platform/native_memory.h"
 #include "platform/native_perf.h"
@@ -194,6 +195,9 @@ internal void Platform_HandleKey(int key, char down)
 			break;
 		case SDL_SCANCODE_F10:
 			NativeReplayScheduler_RequestStop();
+			break;
+		case SDL_SCANCODE_F6:
+			NativeLayers_CycleView();
 			break;
 		case SDL_SCANCODE_F7:
 			Platform_LogWarn("[CTR Native] saving VRAM.TGA\n");

@@ -13,6 +13,7 @@
 
 #include "platform/native_config.h"
 #include "platform/native_extras.h"
+#include "platform/native_layers.h"
 #include "platform/native_hd_draw.h"
 #include "platform/native_precise.h"
 #include "platform/native_log.h"
@@ -132,8 +133,12 @@ int NativeGpu_HasPendingSplits(void)
 	return s_gpu.splitIndex > 0;
 }
 
+// Counts ClearSplits: a packet's corners start again at 0 when its batch is drawn mid-packet (framebuffer feedback).
+global_variable u32 s_gpuClearCount;
+
 void ClearSplits(void)
 {
+	s_gpuClearCount++;
 	s_gpu.currentSplitDebugText = NULL;
 	s_gpu.vertexIndex = 0;
 	s_gpu.splitIndex = 0;
@@ -1236,9 +1241,26 @@ void ParsePrimitivesLinkedList(u32 *p, int singlePrimitive)
 	{
 		// walk OT_TAG linked list
 		u8 *basePacket = (u8 *)p;
+		// Render layers (platform/native_layers.h), only while one is hidden or tinted: once the walk reaches the
+		// HUD's own list (the first 6 entries of the frame's OT) everything after it is the HUD.
+		const int layersActive = NativeLayers_Active() && (sdata != NULL) && (sdata->gGT != NULL);
+		int layersInUi = 0;
 		while (true)
 		{
 			const int tagLength = getlen(basePacket);
+			if (layersActive && !layersInUi)
+			{
+				for (int db = 0; db < 2; db++)
+				{
+					const uintptr_t ui = (uintptr_t)sdata->gGT->otSwapchainDB[db];
+					if ((ui != 0) && ((uintptr_t)basePacket >= ui) && ((uintptr_t)basePacket < ui + 0x18))
+					{
+						layersInUi = 1;
+					}
+				}
+			}
+			int layerFirstVertex = s_gpu.vertexIndex;
+			const u32 layerClearCount = s_gpuClearCount;
 			if (tagLength > 0)
 			{
 				if (tagLength > 32)
@@ -1276,6 +1298,15 @@ void ParsePrimitivesLinkedList(u32 *p, int singlePrimitive)
 					                 NativeGpu_ReadPacketWordForLog((uintptr_t)basePacket, 1), NativeGpu_ReadPacketWordForLog((uintptr_t)basePacket, 2),
 					                 NativeGpu_ReadPacketWordForLog((uintptr_t)basePacket, 3));
 				}
+			}
+
+			if (layerClearCount != s_gpuClearCount)
+			{
+				layerFirstVertex = 0;
+			}
+			if (layersActive && (s_gpu.vertexIndex > layerFirstVertex))
+			{
+				NativeLayers_Apply(NativeLayers_Of(basePacket, layersInUi), &s_gpu.vertexBuffer[layerFirstVertex], s_gpu.vertexIndex - layerFirstVertex);
 			}
 
 			GPUDrawSplit *lastSplit = &s_gpu.splits[s_gpu.splitIndex];
