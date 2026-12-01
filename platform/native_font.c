@@ -330,24 +330,18 @@ static int NativeFont_Smooth(const float *px, const float *py, int n, float cut,
 		len[i] = fabsf(px[q] - px[i]) + fabsf(py[q] - py[i]);
 	}
 	// A corner is a stair's step when the edge zig-zags through it: both corners next to it turn the other way, and
-	// on at least one side the corner after that turns back again, along an edge of at most 4 texels; or a shoulder
-	// (below). It is cut halfway along each zig-zag edge (half a texel into a straight side), so the edge runs
-	// through the middle of every step. A real corner (an L, a plus sign's crook, a block's corner, a
-	// single jog) stays sharp.
+	// on at least one side the corner after that turns back again, along an edge of at most 4 texels. It is cut halfway along each zig-zag edge (half a texel
+	// into a straight side), so the edge runs through the middle of every step. A real corner (an L, a plus sign's crook, a block's corner, a single jog) stays
+	// sharp.
 	for (int i = 0; (i < n) && (m + 2 <= NATIVE_FONT_VEC_MAX); i++)
 	{
 		const int p = (i + n - 1) % n, q = (i + 1) % n, pp = (i + n - 2) % n, qq = (i + 2) % n;
-		const int ppp = (i + n - 3) % n, qqq = (i + 3) % n;
 		const int zigF = (turn[q] == -turn[i]) && (turn[qq] == turn[i]) && (len[i] <= 4.0f);
 		const int zigB = (turn[p] == -turn[i]) && (turn[pp] == turn[i]) && (len[p] <= 4.0f);
-		// a shoulder: where a stair of at least two steps runs into a straight side (a curve's end), so it bends
-		// into the side instead of meeting it at a corner
-		const int runF = zigF && (turn[qqq] == -turn[i]) && (len[q] <= 4.0f);
-		const int runB = zigB && (turn[ppp] == -turn[i]) && (len[pp] <= 4.0f);
 		// only a pixel stair: one of the corner's two edges a single texel (wider steps, like an F's arms, are the
 		// letter's own shape and stay square)
 		const int pixelStep = fminf(len[p], len[i]) <= 1.0f;
-		if (pixelStep && (((zigF || zigB) && (turn[p] == -turn[i]) && (turn[q] == -turn[i])) || runF || runB))
+		if (pixelStep && (zigF || zigB) && (turn[p] == -turn[i]) && (turn[q] == -turn[i]))
 		{
 			float back = zigB ? 0.5f * len[p] : 0.5f;
 			float fwd = zigF ? 0.5f * len[i] : 0.5f;
