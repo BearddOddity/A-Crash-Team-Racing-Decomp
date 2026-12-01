@@ -5,6 +5,9 @@ sharpness (a seam, a gap, a wrong colour, a shifted HUD piece).
     python3 tools/visual_check.py --replay debug/reports/coco.ctrreplay
     python3 tools/visual_check.py --replay coco.ctrreplay --frames 300,900,1500 --scale 6 --hd-text
 
+Testing ground: record the title screen's demo race once (ctr_native --record, touch nothing, close after the
+demo race) and check every visual change against it.
+
 Both runs play the replay with the CRT effect off, at the same window size; only --render-scale differs (and HD text
 or assets when asked). Each frame's two pictures are averaged over PS1-pixel blocks, so extra sharpness cancels out;
 a block whose colour still differs by more than --threshold is marked. Results in --out (default debug/visual-check):

@@ -700,13 +700,66 @@ int NativeFont_Rebuild(const unsigned char *src, int w, int h, int guideChar, un
 		// The shape is scaled as three layers (none, outline, fill), not every colour: Scale2x of a gradient's
 		// bands makes mud. The colours come after, filtered from the texels of the same layer. The HUD's art
 		// (portraits) has no outline layer: only its silhouette is scaled, its picture filtered whole.
-#define NATIVE_FONT_LAYER(c) (((c) == 0) ? 0 : (((guideChar == NATIVE_FONT_ASSET) || isFill[(c)]) ? 2 : 1))
+		// The outline is the near-black texels; the disc's mid-dark shading spots inside a letter are face in shape,
+		// and the face's colour is each texel row's typical face colour (its median), blended down the rows: the
+		// gradient the game gives its letters, without the spots that showed as blotches.
+		unsigned char lay[NATIVE_FONT_MAX_ICON * NATIVE_FONT_MAX_ICON]; // 0 none, 1 outline, 2 face
+		unsigned char rowColour[NATIVE_FONT_MAX_ICON][3];
+		const int rowGradient = (guideChar != NATIVE_FONT_ASSET);
+		int haveRow[NATIVE_FONT_MAX_ICON];
+		for (int i = 0; i < w * h; i++)
+		{
+			const int c = cls[i];
+			lay[i] = (c == 0) ? 0 : (((guideChar == NATIVE_FONT_ASSET) || isFill[c] || (NativeFont_Luma(colours[c]) >= maxLuma * 0.15f)) ? 2 : 1);
+		}
+		for (int y = 0; y < h; y++)
+		{
+			int list[NATIVE_FONT_MAX_ICON];
+			int n = 0;
+			for (int x = 0; x < w; x++)
+			{
+				const int c = cls[y * w + x];
+				if ((c != 0) && isFill[c])
+				{
+					int at = n++;
+					// insertion by luma
+					while ((at > 0) && (NativeFont_Luma(colours[list[at - 1]]) > NativeFont_Luma(colours[c])))
+					{
+						list[at] = list[at - 1];
+						at--;
+					}
+					list[at] = c;
+				}
+			}
+			haveRow[y] = n > 0;
+			if (n > 0)
+			{
+				memcpy(rowColour[y], colours[list[n / 2]], 3);
+			}
+		}
+		for (int y = 0; y < h; y++)
+		{
+			// a row with no face texel takes the nearest row's
+			for (int d = 1; !haveRow[y] && (d < h); d++)
+			{
+				const int from = ((y - d >= 0) && haveRow[y - d]) ? y - d : (((y + d < h) && haveRow[y + d]) ? y + d : -1);
+				if (from >= 0)
+				{
+					memcpy(rowColour[y], rowColour[from], 3);
+					haveRow[y] = 2;
+				}
+			}
+			if (!haveRow[y])
+			{
+				memcpy(rowColour[y], colours[faceClass], 3);
+			}
+		}
+#define NATIVE_FONT_LAYER(t) lay[(t)]
 		for (int y = 0; y < h; y++)
 		{
 			for (int x = 0; x < w; x++)
 			{
-				int c = cls[y * w + x];
-				a[(y + NATIVE_FONT_MARGIN) * pw + NATIVE_FONT_MARGIN + x] = (unsigned char)NATIVE_FONT_LAYER(c);
+				a[(y + NATIVE_FONT_MARGIN) * pw + NATIVE_FONT_MARGIN + x] = lay[y * w + x];
 			}
 		}
 		// ponytail: K is 8, three doublings; another K needs another scaler.
@@ -745,6 +798,18 @@ int NativeFont_Rebuild(const unsigned char *src, int w, int h, int guideChar, un
 				const float ty = ((float)py + 0.5f) / (float)NATIVE_FONT_K - 0.5f - (float)NATIVE_FONT_MARGIN;
 				const int x0 = (int)floorf(tx), y0 = (int)floorf(ty);
 				float sum[3] = {0.0f, 0.0f, 0.0f}, weight = 0.0f;
+				if (rowGradient && (layer == 2))
+				{
+					const int r0 = y0 < 0 ? 0 : (y0 >= h ? h - 1 : y0);
+					const int r1 = y0 + 1 < 0 ? 0 : (y0 + 1 >= h ? h - 1 : y0 + 1);
+					const float f = ty - (float)y0;
+					for (int k = 0; k < 3; k++)
+					{
+						out[k] = (unsigned char)((float)rowColour[r0][k] * (1.0f - f) + (float)rowColour[r1][k] * f + 0.5f);
+					}
+					out[3] = NativeFont_Byte(b[i] != 0 ? (soft[i] > 0.5f ? soft[i] : 0.5f) : (soft[i] < 0.49f ? soft[i] : 0.49f));
+					continue;
+				}
 				for (int dy = 0; dy < 2; dy++)
 				{
 					for (int dx = 0; dx < 2; dx++)
@@ -757,7 +822,7 @@ int NativeFont_Rebuild(const unsigned char *src, int w, int h, int guideChar, un
 							continue;
 						}
 						c = cls[sy * w + sx];
-						if ((c == 0) || (NATIVE_FONT_LAYER(c) != layer) || (wgt <= 0.0f))
+						if ((c == 0) || (NATIVE_FONT_LAYER(sy * w + sx) != layer) || (wgt <= 0.0f))
 						{
 							continue;
 						}
@@ -790,7 +855,7 @@ int NativeFont_Rebuild(const unsigned char *src, int w, int h, int guideChar, un
 								continue;
 							}
 							c = cls[sy * w + sx];
-							if ((c == 0) || (NATIVE_FONT_LAYER(c) != layer))
+							if ((c == 0) || (NATIVE_FONT_LAYER(sy * w + sx) != layer))
 							{
 								continue;
 							}
