@@ -172,28 +172,111 @@ static int NativeFont_Classes(const unsigned char *src, int w, int h, unsigned c
 	return count;
 }
 
-// Scale2x (EPX) of a class map: each texel four, a corner taken by its two neighbours when they agree and the
-// other two don't. Applied three times (8x) it turns stair-steps into 45-degree slopes and keeps square corners
-// and 1-texel strokes, where a blur melts them.
-static void NativeFont_Scale2x(const unsigned char *in, int w, int h, unsigned char *out)
+// The corner of a binary texel map (pw x ph) at grid point (i, j): 0 none (inside, outside or a straight edge),
+// 1 convex (one of the four texels round it on), 2 concave (one off), 3 a saddle (two diagonal). For 1 and 2, the
+// odd texel's side of the point in *ox, *oy (-1 or 1): the edge leaves the point along x towards *ox and along y
+// towards *oy.
+static int NativeFont_Corner(const unsigned char *m, int pw, int ph, int i, int j, int *ox, int *oy)
 {
-	for (int y = 0; y < h; y++)
+	int on[4], n = 0; // (i-1, j-1), (i, j-1), (i-1, j), (i, j)
+	for (int k = 0; k < 4; k++)
 	{
-		for (int x = 0; x < w; x++)
+		const int x = i - 1 + (k & 1), y = j - 1 + (k >> 1);
+		on[k] = (x >= 0) && (y >= 0) && (x < pw) && (y < ph) && m[y * pw + x];
+		n += on[k];
+	}
+	if ((n == 1) || (n == 3))
+	{
+		for (int k = 0; k < 4; k++)
 		{
-			unsigned char e = in[y * w + x];
-			unsigned char b = y > 0 ? in[(y - 1) * w + x] : e;
-			unsigned char d = x > 0 ? in[y * w + x - 1] : e;
-			unsigned char f = x < w - 1 ? in[y * w + x + 1] : e;
-			unsigned char hh = y < h - 1 ? in[(y + 1) * w + x] : e;
-			unsigned char *o = &out[(2 * y) * (2 * w) + 2 * x];
-			o[0] = o[1] = o[2 * w] = o[2 * w + 1] = e;
-			if ((b != hh) && (d != f))
+			if (on[k] == (n == 1))
 			{
-				o[0] = d == b ? d : e;
-				o[1] = b == f ? f : e;
-				o[2 * w] = d == hh ? d : e;
-				o[2 * w + 1] = hh == f ? f : e;
+				*ox = (k & 1) ? 1 : -1;
+				*oy = (k >> 1) ? 1 : -1;
+			}
+		}
+		return n == 1 ? 1 : 2;
+	}
+	return ((n == 2) && (on[0] == on[3])) ? 3 : 0;
+}
+
+// Along the edge from corner (i, j) in direction (dx, dy): its length in texels, and the corner it ends at.
+static int NativeFont_Walk(const unsigned char *m, int pw, int ph, int i, int j, int dx, int dy, int *ei, int *ej, int *ox, int *oy, int *type)
+{
+	for (int k = 1; k <= pw + ph; k++)
+	{
+		*ei = i + dx * k;
+		*ej = j + dy * k;
+		*type = NativeFont_Corner(m, pw, ph, *ei, *ej, ox, oy);
+		if (*type != 0)
+		{
+			return k;
+		}
+	}
+	*type = 0;
+	return pw + ph;
+}
+
+// A texel map's stair-steps cut into slopes at K pixels a texel, its other corners kept square. A corner is a step
+// of a stair when the edge zig-zags through it: the corners at both ends of its edges turn the other way (concave
+// round a convex one, convex round a concave one), and on at least one side the corner after that turns back. A stair's corners are cut (convex) or filled (concave) with a triangle
+// reaching halfway along each of its edges, so the edge runs through the middle of every step; along an edge that
+// doesn't zig-zag (where a stair meets a straight side) only half a texel. A real corner (an L, a plus sign's crook,
+// a block's corner, a single jog between two straight sides) has no zig-zag and stays square.
+static void NativeFont_Stairs(const unsigned char *m, int pw, int ph, unsigned char *out)
+{
+	const int k = NATIVE_FONT_K, outW = pw * NATIVE_FONT_K;
+	for (int py = 0; py < ph * k; py++)
+	{
+		for (int px = 0; px < outW; px++)
+		{
+			out[py * outW + px] = m[(py / k) * pw + px / k] != 0;
+		}
+	}
+	for (int j = 0; j <= ph; j++)
+	{
+		for (int i = 0; i <= pw; i++)
+		{
+			int ox, oy, type = NativeFont_Corner(m, pw, ph, i, j, &ox, &oy);
+			float leg[2];
+			int zig = 0, turns = 0;
+			if ((type != 1) && (type != 2))
+			{
+				continue;
+			}
+			for (int axis = 0; axis < 2; axis++)
+			{
+				// this edge, then the next one on from the corner it ends at
+				int ei, ej, eox = 0, eoy = 0, etype, fi, fj, fox, foy, ftype = 0;
+				const int len = NativeFont_Walk(m, pw, ph, i, j, axis == 0 ? ox : 0, axis == 1 ? oy : 0, &ei, &ej, &eox, &eoy, &etype);
+				if (etype == 3 - type)
+				{
+					turns++;
+					NativeFont_Walk(m, pw, ph, ei, ej, axis == 1 ? eox : 0, axis == 0 ? eoy : 0, &fi, &fj, &fox, &foy, &ftype);
+				}
+				leg[axis] = 0.5f;
+				if ((etype == 3 - type) && (ftype == type) && (len <= 4))
+				{
+					leg[axis] = 0.5f * (float)len;
+					zig = 1;
+				}
+			}
+			if (!zig || (turns < 2))
+			{
+				continue;
+			}
+			// the triangle on the odd texel's side of the corner
+			for (int py = 0; py < (int)(leg[1] * (float)k + 0.5f); py++)
+			{
+				for (int px = 0; px < (int)(leg[0] * (float)k + 0.5f); px++)
+				{
+					const int x = i * k + (ox > 0 ? px : -1 - px), y = j * k + (oy > 0 ? py : -1 - py);
+					if ((((float)px + 0.5f) / (leg[0] * (float)k) + ((float)py + 0.5f) / (leg[1] * (float)k) < 1.0f) &&
+					    (x >= 0) && (y >= 0) && (x < outW) && (y < ph * k))
+					{
+						out[y * outW + x] = type == 2;
+					}
+				}
 			}
 		}
 	}
@@ -717,10 +800,32 @@ int NativeFont_Rebuild(const unsigned char *src, int w, int h, int guideChar, un
 				a[(y + NATIVE_FONT_MARGIN) * pw + NATIVE_FONT_MARGIN + x] = lay[y * w + x];
 			}
 		}
-		// ponytail: K is 8, three doublings; another K needs another scaler.
-		NativeFont_Scale2x(a, pw, ph, b);
-		NativeFont_Scale2x(b, pw * 2, ph * 2, a);
-		NativeFont_Scale2x(a, pw * 4, ph * 4, b);
+		// The silhouette's stairs and the face's (where it meets the outline) smoothed apart, a face pixel only inside
+		// the silhouette.
+		{
+			unsigned char *face = (unsigned char *)malloc((size_t)outW * (size_t)outH);
+			if (face == NULL)
+			{
+				free(a);
+				free(b);
+				free(soft);
+				free(guide);
+				return 0;
+			}
+			for (int i = 0; i < pw * ph; i++)
+			{
+				face[i] = a[i] == 2;
+				a[i] = a[i] != 0;
+			}
+			NativeFont_Stairs(face, pw, ph, b);
+			memcpy(face, b, (size_t)outW * (size_t)outH);
+			NativeFont_Stairs(a, pw, ph, b);
+			for (int i = 0; i < outW * outH; i++)
+			{
+				b[i] = b[i] ? (face[i] ? 2 : 1) : 0;
+			}
+			free(face);
+		}
 		// The opaque share of a NATIVE_FONT_SOFT box round each pixel: 0.5 on the shape's edge, so the shader's cut
 		// at 0.5 of the filtered atlas follows it between pixels.
 		for (int y = 0; y < outH; y++)
