@@ -404,9 +404,20 @@ static int NativeFont_Vectorize(const unsigned char *m, int pw, int ph, struct N
 		{
 			for (int x = (int)minX - 2; ok && (x < (int)maxX + 2); x++)
 			{
-				const float cx = (float)x + 0.5f, cy = (float)y + 0.5f;
-				ok = NativeFont_InsideLoop(v->x + points, v->y + points, v->points - points, cx, cy) ==
-				     NativeFont_InsideLoop(raw.x + s, raw.y + s, n, cx, cy);
+				// Most of the texel (not only its centre) stays on the disc's side, with a margin: 4x4 samples, at
+				// least 10 of 16 for an on texel, at most 6 for an off one, so drawn at K pixels a texel the letter
+				// still covers exactly the disc's texels.
+				const int on = NativeFont_InsideLoop(raw.x + s, raw.y + s, n, (float)x + 0.5f, (float)y + 0.5f);
+				int in = 0;
+				for (int sy = 0; sy < 4; sy++)
+				{
+					for (int sx = 0; sx < 4; sx++)
+					{
+						in += NativeFont_InsideLoop(v->x + points, v->y + points, v->points - points,
+						                            (float)x + 0.125f + 0.25f * (float)sx, (float)y + 0.125f + 0.25f * (float)sy);
+					}
+				}
+				ok = on ? (in >= 10) : (in <= 6);
 			}
 		}
 		if (!ok)
