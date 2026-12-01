@@ -9,9 +9,10 @@
 // stair-steps into slopes and keeps corners and 1-texel strokes, then given a soft alpha edge for the filtered atlas.
 // Every letter (0x21..0x7e) takes a guide's vector curves: the player's own .ttf/.otf in fonts\ when one is picked
 // and has it, else Crash-a-Like's letters traced into platform/native_font_traced.inc (tools/fonts/trace_guide.py), fitted to the disc letter's fill, in the letter's face colour with an outline as thick as the
-// disc's; button symbols, kana and the HUD's icons keep their own.
+// disc's; button symbols, kana and the HUD's icons (game/DecalHUD.c, every one HD text is on for) keep their own
+// shapes, traced: the same texels and colours, edges smoothed, nothing drawn that the disc hasn't.
 //
-// Generic on purpose: any 2D icon (the HUD's, later) is rebuilt the same way, without a guide.
+// Generic on purpose: any 2D icon is rebuilt the same way, without a guide.
 //
 // The rebuilt icons share one atlas texture. The GPU packets carry 8-bit texture coordinates, so the atlas is
 // NATIVE_FONT_UV_SIZE of them across, one per source texel, NATIVE_FONT_K pixels each

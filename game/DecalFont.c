@@ -29,6 +29,8 @@ enum
 	DECAL_FONT_NATIVE_TEX_TAG_LENGTH = 0x02000000u,
 	DECAL_FONT_NATIVE_POLY_GT4_CODE = 0x3c000000u, // as DecalHUD_DrawPolyGT4's: opaque, textured, shaded
 	DECAL_FONT_NATIVE_POLY_GT4_TAG_LENGTH = 0x0c000000u,
+	DECAL_FONT_NATIVE_SEMI_TRANS = 0x02000000u,
+	DECAL_FONT_NATIVE_TPAGE_BLEND_MASK = 0xff9fffffu, // as DecalHUD's: the blend mode bits cleared
 	DECAL_FONT_NATIVE_EXPORT_EVERY = 4096, // lines drawn between looks at the launcher's copy of the letters
 };
 
@@ -47,6 +49,13 @@ static void DecalFont_NativeTexture(struct PrimMem *primMem, u32 *ot, u32 textur
 // the very quad the PS1's would take, in its colours. 0 when the PS1's is drawn (HD text off, or no room for it).
 // guideChar: the letter it is, for the guide font; -1 for a button symbol, an accent or kana.
 static int DecalFont_NativeIcon(struct Icon *icon, s32 posX, s32 posY, struct PrimMem *primMem, u32 *ot, Color *colors, s16 scale, s32 guideChar)
+{
+	return DecalHUD_NativeIcon(icon, posX, posY, primMem, ot, colors, 0, scale, guideChar);
+}
+
+// HD text's rebuild for any HUD icon (game/DecalHUD.c): the disc's own texels traced smooth, nothing new drawn.
+// transparency: as DecalHUD's, 0 opaque, else the PS1 blend mode + 1.
+int DecalHUD_NativeIcon(struct Icon *icon, s32 posX, s32 posY, struct PrimMem *primMem, u32 *ot, Color *colors, u8 transparency, s16 scale, s32 guideChar)
 {
 	u32 uv0, uv1, texture;
 	s32 texW, texH, width, height, u, v;
@@ -77,12 +86,16 @@ static int DecalFont_NativeIcon(struct Icon *icon, s32 posX, s32 posY, struct Pr
 	DecalFont_NativeTexture(primMem, ot, 0);
 
 	p = (POLY_GT4 *)primMem->cursor;
-	CtrGpu_WriteColorCode(&p->r0, (ColorCode_GetPacked(&c0) & 0xffffffu) | DECAL_FONT_NATIVE_POLY_GT4_CODE);
+	CtrGpu_WriteColorCode(&p->r0, (ColorCode_GetPacked(&c0) & 0xffffffu) | DECAL_FONT_NATIVE_POLY_GT4_CODE | (transparency ? DECAL_FONT_NATIVE_SEMI_TRANS : 0u));
 	CtrGpu_WriteColorCode(&p->r1, ColorCode_GetPacked(&c1));
 	CtrGpu_WriteColorCode(&p->r2, ColorCode_GetPacked(&c2));
 	CtrGpu_WriteColorCode(&p->r3, ColorCode_GetPacked(&c3));
 	// The icon's own page and palette words keep the packet's page what the PS1 icon's was.
 	CtrGpu_WritePackedUVWord(&p->u0, (uv0 & 0xffff0000u) | (u32)u | ((u32)v << 8));
+	if (transparency)
+	{
+		uv1 = (uv1 & DECAL_FONT_NATIVE_TPAGE_BLEND_MASK) | (((u32)transparency - 1) << 21);
+	}
 	CtrGpu_WritePackedUVWord(&p->u1, (uv1 & 0xffff0000u) | (u32)(u + texW) | ((u32)v << 8));
 	CtrGpu_WritePackedUV(&p->u2, (u16)((u32)u | ((u32)(v + texH) << 8)));
 	CtrGpu_WritePackedUV(&p->u3, (u16)((u32)(u + texW) | ((u32)(v + texH) << 8)));

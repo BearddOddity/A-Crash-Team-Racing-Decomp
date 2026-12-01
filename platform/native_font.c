@@ -113,7 +113,7 @@ int NativeFont_LoadGuide(const unsigned char *ttf, size_t size, char *error, siz
 // ---------------------------------------------------------------------------------------------------------------
 // Rebuilding one icon
 
-#define NATIVE_FONT_MAX_CLASSES 32
+#define NATIVE_FONT_MAX_CLASSES 256 // every colour of an 8-bit icon keeps its own layer (cls is a byte)
 #define NATIVE_FONT_SOFT        5 // pixels of the 8x shape's soft edge, so the filtered atlas cuts it smooth
 
 static float NativeFont_Luma(const unsigned char *rgba)
