@@ -314,6 +314,10 @@ static void NativeConfig_SetKey(struct NativeConfig *config, const char *key, co
 	{
 		NativeConfig_ParseBool(value, &config->hudWidescreen);
 	}
+	else if (NativeConfig_EqualsNoCase(key, "hide_layers"))
+	{
+		snprintf(config->hideLayers, sizeof(config->hideLayers), "%s", value);
+	}
 	else if (NativeConfig_EqualsNoCase(key, "true_widescreen"))
 	{
 		NativeConfig_ParseBool(value, &config->trueWidescreen);

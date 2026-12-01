@@ -26,6 +26,8 @@ struct NativeConfig
 	int trueWidescreen;
 	// With true widescreen: the HUD keeps its shape (1) or is stretched with the 4:3 picture (0).
 	int hudWidescreen;
+	// Render layers not drawn, e.g. "hud" or "hud,sky" (platform/native_layers.h). Empty: all drawn.
+	char hideLayers[64];
 	int keyboard;
 	int controller;
 	// Controller families the game opens when controller support is on.
