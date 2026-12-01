@@ -2,6 +2,7 @@
 
 #include "platform/native_config.h"
 #include "platform/native_precise.h"
+#include "platform/native_renderer.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -240,5 +241,6 @@ int NativeExtras_FrustumWidth(const struct PushBuffer *pb, int width)
 void NativeExtras_PreciseFrameEnd(void)
 {
 	NativeGte_PreciseFrameEnd();
-	g_nativeGtePrecise = g_nativeConfig.preciseVertices || g_nativeConfig.perspectiveTextures;
+	// The GTE's points are kept for the GPU also when they close the track's gaps (native_gpu.c's NativeGpu_Grow).
+	g_nativeGtePrecise = g_nativeConfig.preciseVertices || g_nativeConfig.perspectiveTextures || NativeRenderer_UsesMainTarget();
 }

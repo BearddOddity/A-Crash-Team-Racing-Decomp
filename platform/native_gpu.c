@@ -289,15 +289,52 @@ internal void NativeGpu_HudSquash(GrVertex *vertex, int count)
 // No vertex wobble / no texture warping (native_precise.h): each corner the GTE put on the screen this frame gets
 // its position before rounding (precise_vertices) and, when every corner of the polygon has one, its depth, so
 // the texture is laid on in perspective (perspective_textures). A corner the game made in 2D stays as it was.
+// Gaps in the track (beard 2026-12-01): a far track piece is one quad, its nearer neighbour four, so the
+// neighbour's edge has a point midway that the far one's hasn't; the edges don't quite meet. Under a pixel on the
+// PS1, so hidden; drawn at a higher internal resolution the sky shows through as a thin line. With more pixels
+// than the PS1's, each opaque 3D polygon (every corner from the GTE) grows this much (PS1 pixels) from its middle,
+// so neighbours overlap. Its texture coordinates stay, so nothing is sampled from beyond its texture.
+#define NATIVE_GPU_GROW 0.5f
+static bool s_nativeGpuOpaque;
+
+internal void NativeGpu_Grow(GrVertex *vertex, int count)
+{
+	float cx = 0.0f, cy = 0.0f;
+	for (int i = 0; i < count; i++)
+	{
+		if (vertex[i].fw == 0.0f)
+		{
+			vertex[i].fx = (float)vertex[i].x;
+			vertex[i].fy = (float)vertex[i].y;
+			vertex[i].fw = -1.0f;
+		}
+		cx += vertex[i].fx;
+		cy += vertex[i].fy;
+	}
+	cx /= (float)count;
+	cy /= (float)count;
+	for (int i = 0; i < count; i++)
+	{
+		const float dx = vertex[i].fx - cx, dy = vertex[i].fy - cy;
+		const float length = sqrtf(dx * dx + dy * dy);
+		if (length > 0.001f)
+		{
+			vertex[i].fx += dx * (NATIVE_GPU_GROW / length);
+			vertex[i].fy += dy * (NATIVE_GPU_GROW / length);
+		}
+	}
+}
+
 internal void NativeGpu_Precise(GrVertex *vertex, VERTTYPE **p, int count)
 {
 	const int vertices = g_nativeConfig.preciseVertices;
 	const int perspective = g_nativeConfig.perspectiveTextures;
+	const int grow = s_nativeGpuOpaque && NativeRenderer_UsesMainTarget();
 	float ofsX, ofsY;
 	float x, y, z[4];
 	int all = 1;
 
-	if (!vertices && !perspective)
+	if (!vertices && !perspective && !grow)
 	{
 		return;
 	}
@@ -319,6 +356,10 @@ internal void NativeGpu_Precise(GrVertex *vertex, VERTTYPE **p, int count)
 		{
 			vertex[i].fw = z[i];
 		}
+	}
+	if (grow && all)
+	{
+		NativeGpu_Grow(vertex, count);
 	}
 }
 
@@ -893,6 +934,7 @@ internal void AddSplit(bool semiTrans, bool textured, bool framebufferFeedback)
 
 	GPUDrawSplit *curSplit = &s_gpu.splits[s_gpu.splitIndex];
 
+	s_nativeGpuOpaque = !semiTrans;
 	BlendMode blendMode = semiTrans ? GET_TPAGE_BLEND(tpage) : BM_NONE;
 	TexFormat texFormat = GetTPageFormat(tpage);
 	TextureID textureId = textured ? NativeRenderer_GetVRAMTexture() : NativeRenderer_GetWhiteTexture();

@@ -525,17 +525,15 @@ internal void NativeRenderer_UpdatePresentationViewport(void)
 
 	if (g_nativeConfig.integerScale)
 	{
-		// Whole PSX lines per frame line: every scanline the same height. No black frame but Tube TV's (beard
-		// 2026-11-29): the picture takes the next whole scale up and fills the window, the little past its edges
-		// cut off as a TV's overscan (1440 on the 208-line title screen: 7 x 208 = 1456, 8 rows off at the top
-		// and the bottom). Where that would cut more than an eighth of the picture (a small window) it fills
-		// without whole lines. Tube TV draws its own TV around the picture: the whole scale that fits inside.
+		// Whole PSX lines per frame line: every scanline the same height. Rule (beard 2026-12-01): resolution
+		// buys clarity, never scale. So whole lines only where they fill the window exactly (1080 on 216 lines);
+		// anywhere else the picture fills the window without them, never zoomed or cut (the race's 216 lines at
+		// 1440 once took 7x and cut the timer's top and the map's side). Tube TV draws its own TV around the
+		// picture: the whole scale that fits inside.
 		const int lines = (activeDispEnv.disp.h > 0) ? activeDispEnv.disp.h : 240;
-		const int fit = viewportH / lines;
-		const int over = fit + ((viewportH % lines) != 0);
-		const int scale = (g_nativeConfig.crt == NATIVE_CRT_TRUE) ? fit : over;
+		const int scale = viewportH / lines;
 
-		if ((scale >= 1) && ((scale * lines - viewportH) * 8 <= viewportH))
+		if ((scale >= 1) && ((g_nativeConfig.crt == NATIVE_CRT_TRUE) || (scale * lines == viewportH)))
 		{
 			viewportH = scale * lines;
 			viewportW = (viewportH * s_presentAspectW) / s_presentAspectH;

@@ -1,6 +1,6 @@
 // Written by tools/gen_function_map.py from the game's sources: run it again after adding or removing a
 // function (tools/check.py says when). One line per game function: FNV-1a hash of its name, its name.
-// 2199 functions, sorted by hash.
+// 2200 functions, sorted by hash.
 NATIVE_FUNCTION_ID(0x00304e3au, BOTS_Adv_CopySpawnOrder)
 NATIVE_FUNCTION_ID(0x003c58b6u, RenderBucket_LoadSpecialMirroredRTPS)
 NATIVE_FUNCTION_ID(0x003d3cf9u, MEMCARD_CloseFile)
@@ -154,6 +154,7 @@ NATIVE_FUNCTION_ID(0x104d1362u, DrawLevelOvr1P_GetDeepestMosaicReloadGate)
 NATIVE_FUNCTION_ID(0x107d917bu, RB_Blowup_ProcessBucket)
 NATIVE_FUNCTION_ID(0x108334f3u, RenderBucket_LoadProjectedRegs)
 NATIVE_FUNCTION_ID(0x108b5b4du, DrawLevelOvr1P_ClearClipRecordProjectedNearBytes)
+NATIVE_FUNCTION_ID(0x108c838bu, RenderBucket_DrawHdSkin)
 NATIVE_FUNCTION_ID(0x10997360u, RenderBucket_DepthProjectIntersections)
 NATIVE_FUNCTION_ID(0x10e9539au, RenderBucket_PackedFrameXY)
 NATIVE_FUNCTION_ID(0x111159c0u, DrawLevelOvr4P_TranslateClipRecordLabel)
