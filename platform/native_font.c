@@ -72,10 +72,10 @@ static int s_nativeFontUseTraced; // font = crash-a-like: the built-in traced le
 static char s_nativeFontSvg[1 << 18];
 static int s_nativeFontLastGuided;
 #ifndef NATIVE_FONT_RIM
-#define NATIVE_FONT_RIM 0.08f // the guide font's black rim, at most this share of the letter's height
+#define NATIVE_FONT_RIM 0.08f // the guide font's black rim, at most this share of the font's height (its icons')
 #endif
 #ifndef NATIVE_FONT_WIDEST
-#define NATIVE_FONT_WIDEST 1.35f // how much wider than the guide font draws a letter it may be stretched
+#define NATIVE_FONT_WIDEST 1.6f // how much wider than the guide font draws a letter it may be stretched
 #endif
 static float s_nativeFontKept = 1.0f; // the share of the fill's width the guide's glyph took (narrower to keep its shape)
 
@@ -1184,6 +1184,12 @@ static int NativeFont_TracedLine(int c, float fx0, float fy0, float fx1, float f
 	{
 		return 0;
 	}
+	// The disc's '<' is a left arrow (Crash-a-Like's points right: mirrored) and its '>' a flat bar (Crash-a-Like's
+	// is an arrow: the disc's own shape instead).
+	if (c == '>')
+	{
+		return 0;
+	}
 	t = &s_nativeFontTraced[c - NATIVE_FONT_FIRST];
 	if ((t->contours == 0) || (t->x1 <= t->x0) || (t->y1 <= t->y0))
 	{
@@ -1295,7 +1301,7 @@ static int NativeFont_TracedLine(int c, float fx0, float fy0, float fx1, float f
 	// To texels: x from the box's left, y down from its top.
 	for (int i = 0; i < points; i++)
 	{
-		line[i][0] = fx0 + (line[i][0] - (float)t->x0) * sx;
+		line[i][0] = fx0 + ((c == '<') ? ((float)t->x1 - line[i][0]) : (line[i][0] - (float)t->x0)) * sx;
 		line[i][1] = fy0 + ((float)t->y1 - line[i][1]) * sy;
 	}
 	return contours;
@@ -1520,9 +1526,9 @@ int NativeFont_Rebuild(const unsigned char *src, int w, int h, int guideChar, un
 		// An outline around the whole fill: its area over the fill's perimeter, kept to what the PS1's letters could use.
 		thickness = (boundary > 0) ? (float)outlineArea / (float)boundary : 0.0f;
 		thickness = thickness < 0.0f ? 0.0f : (thickness > 3.0f ? 3.0f : thickness);
-		// at most NATIVE_FONT_RIM of the letter's height: the disc's one-texel rim round a small font's five-texel
-		// letter is as fat as its strokes
-		thickness = fminf(thickness, NATIVE_FONT_RIM * (float)(maxY - minY + 1));
+		// at most NATIVE_FONT_RIM of the font's height (the icon's, so a '-' or '.' gets its letters' rim): the disc's
+		// one-texel rim round a small font's five-texel letter is as fat as its strokes
+		thickness = fminf(thickness, NATIVE_FONT_RIM * (float)h);
 		guide = (fillArea > 0) ? (unsigned char *)malloc((size_t)outW * (size_t)outH) : NULL;
 		distance = (guide != NULL) ? (float *)malloc(sizeof(float) * (size_t)outW * (size_t)outH) : NULL;
 	}
@@ -1737,6 +1743,7 @@ int NativeFont_Rebuild(const unsigned char *src, int w, int h, int guideChar, un
 	// The face's checker: the disc letter's two commonest face colours, a texel a square in the disc's own phase, drawn
 	// regular under the guide's shape (the disc's own texels there would be blotches: its shape is not the guide's).
 	int shadeClass = faceClass, parity = 0;
+	const unsigned char *shade = colours[faceClass];
 	{
 		int area[NATIVE_FONT_MAX_CLASSES] = {0}, odd = 0;
 		for (int i = 0; i < w * h; i++)
@@ -1752,6 +1759,23 @@ int NativeFont_Rebuild(const unsigned char *src, int w, int h, int guideChar, un
 			odd += (cls[i] == shadeClass) ? ((((i % w) + (i / w)) & 1) ? 1 : -1) : 0;
 		}
 		parity = odd > 0;
+		// a letter too thin for the checker (a small E, T, +) takes the shade the font's other letters have with the
+		// same face colour, so it is as bright as they are
+		{
+			static unsigned char known[16][2][3];
+			static int knownCount;
+			int at = -1;
+			for (int j = 0; j < knownCount; j++)
+			{
+				at = memcmp(known[j][0], colours[faceClass], 3) == 0 ? j : at;
+			}
+			if ((shadeClass != faceClass) && (at < 0) && (knownCount < 16))
+			{
+				memcpy(known[knownCount][0], colours[faceClass], 3);
+				memcpy(known[knownCount++][1], colours[shadeClass], 3);
+			}
+			shade = (shadeClass == faceClass) && (at >= 0) ? known[at][1] : colours[shadeClass];
+		}
 	}
 	for (int py = 0; py < outH; py++)
 	{
@@ -1772,10 +1796,10 @@ int NativeFont_Rebuild(const unsigned char *src, int w, int h, int guideChar, un
 				const int x0 = (int)floorf(tx), y0 = (int)floorf(ty);
 				const float fx = tx - (float)x0, fy = ty - (float)y0;
 				const float corner = (fx * fy + (1.0f - fx) * (1.0f - fy)); // the share of the texels in x0 + y0's phase
-				const float shade = ((x0 + y0) & 1) == parity ? corner : 1.0f - corner;
+				const float share = ((x0 + y0) & 1) == parity ? corner : 1.0f - corner;
 				for (int i = 0; i < 3; i++)
 				{
-					face[i] = (unsigned char)((float)colours[faceClass][i] + ((float)colours[shadeClass][i] - (float)colours[faceClass][i]) * shade + 0.5f);
+					face[i] = (unsigned char)((float)colours[faceClass][i] + ((float)shade[i] - (float)colours[faceClass][i]) * share + 0.5f);
 				}
 			}
 			faceShare = faceShare < 0.0f ? 0.0f : (faceShare > 1.0f ? 1.0f : faceShare);
