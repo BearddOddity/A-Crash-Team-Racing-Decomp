@@ -387,7 +387,8 @@ void Platform_EndScene(void)
 	// NOTE(aalhendi): Keep the displayed VRAM region current for screen-copy
 	// effects without forcing a CPU readback.
 	NativeRenderer_StoreFrameBuffer(activeDispEnv.disp.x, activeDispEnv.disp.y, activeDispEnv.disp.w, activeDispEnv.disp.h);
-	if (NativeRenderer_UsesMainTarget())
+	// With the HUD overlay the main target is always shown (as the 3D alone plus the overlay when the frame has a HUD).
+	if (NativeRenderer_UsesMainTarget() || NativeRenderer_HudOverlayOn())
 	{
 		NativeRenderer_PresentMainTarget();
 	}

@@ -28,8 +28,20 @@ wherever it was made (so the HUD's 3D models count as HUD).
 
 Hidden polygons are made zero size, so draw order and batching stay as they are.
 
+## HUD overlay
+
+`hud_overlay = 1` under `[graphics]` (launcher: Graphics > HUD OVERLAY, or `--hud-overlay`). Off by default.
+
+- Everything the GPU walk reaches through the HUD's own list (the UI OT) is drawn twice: into the frame as before,
+  and into an overlay the size of the picture on the screen.
+- The shown picture is the 3D (the frame just before its first HUD draw) with the overlay laid over it. The 3D keeps
+  your render scale; the HUD is sharp at any. HD text and HD assets no longer force the whole frame to screen size.
+- The frame itself still gets the HUD, so what the game copies back from VRAM (loading screens, screen copies) is
+  as the PS1 had it.
+- Blends kept: opaque, half-and-half, add, add a quarter. A subtracting HUD draw stays in the frame only.
+- Not with the CRT look (the HUD then stays in the frame so the CRT covers it).
+
 ## Next
 
-- HUD drawn into its own screen-size target, laid over the 3D: crisp at any render scale.
 - Per-layer mod hooks (replace, filters).
 - Layer ids in the F12 frame dump.

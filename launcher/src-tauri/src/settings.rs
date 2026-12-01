@@ -86,6 +86,7 @@ pub struct Settings {
     /// HD assets: the HUD's art (portraits, place numbers, icons) rebuilt the same way, apart from HD text.
     #[serde(default)]
     pub hd_assets: bool,
+    pub hud_overlay: bool,
     /// HD text's guide font: a TrueType / OpenType file in the data folder's fonts\ whose curves the rebuilt letters
     /// take where they match (the player's own); empty = each letter's own shape.
     #[serde(default)]
@@ -306,6 +307,7 @@ impl Settings {
             costume_pick: ini.get_bool("mods", "costume_pick", false),
             hd_text: ini.get_bool("graphics", "hd_text", false),
             hd_assets: ini.get_bool("graphics", "hd_assets", false),
+            hud_overlay: ini.get_bool("graphics", "hud_overlay", false),
             font: ini.get("graphics", "font").map(|v| v.trim().to_string()).unwrap_or_default(),
             skip_intro: ini.get_bool("extras", "skip_intro", false),
             unlock_all: ini.get_bool("extras", "unlock_all", false),
@@ -420,6 +422,7 @@ impl Settings {
         ini.set("graphics", "integer_scale", b(self.intscale));
         ini.set("graphics", "hd_text", b(self.hd_text));
         ini.set("graphics", "hd_assets", b(self.hd_assets));
+        ini.set("graphics", "hud_overlay", b(self.hud_overlay));
         ini.set("graphics", "font", &self.font);
         let scale = if self.renderscale == 0 { "native".to_string() } else { self.renderscale.to_string() };
         ini.set("graphics", "render_scale", &scale);

@@ -58,6 +58,7 @@ function settings(over: Partial<Settings> = {}): Settings {
     costume_pick: false,
     hd_text: false,
     hd_assets: false,
+    hud_overlay: false,
     font: "",
     ...over,
   };

@@ -95,6 +95,9 @@ struct NativeConfig
 	// HD assets: the HUD's art (portraits, place numbers, icons) rebuilt the same way as HD text. Off by default,
 	// apart from HD text.
 	int hdAssets;
+	// HUD overlay (platform/native_renderer.c): the HUD drawn at the screen's own size and laid over the 3D, which
+	// keeps its render scale. Off by default.
+	int hudOverlay;
 	// HD text's guide font: a TrueType / OpenType file in fontsDir (or a path) whose curves the rebuilt letters take
 	// where they match. Empty: each letter's own shape alone.
 	char font[512];

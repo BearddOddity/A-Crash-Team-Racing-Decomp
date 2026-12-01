@@ -118,6 +118,17 @@ global_variable float s_boundScaleY = 1.0f;
 global_variable int s_presentMainTarget = 0;
 global_variable struct NativeRenderTarget s_offscreenRenderTarget;
 
+// HUD overlay ([graphics] hud_overlay, off by default). The HUD (what the GPU walk reaches through the HUD's own
+// list, the UI OT) is drawn a second time into s_hudOverlayTarget, the size of the picture on the screen, and laid
+// over the 3D when the frame is shown: the 3D keeps its render scale, the HUD is sharp at any. The main target
+// still gets the HUD as before, so the VRAM copy the game reads back (screen copies, loading screens) is the
+// PS1's; what is shown is s_hudWorldTarget, the main target as it was just before the frame's first HUD draw.
+global_variable struct NativeRenderTarget s_hudOverlayTarget;
+global_variable struct NativeRenderTarget s_hudWorldTarget;
+global_variable int s_hudOverlayFrame; // 1 once this frame's HUD has started: s_hudWorldTarget + overlay are shown
+global_variable GLuint s_hudCompositeShader;
+global_variable GLint s_hudCompositeGammaLoc = -1;
+
 global_variable TextureID s_whiteTexture = (TextureID)-1;
 global_variable TextureID s_lastBoundTexture = (TextureID)-1;
 
@@ -311,6 +322,11 @@ void NativeRenderer_Shutdown(void)
 
 	NativeRenderer_DestroyRenderTarget(&s_mainRenderTarget);
 	NativeRenderer_DestroyRenderTarget(&s_offscreenRenderTarget);
+	if (s_hudOverlayTarget.framebuffer != 0)
+	{
+		NativeRenderer_DestroyRenderTarget(&s_hudOverlayTarget);
+		NativeRenderer_DestroyRenderTarget(&s_hudWorldTarget);
+	}
 	glDeleteFramebuffers(1, &s_glVramFramebuffer);
 
 	NativeRenderer_DestroyTexture(s_vram.texture);
@@ -398,6 +414,22 @@ void NativeRenderer_BeginScene(void)
 		glClear(GL_STENCIL_BUFFER_BIT);
 	}
 	NativeRenderer_SetViewPort(0, 0, s_mainRenderTarget.width, s_mainRenderTarget.height);
+
+	s_hudOverlayFrame = 0;
+	if (NativeRenderer_HudOverlayOn())
+	{
+		if (s_hudOverlayTarget.framebuffer == 0)
+		{
+			NativeRenderer_InitRenderTarget(&s_hudOverlayTarget);
+			NativeRenderer_InitRenderTarget(&s_hudWorldTarget);
+		}
+		NativeRenderer_EnsureRenderTarget(&s_hudOverlayTarget, s_presentViewport.w, s_presentViewport.h);
+		glBindFramebuffer(GL_FRAMEBUFFER, s_hudOverlayTarget.framebuffer);
+		NativeRenderer_SetScissorState(0);
+		glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+		glClear(GL_COLOR_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+		glBindFramebuffer(GL_FRAMEBUFFER, s_mainRenderTarget.framebuffer);
+	}
 
 	if (g_dbg_wireframeMode)
 	{
@@ -653,12 +685,94 @@ int NativeRenderer_GetRenderScale(void)
 // and blown up to the window, they would be pixelated again, the more the bigger the screen.
 int NativeRenderer_HdAtScreenSize(void)
 {
-	return g_nativeConfig.hdText || g_nativeConfig.hdAssets;
+	return (g_nativeConfig.hdText || g_nativeConfig.hdAssets) && !NativeRenderer_HudOverlayOn();
 }
 
 int NativeRenderer_UsesMainTarget(void)
 {
 	return (g_nativeConfig.renderScale > 1) || (g_nativeConfig.renderScale == 0) || NativeRenderer_HdAtScreenSize();
+}
+
+int NativeRenderer_HudOverlayOn(void)
+{
+	// ponytail: with the CRT look on, the HUD stays in the frame so the CRT covers it as a TV would.
+	return g_nativeConfig.hudOverlay && (g_nativeConfig.crt == NATIVE_CRT_OFF);
+}
+
+// Before the frame's first HUD draw: what the main target holds now is the 3D alone, kept to be shown.
+void NativeRenderer_HudOverlayStartFrame(void)
+{
+	const int w = s_mainRenderTarget.width;
+	const int h = s_mainRenderTarget.height;
+
+	if (s_hudOverlayFrame || (s_hudWorldTarget.framebuffer == 0))
+	{
+		return;
+	}
+	s_hudOverlayFrame = 1;
+	NativeRenderer_EnsureRenderTarget(&s_hudWorldTarget, w, h);
+	// a blit is clipped by the scissor box
+	glDisable(GL_SCISSOR_TEST);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, s_mainRenderTarget.framebuffer);
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, s_hudWorldTarget.framebuffer);
+	glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+	glBindFramebuffer(GL_FRAMEBUFFER, s_mainRenderTarget.framebuffer);
+	if (s_previousScissorState)
+	{
+		glEnable(GL_SCISSOR_TEST);
+	}
+}
+
+int NativeRenderer_BeginHudOverlayDraw(BlendMode blendMode, const RECT16 *clip, const DISPENV *displayEnv)
+{
+	// ponytail: a subtracting draw can't be laid over the 3D later (it darkens what is under it); it is drawn into
+	// the frame only, as before. CTR's HUD draws none that matter.
+	if (!s_hudOverlayFrame || (blendMode == BM_SUBTRACT))
+	{
+		return 0;
+	}
+	const int displayW = (displayEnv->disp.w > 0) ? displayEnv->disp.w : 1;
+	const int displayH = (displayEnv->disp.h > 0) ? displayEnv->disp.h : 1;
+
+	glBindFramebuffer(GL_FRAMEBUFFER, s_hudOverlayTarget.framebuffer);
+	NativeRenderer_SetViewPort(0, 0, s_hudOverlayTarget.width, s_hudOverlayTarget.height);
+	s_boundScaleX = (float)s_hudOverlayTarget.width / (float)displayW;
+	s_boundScaleY = (float)s_hudOverlayTarget.height / (float)displayH;
+	NativeRenderer_SetupClipMode(clip, displayEnv, 1);
+	// The shader's alpha is the PS1 mask bit; here it is coverage: 1 wherever the HUD draws.
+	NativeRenderer_SetPSXDrawMaskSet(1);
+	return 1;
+}
+
+// The overlay holds the HUD premultiplied (laid over the 3D as colour + 3D * (1 - alpha)), so each PS1 blend
+// keeps its look: half and half covers half, adding covers nothing and adds its colour.
+void NativeRenderer_SetHudOverlayBlendMode(BlendMode blendMode)
+{
+	NativeRenderer_SetBlendMode(blendMode);
+	switch (blendMode)
+	{
+	case BM_AVERAGE:
+		glBlendFuncSeparate(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA, GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA);
+		break;
+	case BM_ADD:
+		glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ZERO, GL_ONE);
+		break;
+	case BM_ADD_QUATER_SOURCE:
+		glBlendFuncSeparate(GL_CONSTANT_COLOR, GL_ONE, GL_ZERO, GL_ONE);
+		break;
+	case BM_NONE:     // blending off: colour and alpha (1) written as they are
+	case BM_SUBTRACT: // never drawn into the overlay
+		break;
+	}
+}
+
+void NativeRenderer_EndHudOverlayDraw(int psxDrawMaskSet)
+{
+	// the next draw sets its blend in full
+	NativeRenderer_SetBlendMode(BM_NONE);
+	NativeRenderer_BindMainRenderTarget();
+	NativeRenderer_SetViewPort(0, 0, s_mainRenderTarget.width, s_mainRenderTarget.height);
+	NativeRenderer_SetPSXDrawMaskSet(psxDrawMaskSet);
 }
 
 internal void NativeRenderer_DrawVRAMRegion(int x, int y, int width, int height)
@@ -2725,10 +2839,11 @@ internal int NativeRenderer_PresentPostFx(int displayX, int displayY, int displa
 	local_persist const float sharpnessStops[3] = {1.0f, 0.5f, 0.1f};
 	const int psxW = displayW;
 	const int psxH = displayH;
+	const struct NativeRenderTarget *shown = s_hudOverlayFrame ? &s_hudWorldTarget : &s_mainRenderTarget;
 	if (s_presentMainTarget)
 	{
-		displayW = s_mainRenderTarget.width;
-		displayH = s_mainRenderTarget.height;
+		displayW = shown->width;
+		displayH = shown->height;
 	}
 	const int viewW = s_presentViewport.w;
 	const int viewH = s_presentViewport.h;
@@ -2748,7 +2863,7 @@ internal int NativeRenderer_PresentPostFx(int displayX, int displayY, int displa
 	// 1. The PSX frame, decoded from VRAM at its own size, or the main target at the internal resolution.
 	if (s_presentMainTarget)
 	{
-		frame = s_mainRenderTarget.texture;
+		frame = shown->texture;
 	}
 	else
 	{
@@ -2795,7 +2910,7 @@ internal int NativeRenderer_PresentPostFx(int displayX, int displayY, int displa
 	glUniform1f(s_postFinalGammaLoc, 1.0f - 0.12f * (float)g_nativeConfig.brightness);
 	NativeRenderer_PostPass(s_postFinalShader, frame, 0, s_presentViewport.x, s_presentViewport.y, viewW, viewH);
 
-	if (frame == s_mainRenderTarget.texture)
+	if ((frame == s_mainRenderTarget.texture) || (frame == s_hudWorldTarget.texture))
 	{
 		// the VRAM pack samples it next frame and needs NEAREST to keep each packed pixel whole
 		glBindTexture(GL_TEXTURE_2D, frame);
@@ -2831,6 +2946,49 @@ internal void NativeRenderer_DestroyPostFx(void)
 	s_postFxState = 0;
 }
 
+// The HUD overlay laid over the shown picture, pixel for pixel, with the same brightness.
+global_variable const char *ctr_hud_composite_shader = NATIVE_POST_VERTEX
+	"#ifdef FRAGMENT\n"
+	"varying vec2 v_uv;\n"
+	"uniform sampler2D s_texture;\n"
+	"uniform float gamma;\n"
+	"void main() {\n"
+	"\tvec4 c = texture2D(s_texture, v_uv);\n"
+	"\tvec3 straight = (c.a > 0.0) ? c.rgb / c.a : c.rgb;\n"
+	"\tvec3 rgb = pow(clamp(straight, 0.0, 1.0), vec3(gamma)) * ((c.a > 0.0) ? c.a : 1.0);\n"
+	"\tfragColor = vec4(rgb, c.a);\n"
+	"}\n"
+	"#endif\n";
+
+internal void NativeRenderer_CompositeHudOverlay(void)
+{
+	if (s_hudCompositeShader == 0)
+	{
+		s_hudCompositeShader = NativeRenderer_Shader_Compile(ctr_hud_composite_shader, false);
+		if (!NativeRenderer_ProgramLinked(s_hudCompositeShader))
+		{
+			NATIVE_RENDERER_ERROR("%s\n", "HUD overlay unavailable on this GPU");
+			g_nativeConfig.hudOverlay = 0;
+			return;
+		}
+		s_hudCompositeGammaLoc = glGetUniformLocation(s_hudCompositeShader, "gamma");
+	}
+
+	glDisable(GL_STENCIL_TEST);
+	NativeRenderer_SetScissorState(0);
+	glEnable(GL_BLEND);
+	glBlendEquation(GL_FUNC_ADD);
+	glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+	glUseProgram(s_hudCompositeShader);
+	glUniform1f(s_hudCompositeGammaLoc, (s_postFxState > 0) ? 1.0f - 0.12f * (float)g_nativeConfig.brightness : 1.0f);
+	NativeRenderer_PostPass(s_hudCompositeShader, s_hudOverlayTarget.texture, 0, s_presentViewport.x, s_presentViewport.y, s_presentViewport.w,
+	                        s_presentViewport.h);
+	glDisable(GL_BLEND);
+	s_previousBlendMode = BM_NONE;
+	glBindTexture(GL_TEXTURE_2D, 0);
+	glEnable(GL_STENCIL_TEST);
+}
+
 void NativeRenderer_PresentVRAMRect(int displayX, int displayY, int displayW, int displayH)
 {
 	if (displayW <= 0 || displayH <= 0)
@@ -2848,9 +3006,10 @@ void NativeRenderer_PresentVRAMRect(int displayX, int displayY, int displayW, in
 	{
 		if (s_presentMainTarget)
 		{
-			glBindFramebuffer(GL_READ_FRAMEBUFFER, s_mainRenderTarget.framebuffer);
+			const struct NativeRenderTarget *shown = s_hudOverlayFrame ? &s_hudWorldTarget : &s_mainRenderTarget;
+			glBindFramebuffer(GL_READ_FRAMEBUFFER, shown->framebuffer);
 			glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
-			glBlitFramebuffer(0, 0, s_mainRenderTarget.width, s_mainRenderTarget.height, s_presentViewport.x,
+			glBlitFramebuffer(0, 0, shown->width, shown->height, s_presentViewport.x,
 			                  s_presentViewport.y, s_presentViewport.x + s_presentViewport.w,
 			                  s_presentViewport.y + s_presentViewport.h, GL_COLOR_BUFFER_BIT,
 			                  g_nativeConfig.upscale == NATIVE_UPSCALE_SHARP ? GL_NEAREST : GL_LINEAR);
@@ -2864,6 +3023,10 @@ void NativeRenderer_PresentVRAMRect(int displayX, int displayY, int displayW, in
 		glBindFramebuffer(GL_FRAMEBUFFER, 0);
 		s_boundScaleX = 1.0f;
 		s_boundScaleY = 1.0f;
+	}
+	if (s_presentMainTarget && s_hudOverlayFrame)
+	{
+		NativeRenderer_CompositeHudOverlay();
 	}
 	glBindVertexArray(0);
 

@@ -75,6 +75,7 @@ export interface Settings {
   hd_text: boolean;
   /** HD assets: the HUD's art (portraits, place numbers, icons) rebuilt the same way, apart from HD text */
   hd_assets: boolean;
+  hud_overlay: boolean;
   /** HD text's guide font: a font file in the data folder's fonts\ whose curves the letters take; "crash-a-like" = the built-in traced one; "" = none, each letter its disc shape */
   font: string;
 }

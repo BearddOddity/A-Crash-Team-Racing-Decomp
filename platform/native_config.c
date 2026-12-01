@@ -277,6 +277,10 @@ static void NativeConfig_SetKey(struct NativeConfig *config, const char *key, co
 	{
 		NativeConfig_ParseBool(value, &config->hdText);
 	}
+	else if (NativeConfig_EqualsNoCase(key, "hud_overlay"))
+	{
+		NativeConfig_ParseBool(value, &config->hudOverlay);
+	}
 	else if (NativeConfig_EqualsNoCase(key, "hd_assets"))
 	{
 		NativeConfig_ParseBool(value, &config->hdAssets);
@@ -607,6 +611,10 @@ void NativeConfig_ApplyArgs(struct NativeConfig *config, int argc, char **argv)
 		else if (strcmp(arg, "--hd-assets") == 0)
 		{
 			config->hdAssets = 1;
+		}
+		else if (strcmp(arg, "--hud-overlay") == 0)
+		{
+			config->hudOverlay = 1;
 		}
 		else if ((strcmp(arg, "--render-scale") == 0) && (next != NULL))
 		{
