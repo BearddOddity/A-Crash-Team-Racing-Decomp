@@ -12,8 +12,16 @@
 extern int g_nativeGtePrecise;
 
 // The point the GTE put at (sx, sy) this frame: its screen position before rounding and its depth (the view's z).
-// 0 when no point, or two points of other depths, went there.
+// 0 when none went there. Several there: the newest.
 int NativeGte_PreciseLookup(s16 sx, s16 sy, float *x, float *y, float *z);
+
+// A polygon's corners (count up to 4) at their rounded positions: bit i set when corner i was found, with its
+// position before rounding and its depth. A pixel several points share gives the one the GTE made nearest to the
+// polygon's other corners.
+int NativeGte_PreciseCorners(int count, const s16 *sx, const s16 *sy, float *x, float *y, float *z);
+
+// Points not kept this session because a frame made more than the table holds.
+u32 NativeGte_PreciseOverflow(void);
 
 // After the frame's polygons are drawn: the next frame starts with none kept.
 void NativeGte_PreciseFrameEnd(void);

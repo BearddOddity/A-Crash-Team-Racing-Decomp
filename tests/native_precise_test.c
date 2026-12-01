@@ -67,12 +67,81 @@ int main(void)
 	NativeGte_PreciseFrameEnd();
 	EXPECT(!NativeGte_PreciseLookup(185, 132, &x, &y, &z));
 
-	// Two points on one pixel at other depths: that pixel's corners stay as the PS1 draws them.
-	Point(100, 50, 0);                           // 185.6, 132.8 at 1000
-	Camera(2000);
-	Point(200, 100, 0);                          // 185.6, 132.8 at 2000
-	EXPECT(C2_SX2 == 185 && C2_SY2 == 132);
-	EXPECT(!NativeGte_PreciseLookup(185, 132, &x, &y, &z));
+	// Two points on one pixel at other depths: both are kept, and each polygon gets the one made with its other
+	// corners. Polygon A: corners made at depth 1000; polygon B: corners made at depth 2000.
+	{
+		s16 sxA[2], syA[2], sxB[2], syB[2];
+		float px[2], py[2], pz[2];
+		Point(0, 50, 0); // 160, 132.8 at 1000
+		sxA[1] = C2_SX2;
+		syA[1] = C2_SY2;
+		Point(100, 50, 0); // 185.6, 132.8 at 1000: on the shared pixel
+		sxA[0] = C2_SX2;
+		syA[0] = C2_SY2;
+		Camera(2000);
+		Point(200, 100, 0); // 185.6, 132.8 at 2000: the same pixel
+		sxB[0] = C2_SX2;
+		syB[0] = C2_SY2;
+		Point(0, 0, 0); // 160, 120 at 2000
+		sxB[1] = C2_SX2;
+		syB[1] = C2_SY2;
+		EXPECT(sxA[0] == sxB[0] && syA[0] == syB[0]);
+		EXPECT(NativeGte_PreciseLookup(185, 132, &x, &y, &z)); // alone: the newest
+		EXPECT(fabsf(z - 2000.0f) < 0.01f);
+		EXPECT(NativeGte_PreciseCorners(2, sxA, syA, px, py, pz) == 3);
+		EXPECT(fabsf(pz[0] - 1000.0f) < 0.01f && fabsf(px[0] - 185.6f) < 0.01f);
+		EXPECT(NativeGte_PreciseCorners(2, sxB, syB, px, py, pz) == 3);
+		EXPECT(fabsf(pz[0] - 2000.0f) < 0.01f && fabsf(px[0] - 185.6f) < 0.01f);
+	}
+	NativeGte_PreciseFrameEnd();
+
+	// A polygon one row deep rounds to no area (the PS1 drops it); NCLIP then takes its side from the points
+	// as the 3D put them.
+	Camera(1000);
+	C2_VX0 = 0;
+	C2_VY0 = 0;
+	C2_VZ0 = 0; // 160, 120
+	C2_VX1 = 100;
+	C2_VY1 = 1;
+	C2_VZ1 = 0; // 185.6, 120.256
+	C2_VX2 = 0;
+	C2_VY2 = 2;
+	C2_VZ2 = 0; // 160, 120.512
+	GTE_operator(0x0280030); // RTPT
+	EXPECT(C2_SY0 == 120 && C2_SY1 == 120 && C2_SY2 == 120);
+	GTE_operator(0x1400006); // NCLIP
+	EXPECT(C2_MAC0 != 0);
+	g_nativeGtePrecise = 0;
+	GTE_operator(0x1400006);
+	EXPECT(C2_MAC0 == 0);
+	g_nativeGtePrecise = 1;
+	NativeGte_PreciseFrameEnd();
+
+	// A 2D polygon (made without the GTE) with one corner on a kept point's pixel: not all of its corners are
+	// found, so the GPU leaves it as the PS1 draws it.
+	Camera(1000);
+	Point(100, 50, 0); // 185.6, 132.8
+	{
+		const s16 sx[4] = {185, 200, 185, 200}, sy[4] = {132, 132, 140, 140};
+		float px[4], py[4], pz[4];
+		EXPECT(NativeGte_PreciseCorners(4, sx, sy, px, py, pz) == 1);
+	}
+	NativeGte_PreciseFrameEnd();
+
+	// A lone point made long before the polygon's other corner belongs to another object: the two are not one
+	// polygon's, so not both are found (and the GPU draws it as the PS1 does).
+	Camera(1000);
+	Point(100, 50, 0); // 185.6, 132.8: another object's
+	for (int i = 0; i < 3000; i++)
+	{
+		Point(-300 - (i % 50), -300, 0); // off on the left, other pixels
+	}
+	Point(0, 50, 0); // 160, 132.8: the polygon's
+	{
+		const s16 sx[2] = {185, 160}, sy[2] = {132, 132};
+		float px[2], py[2], pz[2];
+		EXPECT(NativeGte_PreciseCorners(2, sx, sy, px, py, pz) != 3);
+	}
 	NativeGte_PreciseFrameEnd();
 
 	// A point the GTE clamps (far off the screen) or one too near to divide is not kept.
