@@ -325,9 +325,9 @@ async function useDisc(path: string) {
   }
 }
 
-async function startTask(play: boolean, clean: boolean) {
+async function startTask(play: boolean, clean: boolean, demo = false) {
   try {
-    await api.start(play, clean);
+    await api.start(play, clean, demo);
     v.busy = true;
     v.phase = "idle";
     v.status = play ? "Getting ready" : "Rebuilding the game";
@@ -347,6 +347,9 @@ async function activate(r: Row, dir: 1 | -1) {
       if (v.busy) return void api.cancel();
       if (v.disc.state !== 1 && v.disc.state !== 2) return void chooseDisc();
       return void startTask(true, false);
+    case "demo":
+      if (v.disc.state !== 1 && v.disc.state !== 2) return void chooseDisc();
+      return void startTask(true, false, true);
     case "disc":
       return void chooseDisc();
     case "settings":

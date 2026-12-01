@@ -104,6 +104,10 @@ void MM_MenuProc_Main(struct RectMenu *menu)
 			// if no buttons pressed, check demo mode
 			else
 			{
+#ifdef CTR_NATIVE
+				// PC only: --demo starts the demo race now.
+				NativeExtras_DemoNow();
+#endif
 				GAME_TRACKER->demoCountdownTimer--;
 
 				// If time runs out

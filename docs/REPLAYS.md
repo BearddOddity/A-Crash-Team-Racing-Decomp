@@ -110,9 +110,11 @@ python3 tools/visual_check.py --replay debug/reports/coco.ctrreplay --scale 6
 python3 tools/visual_check.py --replay debug/reports/coco.ctrreplay -- --hd-text   # HD text on in the HD run
 ```
 
-**Testing ground: the game's own demo.** Left alone on the title screen, the game plays a race by itself. Record
-that once (`ctr_native --record`, touch nothing, let the demo race run, close the game) and it is the same race every
-time, with no driving needed: the replay to check every visual change against.
+**Testing ground: the game's own demo.** Left alone on the title screen, the game plays a race by itself.
+`--demo` (the launcher's DEMO MODE) starts that race as soon as the main menu is up. Record it once
+(`ctr_native --record --demo`, touch nothing, close the game when the race ends) and it is the same race every time,
+with no driving needed: the replay to check every visual change against. The tools add `--demo` back on playback
+(its `metadata.txt` says it was recorded with it).
 
 Results land in `debug/visual-check`: `report.txt`, and `frame-NNNNNN-marked.png` with the differing blocks in
 magenta. `F12` in a game dumps the next frame the same way (`debug/frames`). To see what was drawn at a marked spot:

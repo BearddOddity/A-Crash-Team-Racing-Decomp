@@ -106,13 +106,13 @@ describe("home menu", () => {
 });
 
 describe("moving through a menu", () => {
-  const rows = homeRows(view()); // play, disc, settings, rebuild, log (off), update, quit
+  const rows = homeRows(view()); // play, demo, disc, settings, rebuild, log (off), update, quit
 
   test("skips a row that can't be picked and wraps at both ends", () => {
-    expect(stepRow(rows, 3, 1)).toBe(5);
-    expect(stepRow(rows, 6, 1)).toBe(0);
-    expect(stepRow(rows, 0, -1)).toBe(6);
-    expect(stepRow(rows, 5, -1)).toBe(3);
+    expect(stepRow(rows, 4, 1)).toBe(6);
+    expect(stepRow(rows, 7, 1)).toBe(0);
+    expect(stepRow(rows, 0, -1)).toBe(7);
+    expect(stepRow(rows, 6, -1)).toBe(4);
   });
 
   test("the update row checks when nothing is known, and says so when one is waiting", () => {
@@ -121,8 +121,8 @@ describe("moving through a menu", () => {
   });
 
   test("a selection that went out of range or onto a greyed row is moved", () => {
-    expect(fixRow(rows, 99)).toBe(6);
-    expect(fixRow(rows, 4)).toBe(5);
+    expect(fixRow(rows, 99)).toBe(7);
+    expect(fixRow(rows, 5)).toBe(6);
     expect(fixRow(rows, -3)).toBe(0);
     expect(fixRow([], 2)).toBe(0);
   });

@@ -79,9 +79,15 @@ def blocks(w: int, h: int, rgba: bytes, bw: int, bh: int) -> list[list[tuple[flo
     return out
 
 
+def recorded_args(replay: Path) -> list[str]:
+    """What the replay was recorded with that playback needs too (its metadata.txt): --demo."""
+    meta = replay.parent / "metadata.txt"
+    return ["--demo"] if meta.is_file() and " --demo" in meta.read_text(errors="replace") else []
+
+
 def run(exe: Path, replay: Path, out: Path, frames: str, scale: int, extra: list[str], timeout: int) -> str:
     command = [str(exe), "--replay", str(replay.resolve()), "--replay-bypass-header", "--replay-fast", "--crt", "off",
-               "--render-scale", str(scale), "--frame-dump-at", frames, "--frame-dump-dir", str(out.resolve()), *extra]
+               "--render-scale", str(scale), "--frame-dump-at", frames, "--frame-dump-dir", str(out.resolve()), *recorded_args(replay), *extra]
     done = subprocess.run(command, cwd=exe.parent, capture_output=True, text=True, errors="replace", timeout=timeout)
     return done.stdout + done.stderr
 

@@ -10,7 +10,7 @@ game) and are never committed.
     python3 tools/replay_check.py --replays D:/ctr/replays --exe build/ctr_native
     python3 tools/replay_check.py --realtime            # at PS1 speed (to watch, or to measure pacing)
 
-Each run uses --replay-bypass-header (a replay records the build that made it; a newer build is what this checks) and
+Each run uses --replay-bypass-header (plus --demo when the replay was recorded with it) (a replay records the build that made it; a newer build is what this checks) and
 --replay-fast (VBlanks as fast as the host runs; game time stays the replay's). A sanitizer build's reports
 (AddressSanitizer, LeakSanitizer, UBSan) fail the run too. Exit 0 = every replay finished with no divergence.
 """
@@ -44,8 +44,15 @@ def default_exe() -> Path:
     return ROOT / "build" / ("ctr_native.exe" if os.name == "nt" else "ctr_native")
 
 
+def recorded_args(replay: Path) -> list[str]:
+    """What the replay was recorded with that playback needs too (its metadata.txt): --demo."""
+    meta = replay.parent / "metadata.txt"
+    return ["--demo"] if meta.is_file() and " --demo" in meta.read_text(errors="replace") else []
+
+
 def run_one(exe: Path, replay: Path, fast: bool, timeout: int, extra: list[str]) -> dict:
-    command = [str(exe), "--replay", str(replay), "--replay-bypass-header", *(["--replay-fast"] if fast else []), *extra]
+    command = [str(exe), "--replay", str(replay), "--replay-bypass-header", *(["--replay-fast"] if fast else []),
+               *recorded_args(replay), *extra]
     started = time.monotonic()
     env = dict(os.environ)
     # LeakSanitizer runs on Linux only: Windows ASan refuses detect_leaks ("not supported on this platform").

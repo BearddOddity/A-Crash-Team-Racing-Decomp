@@ -17,6 +17,9 @@ struct MenuRow;
 struct MenuRow *NativeExtras_MainMenuRows(struct MenuRow *rows, int scrapbook);
 void NativeExtras_Quit(void);
 
+// --demo: on the main menu, once, the demo race's countdown runs out now and the Oxide intro counts as seen.
+void NativeExtras_DemoNow(void);
+
 // The race camera's distance to the screen (the GTE's H) for the field of view picked: the PS1's 90 degrees
 // gives h back. Every reader of the view's H (projection, frustum, skids, effects) then agrees on it.
 int NativeExtras_DistanceToScreen(int h);

@@ -46,6 +46,7 @@ void NativeConfig_SetDefaults(struct NativeConfig *config)
 	config->unlockAll = 0;
 	config->cheats = 0;
 	config->quitInMenu = 1;
+	config->demo = 0;
 	config->fov = NATIVE_CONFIG_FOV_DEFAULT;
 	config->cameraDistance = 100;
 	config->mods[0] = '\0';
@@ -562,6 +563,10 @@ void NativeConfig_ApplyArgs(struct NativeConfig *config, int argc, char **argv)
 		else if (strcmp(arg, "--skip-intro") == 0)
 		{
 			config->skipIntro = 1;
+		}
+		else if (strcmp(arg, "--demo") == 0)
+		{
+			config->demo = 1;
 		}
 		else if ((strcmp(arg, "--no-extras") == 0) || (strcmp(arg, "--record") == 0) || (strcmp(arg, "--replay") == 0))
 		{
