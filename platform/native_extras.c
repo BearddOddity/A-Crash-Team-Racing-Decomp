@@ -78,15 +78,19 @@ struct MenuRow *NativeExtras_MainMenuRows(struct MenuRow *rows, int scrapbook)
 	return scrapbook ? s_mainMenuQuitScrapbook : s_mainMenuQuitBasic;
 }
 
+static int s_demoNext; // 1: the title screen starts the next demo race at once
+
 void NativeExtras_DemoNow(void)
 {
 	static int s_demoStarted;
 
-	if ((g_nativeConfig.demo == 0) || s_demoStarted)
+	// Once at start, and again each time the playground left the demo race for its next one.
+	if ((g_nativeConfig.demo == 0) || (s_demoStarted && !s_demoNext))
 	{
 		return;
 	}
 	s_demoStarted = 1;
+	s_demoNext = 0;
 	GAME_TRACKER->boolSeenOxideIntro = 1;
 	GAME_TRACKER->demoCountdownTimer = 1;
 }
@@ -101,7 +105,6 @@ void NativeExtras_DemoNow(void)
 
 static int s_demoOn;      // playground on: no 60 second cut, the next track follows each race
 static int s_demoTrack = -1;
-static int s_demoRacers;  // the first racer of the line-up, as the game's demo counter picks them
 static int s_demoAction;
 static int s_demoFollow;  // the racer the camera follows (gGT->drivers index)
 static int s_demoFrames;
@@ -115,16 +118,16 @@ void NativeExtras_DemoAction(int action)
 	}
 }
 
-static void NativeExtras_DemoLoad(int track, int racers)
+// The next demo race: the game's own way out of a demo (back to the title, as its 60 second cut does) and the
+// title's own way in (MM_Title.c picks the racers, NativeExtras_DemoTrack the track). A race track was once
+// loaded straight from the running race here, which the game never does from a demo: it crashed (bad model
+// pointers in the next frame's texture cycling).
+static void NativeExtras_DemoLoad(int track)
 {
 	s_demoTrack = ((track % NATIVE_DEMO_TRACKS) + NATIVE_DEMO_TRACKS) % NATIVE_DEMO_TRACKS;
-	s_demoRacers = racers;
-	for (int i = 0; i < NATIVE_DEMO_RACERS; i++)
-	{
-		GAME_CHARACTER_IDS[i] = (s16)((racers + i) & (NATIVE_DEMO_RACERS - 1));
-	}
-	GAME_TRACKER->numPlyrNextGame = 1;
-	MainRaceTrack_RequestLoad((s16)s_demoTrack);
+	s_demoNext = 1;
+	// the demo's countdown runs out this frame (game/MAIN/MainMain.c)
+	GAME_TRACKER->demoCountdownTimer = 1;
 }
 
 s16 NativeExtras_DemoTrack(s16 levelID)
@@ -134,7 +137,6 @@ s16 NativeExtras_DemoTrack(s16 levelID)
 		return levelID;
 	}
 	s_demoOn |= g_nativeConfig.demoLoop;
-	s_demoRacers = GAME_CHARACTER_IDS[0];
 	if ((s_demoTrack < 0) && (g_nativeConfig.demoTrack >= 0) && (g_nativeConfig.demoTrack < NATIVE_DEMO_TRACKS))
 	{
 		s_demoTrack = g_nativeConfig.demoTrack;
@@ -168,11 +170,11 @@ void NativeExtras_DemoFrame(void)
 	{
 	case NATIVE_DEMO_NEXT_TRACK:
 	case NATIVE_DEMO_PREV_TRACK:
-		NativeExtras_DemoLoad(s_demoTrack + ((action == NATIVE_DEMO_NEXT_TRACK) ? 1 : -1), s_demoRacers + 1);
+		NativeExtras_DemoLoad(s_demoTrack + ((action == NATIVE_DEMO_NEXT_TRACK) ? 1 : -1));
 		s_demoFrames = s_demoEndFrames = s_demoFollow = 0;
 		return;
 	case NATIVE_DEMO_NEW_RACERS:
-		NativeExtras_DemoLoad(s_demoTrack, s_demoRacers + 1);
+		NativeExtras_DemoLoad(s_demoTrack); // the title picks the next line-up
 		s_demoFrames = s_demoEndFrames = s_demoFollow = 0;
 		return;
 	case NATIVE_DEMO_NEXT_RACER:
@@ -215,7 +217,7 @@ void NativeExtras_DemoFrame(void)
 	}
 	if ((s_demoEndFrames > NATIVE_DEMO_END_FRAMES) || (s_demoFrames > NATIVE_DEMO_MAX_FRAMES))
 	{
-		NativeExtras_DemoLoad(s_demoTrack + 1, s_demoRacers + 1);
+		NativeExtras_DemoLoad(s_demoTrack + 1);
 		s_demoFrames = s_demoEndFrames = s_demoFollow = 0;
 		return;
 	}

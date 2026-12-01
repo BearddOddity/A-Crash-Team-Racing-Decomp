@@ -118,7 +118,8 @@ with no driving needed: the replay to check every visual change against. The too
 
 **Demo playground.** In a `--demo` game, keys turn the demo into a test ground for the AI and the tracks, with
 nobody driving. Nothing changes until one is pressed. Then the 60 second cut is off: each race runs to its end and
-the next track follows, with the next line-up of racers. Pad buttons still leave the demo, as on the PS1.
+the next track follows, with the next line-up of racers. Each new race goes the game's own way: back through the
+title screen for a moment, then the demo race, as the 60 second cut does. Pad buttons still leave the demo, as on the PS1.
 
 | Key | Does |
 | --- | --- |
