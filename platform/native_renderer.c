@@ -631,11 +631,12 @@ internal void NativeRenderer_BindMainRenderTarget(void)
 
 	int targetW = width * NativeRenderer_GetRenderScale();
 	int targetH = height * NativeRenderer_GetRenderScale();
-	if (g_nativeConfig.renderScale == 0)
+	if ((g_nativeConfig.renderScale == 0) || NativeRenderer_HdAtScreenSize())
 	{
-		// Native: as many pixels as the frame covers on the screen, never fewer than the PS1's.
-		targetW = (s_presentViewport.w > width) ? s_presentViewport.w : width;
-		targetH = (s_presentViewport.h > height) ? s_presentViewport.h : height;
+		// Native: as many pixels as the frame covers on the screen, never fewer than the PS1's (or the render
+		// scale's, when it gives more).
+		targetW = (s_presentViewport.w > targetW) ? s_presentViewport.w : targetW;
+		targetH = (s_presentViewport.h > targetH) ? s_presentViewport.h : targetH;
 	}
 	NativeRenderer_EnsureRenderTarget(&s_mainRenderTarget, targetW, targetH);
 	glBindFramebuffer(GL_FRAMEBUFFER, s_mainRenderTarget.framebuffer);
@@ -648,9 +649,16 @@ int NativeRenderer_GetRenderScale(void)
 	return g_nativeConfig.renderScale > 1 ? g_nativeConfig.renderScale : 1;
 }
 
+// HD text and HD assets are drawn at the screen's own size whatever the render scale: drawn into a smaller frame
+// and blown up to the window, they would be pixelated again, the more the bigger the screen.
+int NativeRenderer_HdAtScreenSize(void)
+{
+	return g_nativeConfig.hdText || g_nativeConfig.hdAssets;
+}
+
 int NativeRenderer_UsesMainTarget(void)
 {
-	return (g_nativeConfig.renderScale > 1) || (g_nativeConfig.renderScale == 0);
+	return (g_nativeConfig.renderScale > 1) || (g_nativeConfig.renderScale == 0) || NativeRenderer_HdAtScreenSize();
 }
 
 internal void NativeRenderer_DrawVRAMRegion(int x, int y, int width, int height)

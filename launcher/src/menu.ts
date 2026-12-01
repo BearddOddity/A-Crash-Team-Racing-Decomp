@@ -281,7 +281,7 @@ export function settingsRows(v: View, tab: number): Row[] {
       toggle("precise_vertices", "NO VERTEX WOBBLE", s, "Keeps every 3D point where it really is. The PlayStation rounded each one to a whole pixel, so walls and karts shook as they moved."),
       toggle("perspective_textures", "NO TEXTURE WARPING", s, "Lays textures on in perspective. The PlayStation laid them flat on the screen, so the road and walls bent as you drove past."),
       toggle("hd_skins", "HD SKINS", s, "Skins that come with a high-detail model (model_hd.glb) are drawn with it: more polygons and full-size textures. Off draws every skin as the PlayStation model it has."),
-      toggle("hd_text", "HD TEXT", s, "The game's own letters rebuilt smooth at your resolution: the same shapes, colours and outline as the PlayStation's, without the square pixels. Separate from HD assets. The launcher's menus use them too once the game has run."),
+      toggle("hd_text", "HD TEXT", s, "The game's own letters rebuilt smooth and drawn at your screen's full size (the 3D too, whatever the internal resolution): the same shapes, colours and outline as the PlayStation's, without the square pixels. Separate from HD assets. The launcher's menus use them too once the game has run."),
       fontRow(v),
       toggle("hd_assets", "HD ASSETS", s, "The HUD's art (racer portraits, place numbers, icons) rebuilt smooth from your disc's own pixels. Separate from HD text. Off draws them as the PlayStation did."),
       {
