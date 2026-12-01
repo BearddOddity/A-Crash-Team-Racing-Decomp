@@ -68,6 +68,11 @@ struct NativeConfig
 	// --demo (the launcher's DEMO MODE): the title screen's demo race starts as soon as the main menu is up, with
 	// no 30 second wait and no Oxide intro first. Command line only, never saved; recorded with a replay.
 	int demo;
+	// With --demo: the demo playground (platform/native_extras.c). --demo-loop starts it on: no 60 second cut, each
+	// race runs to the end and the next track follows. --demo-track N (0-17, the game's level order) races there
+	// first; -1 keeps the game's own pick. Command line only, never saved.
+	int demoLoop;
+	int demoTrack;
 
 	// Camera (Display tab). The race camera's horizontal field of view in degrees for one player, the PS1's
 	// 90 by default (split screen views scale with it), and its distance behind the kart in percent.
