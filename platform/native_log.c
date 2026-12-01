@@ -3,6 +3,7 @@
 #include <macros.h>
 
 #include <stdarg.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -73,8 +74,43 @@ const char *Platform_LogGetPath(void)
 	return s_logPath;
 }
 
+#ifdef _WIN32
+// A crash writes where it happened to the log, as offsets into the exe: llvm-symbolizer --obj=ctr_native.exe
+// 0x400000+offset (the exe's base) names the line. Without it a crash left the log just stopping.
+internal LONG WINAPI Platform_LogCrash(EXCEPTION_POINTERS *info)
+{
+	const EXCEPTION_RECORD *rec = info->ExceptionRecord;
+	const uintptr_t base = (uintptr_t)GetModuleHandleA(NULL);
+	const uintptr_t at = (uintptr_t)rec->ExceptionAddress;
+	void *frames[24];
+	const USHORT count = RtlCaptureStackBackTrace(0, 24, frames, NULL);
+
+	Platform_Log("[CTR Native] CRASH: exception 0x%08lx at exe+0x%lx (base 0x%lx)", (unsigned long)rec->ExceptionCode,
+	             (unsigned long)(at - base), (unsigned long)base);
+	if ((rec->ExceptionCode == EXCEPTION_ACCESS_VIOLATION) && (rec->NumberParameters >= 2))
+	{
+		Platform_Log(", %s 0x%08lx", rec->ExceptionInformation[0] ? "writing" : "reading", (unsigned long)rec->ExceptionInformation[1]);
+	}
+	Platform_Log("\n[CTR Native] CRASH: calls (exe offsets):");
+	for (USHORT i = 0; i < count; i++)
+	{
+		const uintptr_t f = (uintptr_t)frames[i];
+		if ((f > base) && (f - base < 0x4000000))
+		{
+			Platform_Log(" 0x%lx", (unsigned long)(f - base));
+		}
+	}
+	Platform_Log("\n");
+	return EXCEPTION_CONTINUE_SEARCH;
+}
+#endif
+
 void Platform_LogInit(const char *appName)
 {
+#ifdef _WIN32
+	SetUnhandledExceptionFilter(Platform_LogCrash);
+#endif
+
 	if (s_logPath[0] == '\0')
 	{
 		int written = snprintf(s_logPath, sizeof(s_logPath), "%s.log", appName);
