@@ -187,7 +187,7 @@ function fontRow(v: View): Row {
   let hint: string;
   if (missing) hint = `fonts\\${font} is not there any more, so each letter keeps its own shape. Left or right picks another.`;
   else if (font !== "") hint = `Letters whose shape fonts\\${font} matches take its smooth curves; the rest keep their own. Your disc's letters still decide the look.`;
-  else if (v.fonts_found.length === 0) hint = "Optional: a .ttf or .otf in the fonts folder (such as Crash-a-like) makes the rebuilt letters' curves smoother still, where its letters match the game's.";
+  else if (v.fonts_found.length === 0) hint = "Built in: Crash-a-Like's traced letters. Optional: put another .ttf or .otf in the fonts folder to use its letters instead.";
   else hint = "None: each letter rebuilt from its own shape. Left and right pick a font from your fonts folder to guide the curves.";
   return { id: "font", kind: "choice", label: "GUIDE FONT", value: missing ? "MISSING" : fontLabel(font), enabled: s.hd_text, hint };
 }
@@ -283,7 +283,7 @@ export function settingsRows(v: View, tab: number): Row[] {
         kind: "action",
         label: "OPEN FONTS FOLDER",
         enabled: true,
-        hint: "Put a .ttf or .otf font in here, then pick it under Guide font. No font comes with the game: use one you are allowed to, such as a free one from dafont.com.",
+        hint: "Put a .ttf or .otf font in here, then pick it under Guide font. Without one, the built-in traced Crash-a-Like letters are used.",
       },
     );
   } else if (tab === 3) {

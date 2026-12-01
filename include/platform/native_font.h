@@ -3,14 +3,13 @@
 
 // HD text (Graphics > HD text, off by default): the disc's own letters rebuilt at NATIVE_FONT_K times their size,
 // so they look as they do on the PlayStation, the same shapes, colours and outline, only with smooth edges
-// instead of square pixels. Nothing is shipped: every letter is read from the game's VRAM as the disc loaded it.
+// instead of square pixels. Every letter is read from the game's VRAM as the disc loaded it.
 //
-// How a letter is rebuilt (NativeFont_Rebuild): each colour of the icon is a layer; every high-resolution pixel
-// takes the colour whose texels weigh most around it (a small Gaussian over the 5 x 5 texels near it), and its
-// alpha is how much of that weight is not transparent. Stair-steps become smooth curves, 1-texel strokes stay.
-// With a guide font (the player's own .ttf/.otf in fonts\, e.g. "Crash-a-like"), a letter whose shape the guide's
-// glyph matches (fitted to the letter's fill, NATIVE_FONT_GUIDE_MIN of it shared) takes the guide's curves for its
-// fill and its outline, the outline as thick as the disc letter's; any other keeps its own.
+// How a letter is rebuilt (NativeFont_Rebuild): its colour map is scaled 2x three times (Scale2x/EPX), which turns
+// stair-steps into slopes and keeps corners and 1-texel strokes, then given a soft alpha edge for the filtered atlas.
+// Every letter (0x21..0x7e) takes a guide's vector curves: the player's own .ttf/.otf in fonts\ when one is picked
+// and has it, else Crash-a-Like's letters traced into platform/native_font_traced.inc (tools/fonts/trace_guide.py), fitted to the disc letter's fill, in the letter's face colour with an outline as thick as the
+// disc's; button symbols, kana and the HUD's icons keep their own.
 //
 // Generic on purpose: any 2D icon (the HUD's, later) is rebuilt the same way, without a guide.
 //
@@ -30,7 +29,6 @@
 #define NATIVE_FONT_FIRST      0x21
 #define NATIVE_FONT_LAST       0x7e
 #define NATIVE_FONT_MAX_BYTES  (32u << 20) // a guide font file bigger than this is not read
-#define NATIVE_FONT_GUIDE_MIN  0.60f       // the share of the disc letter's fill a guide glyph must cover (IoU)
 
 // A rebuilt icon's pixels: ((w + 2 * MARGIN) * K) x ((h + 2 * MARGIN) * K), RGBA, alpha 128 at the edge.
 #define NATIVE_FONT_REBUILT_W(w) (((w) + 2 * NATIVE_FONT_MARGIN) * NATIVE_FONT_K)

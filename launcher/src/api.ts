@@ -73,7 +73,7 @@ export interface Settings {
   costume_pick: boolean;
   /** HD text: the game's own letters rebuilt smooth at a high resolution */
   hd_text: boolean;
-  /** HD text's guide font: a font file in the data folder's fonts\ whose curves the letters take where they match; "" = none */
+  /** HD text's guide font: a font file in the data folder's fonts\ whose curves the letters take; "" = the built-in traced Crash-a-Like */
   font: string;
 }
 
