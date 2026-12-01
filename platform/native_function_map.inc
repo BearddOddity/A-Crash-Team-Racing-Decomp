@@ -1,6 +1,6 @@
 // Written by tools/gen_function_map.py from the game's sources: run it again after adding or removing a
 // function (tools/check.py says when). One line per game function: FNV-1a hash of its name, its name.
-// 2200 functions, sorted by hash.
+// 2201 functions, sorted by hash.
 NATIVE_FUNCTION_ID(0x00304e3au, BOTS_Adv_CopySpawnOrder)
 NATIVE_FUNCTION_ID(0x003c58b6u, RenderBucket_LoadSpecialMirroredRTPS)
 NATIVE_FUNCTION_ID(0x003d3cf9u, MEMCARD_CloseFile)
@@ -385,6 +385,7 @@ NATIVE_FUNCTION_ID(0x2afd1519u, Bank_DestroyAll)
 NATIVE_FUNCTION_ID(0x2b0a7a0fu, RB_Fireball_LInB)
 NATIVE_FUNCTION_ID(0x2b31119au, CollMoved_PlayerSearch_StepVelocity)
 NATIVE_FUNCTION_ID(0x2b5aef95u, COLL_MOVED_PlayerSearch)
+NATIVE_FUNCTION_ID(0x2b83386eu, DecalHUD_NativeIcon)
 NATIVE_FUNCTION_ID(0x2b90382cu, RECTMENU_DrawFullRect)
 NATIVE_FUNCTION_ID(0x2b92ac83u, CAM_StartOfRace)
 NATIVE_FUNCTION_ID(0x2be7aa0bu, SelectProfile_MemcardProfile)
