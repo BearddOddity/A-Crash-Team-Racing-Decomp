@@ -22,7 +22,17 @@ int NativeRenderer_GetRenderScale(void);
 // 1 when the 3D is drawn to a target bigger than the PS1's own (render_scale 2-8, or native).
 int NativeRenderer_UsesMainTarget(void);
 // 1 while HD text or HD assets is on: the frame is then drawn at least at the screen's size (render scale native).
+// Not with the HUD overlay: the HUD is then drawn at the screen's size on its own and the 3D keeps its scale.
 int NativeRenderer_HdAtScreenSize(void);
+// HUD overlay ([graphics] hud_overlay): 1 while on. The GPU draws each HUD split (one it reached through the UI OT)
+// a second time into the overlay: NativeRenderer_HudOverlayStartFrame before the frame's first one is drawn,
+// then NativeRenderer_BeginHudOverlayDraw (0: not drawn there), NativeRenderer_SetHudOverlayBlendMode for its
+// blend, NativeRenderer_EndHudOverlayDraw.
+int NativeRenderer_HudOverlayOn(void);
+void NativeRenderer_HudOverlayStartFrame(void);
+int NativeRenderer_BeginHudOverlayDraw(BlendMode blendMode, const RECT16 *clip, const DISPENV *displayEnv);
+void NativeRenderer_SetHudOverlayBlendMode(BlendMode blendMode);
+void NativeRenderer_EndHudOverlayDraw(int psxDrawMaskSet);
 void NativeRenderer_PresentMainTarget(void);
 void NativeRenderer_SaveVRAM(const char *outputFileName, int x, int y, int width, int height, int readFromFramebuffer);
 void NativeRenderer_Clear(int x, int y, int w, int h, u8 r, u8 g, u8 b);

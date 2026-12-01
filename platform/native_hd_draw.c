@@ -110,7 +110,7 @@ internal void NativeHdDraw_Split(TextureID texture)
 
 	if ((s_gpu.splitIndex > 0) && (cur->texFormat == TF_HD_RGBA) && (cur->textureId == texture) && (cur->drawPrimMode == s_gpu.drawPrimMode) &&
 	    (cur->psxDrawMaskSet == s_gpu.psxDrawMaskSet) && (memcmp(&cur->drawenv.clip, &activeDrawEnv.clip, sizeof(cur->drawenv.clip)) == 0) &&
-	    (cur->drawenv.dfe == activeDrawEnv.dfe))
+	    (cur->drawenv.dfe == activeDrawEnv.dfe) && (cur->hudOverlay == s_gpu.hudOverlay))
 	{
 		return;
 	}
@@ -127,6 +127,7 @@ internal void NativeHdDraw_Split(TextureID texture)
 	split->textureId = texture;
 	split->drawPrimMode = s_gpu.drawPrimMode;
 	split->psxDrawMaskSet = s_gpu.psxDrawMaskSet;
+	split->hudOverlay = s_gpu.hudOverlay;
 	split->drawenv = activeDrawEnv;
 	split->dispenv = activeDispEnv;
 	split->debugText = "HD skin";

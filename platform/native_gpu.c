@@ -88,6 +88,8 @@ typedef struct
 	bool psxTexturedSemiTrans;
 	bool psxTextureOutputSTP;
 	bool psxDrawMaskSet;
+	// HUD overlay (NativeRenderer_HudOverlayOn): drawn into the overlay too.
+	bool hudOverlay;
 
 	u16 startVertex;
 	u16 numVerts;
@@ -107,6 +109,7 @@ typedef struct
 	int drawPrimMode;
 	bool psxDrawMaskSet;
 	bool framebufferFeedbackRunActive;
+	bool hudOverlay; // the packets parsed now are the HUD's and the HUD overlay is on
 
 	GrVertex vertexBuffer[MAX_VERTEX_BUFFER_SIZE];
 	GPUDrawSplit splits[MAX_DRAW_SPLITS];
@@ -146,6 +149,7 @@ void ClearSplits(void)
 	s_gpu.splits[0].psxTexturedSemiTrans = false;
 	s_gpu.splits[0].psxTextureOutputSTP = false;
 	s_gpu.splits[0].psxDrawMaskSet = false;
+	s_gpu.splits[0].hudOverlay = false;
 	s_gpu.framebufferFeedbackRunActive = false;
 }
 
@@ -959,7 +963,7 @@ internal void AddSplit(bool semiTrans, bool textured, bool framebufferFeedback)
 
 	// FIXME: compare drawing environment too?
 	if (!psxTexturedSemiTrans && curSplit->blendMode == blendMode && curSplit->texFormat == texFormat && curSplit->textureId == textureId &&
-	    curSplit->drawPrimMode == s_gpu.drawPrimMode && curSplit->psxTexturedSemiTrans == psxTexturedSemiTrans &&
+	    curSplit->drawPrimMode == s_gpu.drawPrimMode && curSplit->psxTexturedSemiTrans == psxTexturedSemiTrans && curSplit->hudOverlay == s_gpu.hudOverlay &&
 	    curSplit->psxTextureOutputSTP == psxTextureOutputSTP && curSplit->psxDrawMaskSet == s_gpu.psxDrawMaskSet &&
 	    curSplit->drawenv.clip.x == activeDrawEnv.clip.x && curSplit->drawenv.clip.y == activeDrawEnv.clip.y &&
 	    curSplit->drawenv.clip.w == activeDrawEnv.clip.w && curSplit->drawenv.clip.h == activeDrawEnv.clip.h && curSplit->drawenv.dfe == activeDrawEnv.dfe &&
@@ -984,6 +988,7 @@ internal void AddSplit(bool semiTrans, bool textured, bool framebufferFeedback)
 	split->psxTexturedSemiTrans = psxTexturedSemiTrans;
 	split->psxTextureOutputSTP = psxTextureOutputSTP;
 	split->psxDrawMaskSet = s_gpu.psxDrawMaskSet;
+	split->hudOverlay = s_gpu.hudOverlay;
 	split->drawenv = activeDrawEnv;
 	split->dispenv = activeDispEnv;
 	split->debugText = s_gpu.currentSplitDebugText;
@@ -993,6 +998,32 @@ internal void AddSplit(bool semiTrans, bool textured, bool framebufferFeedback)
 
 	split->startVertex = s_gpu.vertexIndex;
 	split->numVerts = 0;
+}
+
+internal void DrawSplitTriangles(const GPUDrawSplit *split, void (*setBlendMode)(BlendMode))
+{
+	if (split->psxTexturedSemiTrans)
+	{
+		// NOTE(aalhendi): CTR native renderer divergence from upstream PsyCross.
+		// PS1 textured ABE only blends texels whose sampled 16-bit color has STP
+		// set; non-STP texels remain opaque. Native split state is per draw,
+		// so draw this primitive-sized split twice with shader-side STP masks.
+		setBlendMode(BM_NONE);
+		NativeRenderer_SetPSXTextureSemiTransPass(1);
+		NativeRenderer_DrawTriangles(split->startVertex, split->numVerts / 3);
+
+		setBlendMode(split->blendMode);
+		NativeRenderer_SetPSXTextureSemiTransPass(2);
+		NativeRenderer_DrawTriangles(split->startVertex, split->numVerts / 3);
+
+		NativeRenderer_SetPSXTextureSemiTransPass(0);
+	}
+	else
+	{
+		setBlendMode(split->blendMode);
+		NativeRenderer_SetPSXTextureSemiTransPass(0);
+		NativeRenderer_DrawTriangles(split->startVertex, split->numVerts / 3);
+	}
 }
 
 void DrawSplit(const GPUDrawSplit *split)
@@ -1033,27 +1064,19 @@ void DrawSplit(const GPUDrawSplit *split)
 	NativeRenderer_SetOffscreenState(&split->drawenv.clip, !drawOnScreen);
 	NativeRenderer_SetProjection(&split->drawenv.clip, &split->dispenv, !drawOnScreen);
 
-	if (split->psxTexturedSemiTrans)
+	const bool hudOverlay = split->hudOverlay && drawOnScreen && NativeRenderer_HudOverlayOn();
+	if (hudOverlay)
 	{
-		// NOTE(aalhendi): CTR native renderer divergence from upstream PsyCross.
-		// PS1 textured ABE only blends texels whose sampled 16-bit color has STP
-		// set; non-STP texels remain opaque. Native split state is per draw,
-		// so draw this primitive-sized split twice with shader-side STP masks.
-		NativeRenderer_SetBlendMode(BM_NONE);
-		NativeRenderer_SetPSXTextureSemiTransPass(1);
-		NativeRenderer_DrawTriangles(split->startVertex, split->numVerts / 3);
-
-		NativeRenderer_SetBlendMode(split->blendMode);
-		NativeRenderer_SetPSXTextureSemiTransPass(2);
-		NativeRenderer_DrawTriangles(split->startVertex, split->numVerts / 3);
-
-		NativeRenderer_SetPSXTextureSemiTransPass(0);
+		NativeRenderer_HudOverlayStartFrame();
 	}
-	else
+
+	DrawSplitTriangles(split, NativeRenderer_SetBlendMode);
+
+	// The HUD overlay: the same draw again, into the overlay at the screen's size.
+	if (hudOverlay && NativeRenderer_BeginHudOverlayDraw(split->blendMode, &split->drawenv.clip, &split->dispenv))
 	{
-		NativeRenderer_SetBlendMode(split->blendMode);
-		NativeRenderer_SetPSXTextureSemiTransPass(0);
-		NativeRenderer_DrawTriangles(split->startVertex, split->numVerts / 3);
+		DrawSplitTriangles(split, NativeRenderer_SetHudOverlayBlendMode);
+		NativeRenderer_EndHudOverlayDraw(split->psxDrawMaskSet);
 	}
 
 	if (split->debugText)
@@ -1228,6 +1251,7 @@ void ParsePrimitivesLinkedList(u32 *p, int singlePrimitive)
 
 	// setup single primitive flag (needed for AddSplits)
 	s_gpu.drawPrimMode = singlePrimitive;
+	s_gpu.hudOverlay = false;
 
 	if (singlePrimitive)
 	{
@@ -1243,12 +1267,14 @@ void ParsePrimitivesLinkedList(u32 *p, int singlePrimitive)
 		u8 *basePacket = (u8 *)p;
 		// Render layers (platform/native_layers.h), only while one is hidden or tinted: once the walk reaches the
 		// HUD's own list (the first 6 entries of the frame's OT) everything after it is the HUD.
+		const int hudOverlay = NativeRenderer_HudOverlayOn();
 		const int layersActive = NativeLayers_Active() && (sdata != NULL) && (sdata->gGT != NULL);
+		const int findUi = (layersActive || hudOverlay) && (sdata != NULL) && (sdata->gGT != NULL);
 		int layersInUi = 0;
 		while (true)
 		{
 			const int tagLength = getlen(basePacket);
-			if (layersActive && !layersInUi)
+			if (findUi && !layersInUi)
 			{
 				for (int db = 0; db < 2; db++)
 				{
@@ -1258,6 +1284,7 @@ void ParsePrimitivesLinkedList(u32 *p, int singlePrimitive)
 						layersInUi = 1;
 					}
 				}
+				s_gpu.hudOverlay = hudOverlay && layersInUi;
 			}
 			int layerFirstVertex = s_gpu.vertexIndex;
 			const u32 layerClearCount = s_gpuClearCount;
@@ -1333,6 +1360,7 @@ void ParsePrimitivesLinkedList(u32 *p, int singlePrimitive)
 
 			basePacket = nextPacket;
 		}
+		s_gpu.hudOverlay = false;
 	}
 
 	NativePerf_EndScope(NATIVE_PERF_BUCKET_DRAW_OTAG_PARSE);
