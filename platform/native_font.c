@@ -318,7 +318,7 @@ static float NativeFont_CutArea(float a, float b)
 
 // One loop's corners (n of them) cut at its stairs into straight slopes, added to v. 0 when v is full. A cut takes
 // (or fills) at most `cut` of its corner's own texel.
-static int NativeFont_Smooth(const float *px, const float *py, int n, float cut, int straight, struct NativeFontVec *v)
+static int NativeFont_Smooth(const float *px, const float *py, int n, float cut, int straight, float round, struct NativeFontVec *v)
 {
 	static float ax[NATIVE_FONT_VEC_MAX], ay[NATIVE_FONT_VEC_MAX];
 	static unsigned char sharp[NATIVE_FONT_VEC_MAX], keep[NATIVE_FONT_VEC_MAX];
@@ -483,6 +483,34 @@ static int NativeFont_Smooth(const float *px, const float *py, int n, float cut,
 			m = k;
 		}
 	}
+	// Every bend, sharp corners too, softened by a small round (a quadratic curve reaching ound\ texels along
+	// each side, at most half of it): the letter keeps its shape and straight sides, with the soft, slightly
+	// rounded corners of Crash-a-Like's lettering instead of points.
+	if (round > 0.0f)
+	{
+		const int segs = 4;
+		if (v->points + m * (segs + 1) > NATIVE_FONT_VEC_MAX)
+		{
+			return 0;
+		}
+		for (int i = 0; i < m; i++)
+		{
+			const int p = (i + m - 1) % m, q = (i + 1) % m;
+			const float lp = sqrtf((ax[i] - ax[p]) * (ax[i] - ax[p]) + (ay[i] - ay[p]) * (ay[i] - ay[p]));
+			const float lq = sqrtf((ax[q] - ax[i]) * (ax[q] - ax[i]) + (ay[q] - ay[i]) * (ay[q] - ay[i]));
+			const float r = fminf(round, 0.5f * fminf(lp, lq));
+			const float x0 = ax[i] + (ax[p] - ax[i]) / fmaxf(lp, 1e-6f) * r, y0 = ay[i] + (ay[p] - ay[i]) / fmaxf(lp, 1e-6f) * r;
+			const float x2 = ax[i] + (ax[q] - ax[i]) / fmaxf(lq, 1e-6f) * r, y2 = ay[i] + (ay[q] - ay[i]) / fmaxf(lq, 1e-6f) * r;
+			for (int k = 0; k <= segs; k++)
+			{
+				const float t = (float)k / (float)segs, u = 1.0f - t;
+				v->x[v->points] = u * u * x0 + 2.0f * u * t * ax[i] + t * t * x2;
+				v->y[v->points++] = u * u * y0 + 2.0f * u * t * ay[i] + t * t * y2;
+			}
+		}
+		v->loopEnd[v->loops++] = v->points;
+		return v->loops <= NATIVE_FONT_VEC_MAX / 4;
+	}
 	if ((v->points + m > NATIVE_FONT_VEC_MAX) || (v->loops >= NATIVE_FONT_VEC_MAX / 4))
 	{
 		return 0;
@@ -646,12 +674,15 @@ static int NativeFont_Vectorize(const unsigned char *m, int pw, int ph, int trie
 		const int points = v->points, loops = v->loops;
 		int ok = 0;
 		// the deepest cut that keeps the loop 1:1 (tries of cuts[]); less where a 1-texel gap or stroke is cut from both sides
-		static const float cuts[][2] = {{0.3f, 1.0f}, {0.3f, 0.0f}, {0.15f, 1.0f}, {0.15f, 0.0f}, {0.08f, 0.0f}};
+		// (cut, straighten, round), softest first
+		static const float cuts[][3] = {{0.3f, 1.0f, 0.6f}, {0.3f, 1.0f, 0.4f},  {0.3f, 1.0f, 0.25f}, {0.3f, 1.0f, 0.0f}, {0.3f, 0.0f, 0.25f},
+		                                {0.3f, 0.0f, 0.0f}, {0.15f, 1.0f, 0.0f}, {0.15f, 0.0f, 0.0f}, {0.08f, 0.0f, 0.0f}};
 		for (int c = 0; (c < tries) && !ok; c++)
 		{
 			v->points = points;
 			v->loops = loops;
-			ok = NativeFont_Smooth(raw.x + s, raw.y + s, n, cuts[c][0], (int)cuts[c][1], v) && NativeFont_OneToOne(raw.x + s, raw.y + s, n, v, points);
+			ok = NativeFont_Smooth(raw.x + s, raw.y + s, n, cuts[c][0], (int)cuts[c][1], cuts[c][2], v) &&
+			     NativeFont_OneToOne(raw.x + s, raw.y + s, n, v, points);
 		}
 		if (ok && (contours > 0) && (pulls[*pick] > 0.0f))
 		{
@@ -1396,8 +1427,8 @@ int NativeFont_Rebuild(const unsigned char *src, int w, int h, int guideChar, un
 			{
 				// again at the smaller pull a later loop needed, till one pass needs none
 				before = pick;
-				fits = NativeFont_Vectorize(a, pw, ph, 5, traced, faceEdge + thickness, pulls, &pick, &silhouette) &&
-				       NativeFont_Vectorize(face, pw, ph, 5, traced, faceEdge, pulls, &pick, &faceVec);
+				fits = NativeFont_Vectorize(a, pw, ph, 9, traced, faceEdge + thickness, pulls, &pick, &silhouette) &&
+				       NativeFont_Vectorize(face, pw, ph, 9, traced, faceEdge, pulls, &pick, &faceVec);
 			} while (fits && (pick != before));
 			if (!fits)
 			{
