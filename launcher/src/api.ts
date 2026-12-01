@@ -189,7 +189,8 @@ export interface Backend {
   chooseDisc(path: string): Promise<View>;
   setCover(path: string): Promise<View>;
   saveSettings(settings: Settings): Promise<View>;
-  start(play: boolean, clean: boolean): Promise<void>;
+  /** demo: the game starts its title screen's demo race at once */
+  start(play: boolean, clean: boolean, demo?: boolean): Promise<void>;
   cancel(): Promise<void>;
   showLog(): Promise<void>;
   openMods(): Promise<View>;
@@ -221,7 +222,7 @@ function tauriBackend(): Backend {
     chooseDisc: (path) => invoke<View>("choose_disc", { path }),
     setCover: (path) => invoke<View>("set_cover", { path }),
     saveSettings: (settings) => invoke<View>("save_settings", { settings }),
-    start: (play, clean) => invoke<void>("start", { play, clean }),
+    start: (play, clean, demo = false) => invoke<void>("start", { play, clean, demo }),
     cancel: () => invoke<void>("cancel"),
     showLog: () => invoke<void>("show_log"),
     openMods: () => invoke<View>("open_mods"),

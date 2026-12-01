@@ -65,6 +65,9 @@ struct NativeConfig
 	// A QUIT row at the foot of the title screen's main menu that closes the game, as closing its window does.
 	// PC only, and on by default (it changes no race or menu the PS1 has: the row is added below them).
 	int quitInMenu;
+	// --demo (the launcher's DEMO MODE): the title screen's demo race starts as soon as the main menu is up, with
+	// no 30 second wait and no Oxide intro first. Command line only, never saved; recorded with a replay.
+	int demo;
 
 	// Camera (Display tab). The race camera's horizontal field of view in degrees for one player, the PS1's
 	// 90 by default (split screen views scale with it), and its distance behind the kart in percent.

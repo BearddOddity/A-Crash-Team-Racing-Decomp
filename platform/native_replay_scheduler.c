@@ -6,6 +6,7 @@
 #include "platform/native_audio.h"
 #include "platform/native_checkpoint.h"
 #include "platform/native_checkpoint_file.h"
+#include "platform/native_config.h"
 #include "platform/native_input.h"
 #include "platform/native_log.h"
 #include "platform/native_memcard.h"
@@ -721,7 +722,8 @@ internal void NativeReplayScheduler_WriteReportMetadata(s32 finalMetadata)
 	fprintf(file, "memcard_seed_path=%s\n", s_reportMemcardSeedPath != NULL ? s_reportMemcardSeedPath : "");
 	fprintf(file, "memcard_recording_path=%s\n", s_reportMemcardRecordingPath != NULL ? s_reportMemcardRecordingPath : "");
 	fprintf(file, "log_path=%s\n", Platform_LogGetPath());
-	fprintf(file, "playback_command=build/ctr_native --replay \"%s\"\n", s_reportReplayPath != NULL ? s_reportReplayPath : "");
+	fprintf(file, "playback_command=build/ctr_native --replay \"%s\"%s\n", s_reportReplayPath != NULL ? s_reportReplayPath : "",
+	        g_nativeConfig.demo ? " --demo" : "");
 	fclose(file);
 }
 

@@ -325,7 +325,7 @@ impl Worker {
         self.shared.cancel.load(Ordering::SeqCst)
     }
 
-    pub fn run(mut self, play: bool, clean: bool) {
+    pub fn run(mut self, play: bool, clean: bool, demo: bool) {
         let mut ok = true;
         if play {
             ok = self.place_disc();
@@ -334,7 +334,7 @@ impl Worker {
             ok = self.build_game(clean);
         }
         if ok && !self.cancelled() && play {
-            ok = self.launch_game();
+            ok = self.launch_game(demo);
         } else if ok && !self.cancelled() {
             self.status("The game is rebuilt");
             self.detail("Press Play to start it.");
@@ -699,7 +699,8 @@ impl Worker {
         }
     }
 
-    fn launch_game(&mut self) -> bool {
+    /// `demo`: the game starts its title screen's demo race at once (`--demo`).
+    fn launch_game(&mut self, demo: bool) -> bool {
         let paths = self.shared.paths.clone();
         let Some(exe) = paths.game_exe() else {
             self.status("ctr_native.exe was not found");
@@ -724,6 +725,9 @@ impl Worker {
         let log = fs::File::create(&paths.game_log).ok();
         let mut cmd = Command::new(&exe);
         cmd.arg("--config").arg(&paths.game_ini).current_dir(exe.parent().unwrap_or(Path::new(".")));
+        if demo {
+            cmd.arg("--demo");
+        }
         cmd.stdin(Stdio::null());
         match log.as_ref().and_then(|f| Some((f.try_clone().ok()?, f.try_clone().ok()?))) {
             Some((out, err)) => {

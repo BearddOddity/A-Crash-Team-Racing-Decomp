@@ -631,11 +631,12 @@ internal void NativeRenderer_BindMainRenderTarget(void)
 
 	int targetW = width * NativeRenderer_GetRenderScale();
 	int targetH = height * NativeRenderer_GetRenderScale();
-	if (g_nativeConfig.renderScale == 0)
+	if ((g_nativeConfig.renderScale == 0) || NativeRenderer_HdAtScreenSize())
 	{
-		// Native: as many pixels as the frame covers on the screen, never fewer than the PS1's.
-		targetW = (s_presentViewport.w > width) ? s_presentViewport.w : width;
-		targetH = (s_presentViewport.h > height) ? s_presentViewport.h : height;
+		// Native: as many pixels as the frame covers on the screen, never fewer than the PS1's (or the render
+		// scale's, when it gives more).
+		targetW = (s_presentViewport.w > targetW) ? s_presentViewport.w : targetW;
+		targetH = (s_presentViewport.h > targetH) ? s_presentViewport.h : targetH;
 	}
 	NativeRenderer_EnsureRenderTarget(&s_mainRenderTarget, targetW, targetH);
 	glBindFramebuffer(GL_FRAMEBUFFER, s_mainRenderTarget.framebuffer);
@@ -648,9 +649,16 @@ int NativeRenderer_GetRenderScale(void)
 	return g_nativeConfig.renderScale > 1 ? g_nativeConfig.renderScale : 1;
 }
 
+// HD text and HD assets are drawn at the screen's own size whatever the render scale: drawn into a smaller frame
+// and blown up to the window, they would be pixelated again, the more the bigger the screen.
+int NativeRenderer_HdAtScreenSize(void)
+{
+	return g_nativeConfig.hdText || g_nativeConfig.hdAssets;
+}
+
 int NativeRenderer_UsesMainTarget(void)
 {
-	return (g_nativeConfig.renderScale > 1) || (g_nativeConfig.renderScale == 0);
+	return (g_nativeConfig.renderScale > 1) || (g_nativeConfig.renderScale == 0) || NativeRenderer_HdAtScreenSize();
 }
 
 internal void NativeRenderer_DrawVRAMRegion(int x, int y, int width, int height)
@@ -2882,8 +2890,48 @@ void NativeRenderer_PresentVRAMDisplay(void)
 	NativeRenderer_PresentVRAMRect(activeDispEnv.disp.x, activeDispEnv.disp.y, activeDispEnv.disp.w, activeDispEnv.disp.h);
 }
 
+#if defined(CTR_INTERNAL)
+int NativeRenderer_ReadPresented(u8 **rgba, int *w, int *h)
+{
+	const int vw = s_presentViewport.w, vh = s_presentViewport.h;
+	u8 *pixels;
+	u8 *flipped;
+
+	if ((vw <= 0) || (vh <= 0))
+	{
+		return 0;
+	}
+	pixels = (u8 *)malloc((size_t)vw * (size_t)vh * 4);
+	flipped = (u8 *)malloc((size_t)vw * (size_t)vh * 4);
+	if ((pixels == NULL) || (flipped == NULL))
+	{
+		free(pixels);
+		free(flipped);
+		return 0;
+	}
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+	glPixelStorei(GL_PACK_ALIGNMENT, 1);
+	glReadPixels(s_presentViewport.x, s_presentViewport.y, vw, vh, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+	// GL's rows run bottom up
+	for (int y = 0; y < vh; y++)
+	{
+		memcpy(&flipped[(size_t)y * (size_t)vw * 4], &pixels[(size_t)(vh - 1 - y) * (size_t)vw * 4], (size_t)vw * 4);
+	}
+	for (size_t i = 0; i < (size_t)vw * (size_t)vh; i++)
+	{
+		flipped[i * 4 + 3] = 255;
+	}
+	free(pixels);
+	*rgba = flipped;
+	*w = vw;
+	*h = vh;
+	return 1;
+}
+#endif
+
 void NativeRenderer_SwapWindow(void)
 {
+	NativeFrameDump_EndFrame();
 	NativePerf_BeginScope(NATIVE_PERF_BUCKET_SWAP_WINDOW);
 	SDL_GL_SwapWindow(g_window);
 	NativePerf_EndScope(NATIVE_PERF_BUCKET_SWAP_WINDOW);

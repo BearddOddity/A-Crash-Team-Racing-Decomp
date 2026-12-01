@@ -26,6 +26,7 @@
 #include "platform/native_log.h"
 #include "platform/native_memory.h"
 #include "platform/native_perf.h"
+#include "platform/native_frame_dump.h"
 #include "platform/native_replay_scheduler.h"
 #include "platform/native_savestate.h"
 
@@ -74,6 +75,7 @@
 #include "platform/native_platform.c"
 #include "platform/native_replay_scheduler.c"
 #include "platform/native_renderer.c"
+#include "platform/native_frame_dump.c" // after native_perf.c and native_font.c: it uses their helpers
 #include "platform/native_savestate.c"
 #include "platform/native_state.c"
 #include "platform/native_str.c"
@@ -230,7 +232,7 @@ int main(int argc, char *argv[])
 	NativeFont_Init();
 
 #if defined(CTR_INTERNAL)
-	if (NativePerf_ConfigureFromArgs(argc, argv) != 0)
+	if ((NativePerf_ConfigureFromArgs(argc, argv) != 0) || (NativeFrameDump_ConfigureFromArgs(argc, argv) != 0))
 	{
 		Platform_LogFlush();
 		Platform_Shutdown();

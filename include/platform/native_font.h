@@ -5,8 +5,9 @@
 // so they look as they do on the PlayStation, the same shapes, colours and outline, only with smooth edges
 // instead of square pixels. Every letter is read from the game's VRAM as the disc loaded it.
 //
-// How a letter is rebuilt (NativeFont_Rebuild): its colour map is scaled 2x three times (Scale2x/EPX), which turns
-// stair-steps into slopes and keeps corners and 1-texel strokes, then given a soft alpha edge for the filtered atlas.
+// How a letter is rebuilt (NativeFont_Rebuild): each texel stays a sharp square of its own colour; only the stair-steps
+// of its silhouette and of its face's edge against the outline are cut into slopes (real corners stay square), then
+// the shape gets a soft alpha edge for the filtered atlas.
 // By default every letter keeps the disc's own shape: the same texels and colours, edges smoothed, nothing drawn that
 // the disc hasn't. Only when the player picks a guide font (font = crash-a-like for Crash-a-Like's letters traced into
 // platform/native_font_traced.inc, or their own .ttf/.otf in fonts\) does every letter (0x21..0x7e) take its curves,

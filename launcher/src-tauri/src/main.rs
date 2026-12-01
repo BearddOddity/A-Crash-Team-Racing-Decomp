@@ -254,7 +254,7 @@ fn open_fonts(app: State<'_, App>) -> Result<View, String> {
 }
 
 #[tauri::command]
-fn start(handle: tauri::AppHandle, app: State<'_, App>, play: bool, clean: bool) -> Result<(), String> {
+fn start(handle: tauri::AppHandle, app: State<'_, App>, play: bool, clean: bool, demo: bool) -> Result<(), String> {
     if app.busy.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
         return Err("Already working.".into());
     }
@@ -267,7 +267,7 @@ fn start(handle: tauri::AppHandle, app: State<'_, App>, play: bool, clean: bool)
     }
     let shared = Arc::clone(&app);
     let worker = Worker::new(handle, shared);
-    std::thread::spawn(move || worker.run(play, clean));
+    std::thread::spawn(move || worker.run(play, clean, demo));
     Ok(())
 }
 

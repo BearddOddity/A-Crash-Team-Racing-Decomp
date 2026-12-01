@@ -77,6 +77,19 @@ struct MenuRow *NativeExtras_MainMenuRows(struct MenuRow *rows, int scrapbook)
 	return scrapbook ? s_mainMenuQuitScrapbook : s_mainMenuQuitBasic;
 }
 
+void NativeExtras_DemoNow(void)
+{
+	static int s_demoStarted;
+
+	if ((g_nativeConfig.demo == 0) || s_demoStarted)
+	{
+		return;
+	}
+	s_demoStarted = 1;
+	GAME_TRACKER->boolSeenOxideIntro = 1;
+	GAME_TRACKER->demoCountdownTimer = 1;
+}
+
 void NativeExtras_Quit(void)
 {
 	// The same way out as closing the window (platform/native_platform.c): the atexit shutdown saves and closes.

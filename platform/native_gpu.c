@@ -1983,6 +1983,8 @@ int ParsePrimitive(P_TAG *polyTag)
 {
 	const int primType = polyTag->code & 0xF0;
 
+	NativeFrameDump_Packet((const u32 *)polyTag);
+
 	s_nativeHudActive = NativeHud_Lookup(polyTag, &s_nativeHudAnchorX, &s_nativeHudScaleX);
 
 	int primLength = 0;

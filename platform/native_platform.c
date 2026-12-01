@@ -153,21 +153,6 @@ internal void Platform_UpdateHostAltKeyState(const s32 key, const s8 down)
 	}
 }
 
-#if defined(CTR_INTERNAL)
-internal void Platform_TakeScreenshot(void)
-{
-	u8 *pixels = (u8 *)malloc(g_windowWidth * g_windowHeight * 4);
-
-	glReadPixels(0, 0, g_windowWidth, g_windowHeight, GL_BGRA, GL_UNSIGNED_BYTE, pixels);
-
-	SDL_Surface *surface = SDL_CreateSurfaceFrom(g_windowWidth, g_windowHeight, SDL_PIXELFORMAT_BGRA8888, pixels, g_windowWidth * 4);
-
-	SDL_SaveBMP(surface, "SCREENSHOT.BMP");
-	SDL_DestroySurface(surface);
-
-	free(pixels);
-}
-#endif
 
 internal void Platform_HandleKey(int key, char down)
 {
@@ -215,8 +200,8 @@ internal void Platform_HandleKey(int key, char down)
 			NativeRenderer_SaveVRAM("VRAM.TGA", 0, 0, VRAM_WIDTH, VRAM_HEIGHT, 1);
 			break;
 		case SDL_SCANCODE_F12:
-			Platform_LogWarn("[CTR Native] Saving screenshot...\n");
-			Platform_TakeScreenshot();
+			// the next frame's picture and packets (platform/native_frame_dump.c)
+			NativeFrameDump_Request();
 			break;
 		case SDL_SCANCODE_F3:
 			g_cfg_bilinearFiltering ^= 1;

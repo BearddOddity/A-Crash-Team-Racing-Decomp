@@ -98,3 +98,27 @@ after adding or removing a game function (`tools/check.py` fails while the map i
 
 Checkpoints are version 6 from the function map on: a replay recorded by an older build says `invalid rolling
 checkpoints`. Record it again.
+
+## Visual Check
+
+A replay also checks the picture. `tools/visual_check.py` plays one twice, at the PlayStation's resolution and in HD
+(`--render-scale`, CRT off), dumps the same frames from both and marks where they differ by more than sharpness: a
+seam or gap in the track, a HUD piece out of place, a wrong colour.
+
+```sh
+python3 tools/visual_check.py --replay debug/reports/coco.ctrreplay --scale 6
+python3 tools/visual_check.py --replay debug/reports/coco.ctrreplay -- --hd-text   # HD text on in the HD run
+```
+
+**Testing ground: the game's own demo.** Left alone on the title screen, the game plays a race by itself.
+`--demo` (the launcher's DEMO MODE) starts that race as soon as the main menu is up. Record it once
+(`ctr_native --record --demo`, touch nothing, close the game when the race ends) and it is the same race every time,
+with no driving needed: the replay to check every visual change against. The tools add `--demo` back on playback
+(its `metadata.txt` says it was recorded with it).
+
+Results land in `debug/visual-check`: `report.txt`, and `frame-NNNNNN-marked.png` with the differing blocks in
+magenta. `F12` in a game dumps the next frame the same way (`debug/frames`). To see what was drawn at a marked spot:
+
+```sh
+python3 tools/frame_dump.py debug/visual-check/hd/frame-000900.txt --at 160,180
+```
