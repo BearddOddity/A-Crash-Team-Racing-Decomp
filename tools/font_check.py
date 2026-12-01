@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """HD text against the disc: is each rebuilt letter the disc's letter 1:1, only less pixelated?
 
-With HD text on, the game writes every letter it draws to fonts/hd/<font>/: <hex>.png (the HD letter) and
-<hex>.disc.png (the disc's own texels). This shrinks each HD letter back to one pixel a texel and compares:
+With HD text on, the game writes every letter it draws to fonts/hd/<font>/: <hex>.disc.png (the disc's own texels,
+read from VRAM as the game loaded them from the disc), <hex>.png (our HD letter, drawn from its vector outlines),
+<hex>.svg (those outlines) and <hex>.crash.png (Crash-a-Like, the built-in traced font, over the same texels). This
+shrinks each HD letter (ours, and Crash-a-Like's) back to one pixel a texel and compares with the disc:
 
     shape   texels whose cover flipped (opaque on the disc, mostly see-through in HD, or the other way)
     colour  mean RGB difference over the texels opaque in both (0-255)
@@ -11,7 +13,8 @@ With HD text on, the game writes every letter it draws to fonts/hd/<font>/: <hex
     python3 tools/font_check.py fonts/hd/0            # every letter, worst first, and sheet.png
     python3 tools/font_check.py --selftest
 
-sheet.png: one row a letter, the disc at 8x (nearest) | HD | the colour difference a texel (white = 64+).
+sheet.png: one row a letter, the disc at 8x (nearest) | Crash-a-Like | ours | our colour difference a texel
+(white = 64+).
 Letters come from your own disc: keep them out of the repository.
 """
 from __future__ import annotations
@@ -60,9 +63,10 @@ def compare(w: int, h: int, disc: bytes, hd: bytes) -> dict:
             "stairs": 100.0 * square / notches if notches else 0.0, "errors": errors}
 
 
-def sheet_row(w: int, h: int, disc: bytes, hd: bytes, errors: list[float]) -> tuple[int, int, bytearray]:
+def sheet_row(w: int, h: int, disc: bytes, hd: bytes, errors: list[float], crash: bytes | None) -> tuple[int, int, bytearray]:
     hw, hh = (w + 2 * MARGIN) * K, (h + 2 * MARGIN) * K
-    out = bytearray(hw * 3 * hh * 4)
+    cols = 4
+    out = bytearray(hw * cols * hh * 4)
     for py in range(hh):
         for px in range(hw):
             tx, ty = px // K - MARGIN, py // K - MARGIN
@@ -70,13 +74,15 @@ def sheet_row(w: int, h: int, disc: bytes, hd: bytes, errors: list[float]) -> tu
             grey = (96, 96, 96, 255)
             d = tuple(disc[(ty * w + tx) * 4:(ty * w + tx) * 4 + 4]) if inside else (0, 0, 0, 0)
             p = (py * hw + px) * 4
-            cells = [d if d[3] else grey, tuple(hd[p:p + 3]) + (255,) if hd[p + 3] >= 128 else grey]
+            cells = [d if d[3] else grey,
+                     (tuple(crash[p:p + 3]) + (255,) if crash[p + 3] >= 128 else grey) if crash else (40, 40, 40, 255),
+                     tuple(hd[p:p + 3]) + (255,) if hd[p + 3] >= 128 else grey]
             e = min(255, int(errors[ty * w + tx] * 4)) if inside else 0
             cells.append((e, e, e, 255))
             for i, c in enumerate(cells):
-                q = (py * hw * 3 + i * hw + px) * 4
+                q = (py * hw * cols + i * hw + px) * 4
                 out[q:q + 4] = bytes(c)
-    return hw * 3, hh, out
+    return hw * cols, hh, out
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -110,19 +116,28 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{hd_path.name}: {hw}x{hh}, not the disc letter's {w}x{h} at {K}x")
             continue
         r = compare(w, h, disc, hd)
+        crash_path = disc_path.with_name(disc_path.name.replace(".disc.png", ".crash.png"))
+        crash = read_png(crash_path)[2] if crash_path.exists() else None
+        r["crash"] = compare(w, h, disc, crash) if crash else None
         results.append((r["shape"] * 100 + r["colour"], disc_path.name[:2], r))
-        rows.append(sheet_row(w, h, disc, hd, r["errors"]))
+        rows.append(sheet_row(w, h, disc, hd, r["errors"], crash))
     if not results:
         print(f"font check: no *.disc.png under {args.folder} (run the game with HD text on first)")
         return 2
     results.sort(reverse=True)
-    print("letter  shape(flipped/texels)  colour(0-255)  stairs left square")
+    print("letter   ours: flipped  colour  stairs square   Crash-a-Like: flipped  colour")
     for _, name, r in results:
-        print(f"  {name}    {r['shape']:3d}/{r['texels']:<4d}             {r['colour']:6.1f}        {r['stairs']:5.1f}%")
+        c = r["crash"]
+        print(f"  {name}         {r['shape']:3d}/{r['texels']:<4d} {r['colour']:5.1f}   {r['stairs']:5.1f}%"
+              + (f"                 {c['shape']:3d}/{c['texels']:<4d} {c['colour']:5.1f}" if c else "                 (none)"))
     n = len(results)
-    print(f"font check: {n} letters, {sum(r['shape'] for *_, r in results)} texels flipped, colour off "
+    print(f"font check, ours: {n} letters, {sum(r['shape'] for *_, r in results)} texels flipped, colour off "
           f"{sum(r['colour'] for *_, r in results) / n:.1f} on average, {sum(r['stairs'] for *_, r in results) / n:.0f}% "
           "of the stairs left square")
+    crashes = [r["crash"] for *_, r in results if r["crash"]]
+    if crashes:
+        print(f"font check, Crash-a-Like: {len(crashes)} letters, {sum(c['shape'] for c in crashes)} texels flipped, "
+              f"colour off {sum(c['colour'] for c in crashes) / len(crashes):.1f} on average")
     width = max(w for w, _, _ in rows)
     sheet = bytearray()
     height = 0
