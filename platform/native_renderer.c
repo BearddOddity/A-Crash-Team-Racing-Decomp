@@ -746,6 +746,9 @@ int NativeRenderer_BeginHudOverlayDraw(BlendMode blendMode, const RECT16 *clip, 
 
 // The overlay holds the HUD premultiplied (laid over the 3D as colour + 3D * (1 - alpha)), so each PS1 blend
 // keeps its look: half and half covers half, adding covers nothing and adds its colour.
+global_variable int s_fontBound;      // the bound texture is HD text's atlas
+global_variable int s_fontEdges = -1; // its smooth edges blended (1) or not (0); -1 unknown: set again on the next blend
+
 void NativeRenderer_SetHudOverlayBlendMode(BlendMode blendMode)
 {
 	NativeRenderer_SetBlendMode(blendMode);
@@ -935,8 +938,6 @@ global_variable GTEShader s_gteShader32Rgba;
 global_variable GTEShader s_gteShaderHd;
 global_variable GLint s_fontSdfLoc = -1;
 global_variable TextureID s_fontTexture = 0;
-global_variable int s_fontBound;      // the bound texture is HD text's atlas
-global_variable int s_fontEdges = -1; // its smooth edges blended (1) or not (0); -1 unknown: set again on the next blend
 
 GLint u_projectionLoc;
 GLint u_bilinearFilterLoc;
