@@ -177,7 +177,7 @@ int main(int argc, char **argv)
 
 	// Its own shape: the same colours where the texels are, smooth between them.
 	Letter(ell, 8, 7, letter);
-	EXPECT(NativeFont_Rebuild(letter, 8, 7, 'L', s_rebuilt) == 1);
+	EXPECT(NativeFont_Rebuild(letter, 8, 7, -1, s_rebuilt) == 1);
 	EXPECT(At(s_rebuilt, 8, 1.5f, 2.5f)[3] >= 128 && At(s_rebuilt, 8, 1.5f, 2.5f)[0] == 248); // the face, white
 	EXPECT(At(s_rebuilt, 8, 0.5f, 2.5f)[3] >= 128 && At(s_rebuilt, 8, 0.5f, 2.5f)[0] == 0);   // the outline, black
 	EXPECT(At(s_rebuilt, 8, 6.0f, 1.5f)[3] < 128);                                             // outside, cut
@@ -244,7 +244,32 @@ int main(int argc, char **argv)
 		}
 	}
 
-	// The guide: its curves where its glyph matches the letter, the letter's own where it doesn't.
+	// The built-in traced guide (Crash-a-Like): a letter takes its curves, its hole open, in the letter's colours.
+	{
+		static const char *const oh[] = {
+		    "..............", "....oooooo....", "...o######o...", "..o###oo###o..", "..o##o..o##o..", ".o##o....o##o.",
+		    ".o##o....o##o.", ".o##o....o##o.", ".o##o....o##o.", ".o##o....o##o.", "..o##o..o##o..", "..o###oo###o..",
+		    "...o######o...", "....oooooo....", "..............",
+		};
+		Letter(oh, 14, 15, letter);
+		EXPECT(NativeFont_Rebuild(letter, 14, 15, 'O', s_rebuilt) == 2);
+		EXPECT(At(s_rebuilt, 14, 7.0f, 7.5f)[3] < 128);                                              // its hole
+		EXPECT(At(s_rebuilt, 14, 2.5f, 7.5f)[3] >= 128 && At(s_rebuilt, 14, 2.5f, 7.5f)[0] == 248); // its face
+		EXPECT(At(s_rebuilt, 14, 0.2f, 7.5f)[3] < 128);                                              // outside
+		if (getenv("CTR_FONT_DUMP") != NULL)
+		{
+			static const char *const word = "ADVENTURE0123456789";
+			char path[512];
+			for (const char *c = word; *c != 0; c++)
+			{
+				NativeFont_Rebuild(letter, 14, 15, *c, s_rebuilt);
+				snprintf(path, sizeof(path), "%s/traced-%c.png", getenv("CTR_FONT_DUMP"), *c);
+				NativeFont_WritePng(path, s_rebuilt, NATIVE_FONT_REBUILT_W(14), NATIVE_FONT_REBUILT_W(15));
+			}
+		}
+	}
+
+	// The guide: every letter it has takes its curves; anything else keeps its own shape.
 	font = FindFont();
 	if (font == NULL)
 	{
@@ -268,7 +293,8 @@ int main(int argc, char **argv)
 			EXPECT(NativeFont_Rebuild(letter, 14, 15, 'O', s_rebuilt) == 2);
 			EXPECT(At(s_rebuilt, 14, 7.0f, 7.5f)[3] < 128);   // its hole stays open
 			EXPECT(At(s_rebuilt, 14, 2.5f, 7.5f)[3] >= 128);  // its side
-			EXPECT(NativeFont_Rebuild(letter, 14, 15, 'I', s_rebuilt) == 1); // an 'I' is no 'O': its own shape
+			EXPECT(NativeFont_Rebuild(letter, 14, 15, 'I', s_rebuilt) == 2); // every letter the guide has takes its curves
+			EXPECT(NativeFont_Rebuild(letter, 14, 15, -1, s_rebuilt) == 1);  // a button symbol keeps its own
 			if (getenv("CTR_FONT_DUMP") != NULL)
 			{
 				char path[512];
