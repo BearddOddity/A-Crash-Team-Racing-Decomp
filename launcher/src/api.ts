@@ -73,7 +73,9 @@ export interface Settings {
   costume_pick: boolean;
   /** HD text: the game's own letters rebuilt smooth at a high resolution */
   hd_text: boolean;
-  /** HD text's guide font: a font file in the data folder's fonts\ whose curves the letters take; "" = the built-in traced Crash-a-Like */
+  /** HD assets: the HUD's art (portraits, place numbers, icons) rebuilt the same way, apart from HD text */
+  hd_assets: boolean;
+  /** HD text's guide font: a font file in the data folder's fonts\ whose curves the letters take; "crash-a-like" = the built-in traced one; "" = none, each letter its disc shape */
   font: string;
 }
 

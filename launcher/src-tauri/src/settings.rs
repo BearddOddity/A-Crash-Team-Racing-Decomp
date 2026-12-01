@@ -83,6 +83,9 @@ pub struct Settings {
     /// HD text: the game's own letters rebuilt smooth at a high resolution (platform/native_font.c).
     #[serde(default)]
     pub hd_text: bool,
+    /// HD assets: the HUD's art (portraits, place numbers, icons) rebuilt the same way, apart from HD text.
+    #[serde(default)]
+    pub hd_assets: bool,
     /// HD text's guide font: a TrueType / OpenType file in the data folder's fonts\ whose curves the rebuilt letters
     /// take where they match (the player's own); empty = each letter's own shape.
     #[serde(default)]
@@ -127,6 +130,9 @@ pub fn is_mod_name(name: &str) -> bool {
 }
 
 /// A font is a .ttf, .otf or .ttc file right under fonts\: no path.
+/// The guide font built into the game: Crash-a-Like's traced letters (platform/native_font_traced.inc).
+pub const BUILT_IN_FONT: &str = "crash-a-like";
+
 pub fn is_font_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     is_mod_name(name) && [".ttf", ".otf", ".ttc"].iter().any(|ext| lower.ends_with(ext) && lower.len() > ext.len())
@@ -299,6 +305,7 @@ impl Settings {
                 .unwrap_or_default(),
             costume_pick: ini.get_bool("mods", "costume_pick", false),
             hd_text: ini.get_bool("graphics", "hd_text", false),
+            hd_assets: ini.get_bool("graphics", "hd_assets", false),
             font: ini.get("graphics", "font").map(|v| v.trim().to_string()).unwrap_or_default(),
             skip_intro: ini.get_bool("extras", "skip_intro", false),
             unlock_all: ini.get_bool("extras", "unlock_all", false),
@@ -377,7 +384,7 @@ impl Settings {
         self.skins.retain(|m| is_mod_name(m));
         let mut seen = std::collections::HashSet::new();
         self.skins.retain(|m| seen.insert(m.to_lowercase()));
-        if !self.font.is_empty() && !is_font_name(&self.font) {
+        if !self.font.is_empty() && self.font != BUILT_IN_FONT && !is_font_name(&self.font) {
             self.font.clear();
         }
         if !self.keyboard && !self.controller {
@@ -412,6 +419,7 @@ impl Settings {
         ini.set("graphics", "hd_skins", b(self.hd_skins));
         ini.set("graphics", "integer_scale", b(self.intscale));
         ini.set("graphics", "hd_text", b(self.hd_text));
+        ini.set("graphics", "hd_assets", b(self.hd_assets));
         ini.set("graphics", "font", &self.font);
         let scale = if self.renderscale == 0 { "native".to_string() } else { self.renderscale.to_string() };
         ini.set("graphics", "render_scale", &scale);
@@ -552,6 +560,11 @@ mod tests {
         let mut s = Settings::load(&Ini::parse(""), (1920, 1080));
         assert_eq!(s.font, "");
         assert!(!s.hd_text);
+        assert!(!s.hd_assets);
+        s.font = BUILT_IN_FONT.into();
+        s.tidy();
+        assert_eq!(s.font, BUILT_IN_FONT);
+        s.font.clear();
         s.hd_text = true;
         let mut out = Ini::parse("");
         s.save(&mut out);

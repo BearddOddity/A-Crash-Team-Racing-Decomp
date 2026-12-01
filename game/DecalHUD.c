@@ -23,13 +23,13 @@ void DecalHUD_DrawPolyFT4(struct Icon *icon, s32 posX, s32 posY, struct PrimMem 
 		return;
 #ifdef CTR_NATIVE
 	{
-		// HD text: the icon traced smooth from its own texels, its colours untouched (0x80 is the PS1's 1.0).
+		// HD assets: the icon rebuilt smooth from its own texels, its colours untouched (0x80 is the PS1's 1.0).
 		Color neutral[4];
 		for (s32 i = 0; i < 4; i++)
 		{
 			ColorCode_SetPacked(&neutral[i], 0x808080u);
 		}
-		if (DecalHUD_NativeIcon(icon, posX, posY, primMem, ot, neutral, transparency, scale, -1))
+		if (DecalHUD_NativeIcon(icon, posX, posY, primMem, ot, neutral, transparency, scale, -2)) // NATIVE_FONT_ASSET: HD assets only
 		{
 			return;
 		}
@@ -177,9 +177,9 @@ void DecalHUD_DrawPolyGT4(struct Icon *icon, s32 posX, s32 inputY, struct PrimMe
 		return;
 #ifdef CTR_NATIVE
 	{
-		// HD text: the icon traced smooth from its own texels, in the colours the game gave it.
+		// HD assets: the icon rebuilt smooth from its own texels, in the colours the game gave it.
 		Color colors[4] = {color0, color1, color2, color3};
-		if (DecalHUD_NativeIcon(icon, posX & 0xffff, inputY, primMem, ot, colors, transparency, scale, -1))
+		if (DecalHUD_NativeIcon(icon, posX & 0xffff, inputY, primMem, ot, colors, transparency, scale, -2)) // NATIVE_FONT_ASSET: HD assets only
 		{
 			return;
 		}

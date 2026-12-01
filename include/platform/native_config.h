@@ -82,6 +82,9 @@ struct NativeConfig
 	char costumes[1024];
 	// HD text (platform/native_font.c): the game's own letters rebuilt smooth at a high resolution. Off by default.
 	int hdText;
+	// HD assets: the HUD's art (portraits, place numbers, icons) rebuilt the same way as HD text. Off by default,
+	// apart from HD text.
+	int hdAssets;
 	// HD text's guide font: a TrueType / OpenType file in fontsDir (or a path) whose curves the rebuilt letters take
 	// where they match. Empty: each letter's own shape alone.
 	char font[512];

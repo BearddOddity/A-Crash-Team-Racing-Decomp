@@ -6,6 +6,7 @@
 #include "platform/native_config.h"
 #include "platform/native_log.h"
 
+#include <ctype.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -64,6 +65,7 @@ static int s_nativeFontEnabled;
 static unsigned char *s_nativeFontGuideBytes;
 static stbtt_fontinfo s_nativeFontGuide;
 static int s_nativeFontHasGuide;
+static int s_nativeFontUseTraced; // font = crash-a-like: the built-in traced letters, picked by the player
 
 int NativeFont_Enabled(void)
 {
@@ -580,10 +582,10 @@ int NativeFont_Rebuild(const unsigned char *src, int w, int h, int guideChar, un
 			}
 		}
 		guide = (unsigned char *)malloc((size_t)outW * (size_t)outH);
-		// The player's own guide font where it has the letter, else the built-in traced one.
+		// The player's own guide font where it has the letter, else the built-in traced one if they picked it.
 		if ((fillArea > 0) && (guide != NULL) &&
 		    ((s_nativeFontHasGuide && NativeFont_GuideCoverage(guideChar, (float)minX, (float)minY, (float)(maxX + 1), (float)(maxY + 1), outW, outH, guide)) ||
-		     NativeFont_TracedCoverage(guideChar, (float)minX, (float)minY, (float)(maxX + 1), (float)(maxY + 1), outW, outH, guide)))
+		     (s_nativeFontUseTraced && NativeFont_TracedCoverage(guideChar, (float)minX, (float)minY, (float)(maxX + 1), (float)(maxY + 1), outW, outH, guide))))
 		{
 			// The guide's shape as a signed distance (pixels, below 0 inside), its stroke made as heavy as the disc
 			// letter's (the same area as its fill), then how well it lines up: the texels whose centres it covers,
@@ -913,6 +915,11 @@ int NativeFont_Icon(unsigned int tpage, unsigned int clut, int u0, int v0, int w
 	{
 		return 0;
 	}
+	// HD text and HD assets are switched on apart.
+	if ((guideChar == NATIVE_FONT_ASSET) ? !g_nativeConfig.hdAssets : !g_nativeConfig.hdText)
+	{
+		return 0;
+	}
 	if (NativeFont_Texture() == 0)
 	{
 		return 0;
@@ -1177,6 +1184,19 @@ static int NativeFont_IsPath(const char *name)
 	return (strchr(name, '/') != NULL) || (strchr(name, '\\') != NULL) || (strchr(name, ':') != NULL);
 }
 
+static int NativeFont_IsTraced(const char *name)
+{
+	static const char traced[] = "crash-a-like";
+	for (int i = 0; i < (int)sizeof(traced); i++)
+	{
+		if (tolower((unsigned char)name[i]) != traced[i])
+		{
+			return 0;
+		}
+	}
+	return 1;
+}
+
 static void NativeFont_ReadGuide(void)
 {
 	char path[1100];
@@ -1232,13 +1252,19 @@ static void NativeFont_ReadGuide(void)
 int NativeFont_Init(void)
 {
 	NativeFont_Shutdown();
-	if (!g_nativeConfig.hdText)
+	if (!g_nativeConfig.hdText && !g_nativeConfig.hdAssets)
 	{
 		return 0;
 	}
 	s_nativeFontEnabled = 1;
 	Platform_Log("%s\n", "[CTR Native] HD text: the game's letters rebuilt smooth");
-	if (g_nativeConfig.font[0] != '\0')
+	// No font: each letter rebuilt from the disc's own texels, the faithful default.
+	s_nativeFontUseTraced = NativeFont_IsTraced(g_nativeConfig.font);
+	if (s_nativeFontUseTraced)
+	{
+		Platform_Log("%s\n", "[CTR Native] HD text: guide font Crash-a-Like (built in)");
+	}
+	else if (g_nativeConfig.font[0] != '\0')
 	{
 		NativeFont_ReadGuide();
 	}
