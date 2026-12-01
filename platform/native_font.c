@@ -301,6 +301,8 @@ static int NativeFont_InsideLoop(const float *lx, const float *ly, int n, float 
 	return inside;
 }
 
+#define NATIVE_FONT_STRAIGHT 0.3f // texels a stair's cut point may sit off the straight line it is put onto
+
 // The share of a corner's texel inside the triangle cut there, legs a and b texels along its two edges.
 static float NativeFont_CutArea(float a, float b)
 {
@@ -316,9 +318,11 @@ static float NativeFont_CutArea(float a, float b)
 
 // One loop's corners (n of them) cut at its stairs into straight slopes, added to v. 0 when v is full. A cut takes
 // (or fills) at most `cut` of its corner's own texel.
-static int NativeFont_Smooth(const float *px, const float *py, int n, float cut, struct NativeFontVec *v)
+static int NativeFont_Smooth(const float *px, const float *py, int n, float cut, int straight, struct NativeFontVec *v)
 {
 	static float ax[NATIVE_FONT_VEC_MAX], ay[NATIVE_FONT_VEC_MAX];
+	static unsigned char sharp[NATIVE_FONT_VEC_MAX], keep[NATIVE_FONT_VEC_MAX];
+	static int stack[NATIVE_FONT_VEC_MAX][2];
 	static int turn[NATIVE_FONT_VEC_MAX];
 	static float len[NATIVE_FONT_VEC_MAX];
 	int m = 0;
@@ -330,14 +334,15 @@ static int NativeFont_Smooth(const float *px, const float *py, int n, float cut,
 		len[i] = fabsf(px[q] - px[i]) + fabsf(py[q] - py[i]);
 	}
 	// A corner is a stair's step when the edge zig-zags through it: both corners next to it turn the other way, and
-	// on at least one side the corner after that turns back again, along an edge of at most 4 texels. It is cut halfway along each zig-zag edge (half a texel
-	// into a straight side), so the edge runs through the middle of every step. A real corner (an L, a plus sign's crook, a block's corner, a single jog) stays
-	// sharp.
+	// on at least one side the corner after that turns back again, along an edge of at most 2 texels (longer
+	// treads are near-straight sides with a jog, like an R's stem, and stay square). It is cut
+	// halfway along each zig-zag edge (half a texel into a straight side), so the edge runs through the middle of
+	// every step. A real corner (an L, a plus sign's crook, a block's corner, a single jog) stays sharp.
 	for (int i = 0; (i < n) && (m + 2 <= NATIVE_FONT_VEC_MAX); i++)
 	{
 		const int p = (i + n - 1) % n, q = (i + 1) % n, pp = (i + n - 2) % n, qq = (i + 2) % n;
-		const int zigF = (turn[q] == -turn[i]) && (turn[qq] == turn[i]) && (len[i] <= 4.0f);
-		const int zigB = (turn[p] == -turn[i]) && (turn[pp] == turn[i]) && (len[p] <= 4.0f);
+		const int zigF = (turn[q] == -turn[i]) && (turn[qq] == turn[i]) && (len[i] <= 2.0f);
+		const int zigB = (turn[p] == -turn[i]) && (turn[pp] == turn[i]) && (len[p] <= 2.0f);
 		// only a pixel stair: one of the corner's two edges a single texel (wider steps, like an F's arms, are the
 		// letter's own shape and stay square)
 		const int pixelStep = fminf(len[p], len[i]) <= 1.0f;
@@ -354,16 +359,16 @@ static int NativeFont_Smooth(const float *px, const float *py, int n, float cut,
 			}
 			ax[m] = px[i] - (px[i] - px[p]) / len[p] * back;
 			ay[m] = py[i] - (py[i] - py[p]) / len[p] * back;
-			m++;
+			sharp[m++] = 0;
 			ax[m] = px[i] + (px[q] - px[i]) / len[i] * fwd;
 			ay[m] = py[i] + (py[q] - py[i]) / len[i] * fwd;
-			m++;
+			sharp[m++] = 0;
 		}
 		else
 		{
 			ax[m] = px[i];
 			ay[m] = py[i];
-			m++;
+			sharp[m++] = 1;
 		}
 	}
 	// two cut points on one spot (the middle of an edge two steps share) are one
@@ -373,16 +378,110 @@ static int NativeFont_Smooth(const float *px, const float *py, int n, float cut,
 		{
 			if ((k > 0) && (fabsf(ax[k - 1] - ax[i]) < 1e-4f) && (fabsf(ay[k - 1] - ay[i]) < 1e-4f))
 			{
+				sharp[k - 1] |= sharp[i];
 				continue;
 			}
 			ax[k] = ax[i];
-			ay[k++] = ay[i];
+			ay[k] = ay[i];
+			sharp[k++] = sharp[i];
 		}
 		if ((k > 1) && (fabsf(ax[k - 1] - ax[0]) < 1e-4f) && (fabsf(ay[k - 1] - ay[0]) < 1e-4f))
 		{
+			sharp[0] |= sharp[k - 1];
 			k--;
 		}
 		m = k;
+	}
+	// A stair of uneven steps (1, 2, 1 texels) makes its cut points wobble about the line the stair draws: between
+	// two sharp corners, the cut points within NATIVE_FONT_STRAIGHT of one straight line are dropped onto it
+	// (Douglas-Peucker), so the slope runs straight. Sharp corners stay where they are.
+	if (straight && (m > 3))
+	{
+		int first = -1, top = 0;
+		for (int i = 0; i < m; i++)
+		{
+			keep[i] = sharp[i];
+			first = (first < 0) && sharp[i] ? i : first;
+		}
+		if (first < 0)
+		{
+			// no sharp corner (an O): the first point and the one farthest from it anchor the loop
+			float best = -1.0f;
+			first = 0;
+			for (int i = 1; i < m; i++)
+			{
+				const float d = (ax[i] - ax[0]) * (ax[i] - ax[0]) + (ay[i] - ay[0]) * (ay[i] - ay[0]);
+				if (d > best)
+				{
+					best = d;
+					keep[i] = 0;
+					top = i;
+				}
+			}
+			keep[0] = keep[top] = 1;
+			top = 0;
+		}
+		// each span between kept points, as indices from irst round the loop
+		for (int a = 0; a < m;)
+		{
+			int b = a + 1;
+			while ((b < m) && !keep[(first + b) % m])
+			{
+				b++;
+			}
+			if (b - a > 1)
+			{
+				stack[top][0] = a;
+				stack[top++][1] = b;
+			}
+			while (top > 0)
+			{
+				const int s0 = stack[--top][0], s1 = stack[top][1];
+				const int i0 = (first + s0) % m, i1 = (first + s1) % m;
+				const float dx = ax[i1] - ax[i0], dy = ay[i1] - ay[i0];
+				const float l = sqrtf(dx * dx + dy * dy);
+				float worst = -1.0f;
+				int at = -1;
+				for (int c = s0 + 1; c < s1; c++)
+				{
+					const int ic = (first + c) % m;
+					const float d = l > 1e-6f ? fabsf((ax[ic] - ax[i0]) * dy - (ay[ic] - ay[i0]) * dx) / l
+					                          : sqrtf((ax[ic] - ax[i0]) * (ax[ic] - ax[i0]) + (ay[ic] - ay[i0]) * (ay[ic] - ay[i0]));
+					if (d > worst)
+					{
+						worst = d;
+						at = c;
+					}
+				}
+				if ((at >= 0) && (worst > NATIVE_FONT_STRAIGHT))
+				{
+					keep[(first + at) % m] = 1;
+					if (at - s0 > 1)
+					{
+						stack[top][0] = s0;
+						stack[top++][1] = at;
+					}
+					if (s1 - at > 1)
+					{
+						stack[top][0] = at;
+						stack[top++][1] = s1;
+					}
+				}
+			}
+			a = b;
+		}
+		{
+			int k = 0;
+			for (int i = 0; i < m; i++)
+			{
+				if (keep[i])
+				{
+					ax[k] = ax[i];
+					ay[k++] = ay[i];
+				}
+			}
+			m = k;
+		}
 	}
 	if ((v->points + m > NATIVE_FONT_VEC_MAX) || (v->loops >= NATIVE_FONT_VEC_MAX / 4))
 	{
@@ -419,30 +518,30 @@ static int NativeFont_Vectorize(const unsigned char *m, int pw, int ph, int trie
 			maxY = fmaxf(maxY, raw.y[i]);
 		}
 		// the deepest cut that keeps the loop 1:1 (tries of cuts[]); less where a 1-texel gap or stroke is cut from both sides
-		static const float cuts[] = {0.3f, 0.15f, 0.08f};
+		static const float cuts[][2] = {{0.3f, 1.0f}, {0.3f, 0.0f}, {0.15f, 1.0f}, {0.15f, 0.0f}, {0.08f, 0.0f}};
 		for (int c = 0; (c < tries) && !ok; c++)
 		{
 			v->points = points;
 			v->loops = loops;
-			ok = NativeFont_Smooth(raw.x + s, raw.y + s, n, cuts[c], v);
+			ok = NativeFont_Smooth(raw.x + s, raw.y + s, n, cuts[c][0], (int)cuts[c][1], v);
 			for (int y = (int)minY - 2; ok && (y < (int)maxY + 2); y++)
 			{
 				for (int x = (int)minX - 2; ok && (x < (int)maxX + 2); x++)
 				{
-					// Most of the texel (not only its centre) stays on the disc's side, with a margin: 4x4 samples, at
-					// least 10 of 16 for an on texel, at most 6 for an off one, so drawn at K pixels a texel the letter
+					// Most of the texel (not only its centre) stays on the disc's side, with a margin: 8x8 samples (one a
+					// pixel), at least 40 of 64 for an on texel, at most 24 for an off one, so drawn at K pixels a texel the letter
 					// still covers exactly the disc's texels.
 					const int on = NativeFont_InsideLoop(raw.x + s, raw.y + s, n, (float)x + 0.5f, (float)y + 0.5f);
 					int in = 0;
-					for (int sy = 0; sy < 4; sy++)
+					for (int sy = 0; sy < 8; sy++)
 					{
-						for (int sx = 0; sx < 4; sx++)
+						for (int sx = 0; sx < 8; sx++)
 						{
-							in += NativeFont_InsideLoop(v->x + points, v->y + points, v->points - points, (float)x + 0.125f + 0.25f * (float)sx,
-							                            (float)y + 0.125f + 0.25f * (float)sy);
+							in += NativeFont_InsideLoop(v->x + points, v->y + points, v->points - points, (float)x + 0.0625f + 0.125f * (float)sx,
+							                            (float)y + 0.0625f + 0.125f * (float)sy);
 						}
 					}
-					ok = on ? (in >= 10) : (in <= 6);
+					ok = on ? (in >= 40) : (in <= 24);
 				}
 			}
 		}
@@ -1073,7 +1172,7 @@ int NativeFont_Rebuild(const unsigned char *src, int w, int h, int guideChar, un
 				face[i] = a[i] == 2;
 				a[i] = a[i] != 0;
 			}
-			if (!NativeFont_Vectorize(a, pw, ph, 3, &silhouette) || !NativeFont_Vectorize(face, pw, ph, 3, &faceVec))
+			if (!NativeFont_Vectorize(a, pw, ph, 5, &silhouette) || !NativeFont_Vectorize(face, pw, ph, 5, &faceVec))
 			{
 				// too many corners for the outlines: the disc's texels square
 				NativeFont_Loops(a, pw, ph, &silhouette);
