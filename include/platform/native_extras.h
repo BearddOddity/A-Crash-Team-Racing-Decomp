@@ -20,6 +20,21 @@ void NativeExtras_Quit(void);
 // --demo: on the main menu, once, the demo race's countdown runs out now and the Oxide intro counts as seen.
 void NativeExtras_DemoNow(void);
 
+// Demo playground (--demo, platform/native_extras.c). The keys' actions (platform/native_platform.c), the demo
+// race's track as the title screen picks it (returns the level to load), and once a frame in the demo race.
+enum
+{
+	NATIVE_DEMO_NONE,
+	NATIVE_DEMO_NEXT_TRACK,
+	NATIVE_DEMO_PREV_TRACK,
+	NATIVE_DEMO_NEW_RACERS,
+	NATIVE_DEMO_NEXT_RACER,
+	NATIVE_DEMO_CAMERA,
+};
+void NativeExtras_DemoAction(int action);
+short NativeExtras_DemoTrack(short levelID);
+void NativeExtras_DemoFrame(void);
+
 // The race camera's distance to the screen (the GTE's H) for the field of view picked: the PS1's 90 degrees
 // gives h back. Every reader of the view's H (projection, frustum, skids, effects) then agrees on it.
 int NativeExtras_DistanceToScreen(int h);

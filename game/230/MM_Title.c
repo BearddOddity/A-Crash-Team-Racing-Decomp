@@ -183,6 +183,10 @@ HANDLE_EXITING:
 			// get trackID from demo mode index,
 			// in order of Single Race track selection
 			cutsceneLev = MM_ARCADE_TRACKS[MM_DEMO_MODE_INDEX & TITLE_DEMO_INDEX_MASK].levID;
+#ifdef CTR_NATIVE
+			// PC only: the demo playground's track (--demo-track, or the one the keys picked).
+			cutsceneLev = NativeExtras_DemoTrack(cutsceneLev);
+#endif
 
 			// increment counter
 			MM_DEMO_MODE_INDEX += 1;

@@ -116,6 +116,22 @@ python3 tools/visual_check.py --replay debug/reports/coco.ctrreplay -- --hd-text
 with no driving needed: the replay to check every visual change against. The tools add `--demo` back on playback
 (its `metadata.txt` says it was recorded with it).
 
+**Demo playground.** In a `--demo` game, keys turn the demo into a test ground for the AI and the tracks, with
+nobody driving. Nothing changes until one is pressed. Then the 60 second cut is off: each race runs to its end and
+the next track follows, with the next line-up of racers. Pad buttons still leave the demo, as on the PS1.
+
+| Key | Does |
+| --- | --- |
+| `Page Down` / `Page Up` | next / previous track (all 18, Turbo Track and Slide Coliseum too) |
+| `Home` | same track again, next line-up of racers |
+| `Tab` | camera follows the next racer |
+| `End` | track-side cameras / chase camera |
+
+`--demo-loop` starts with the playground on; `--demo-track N` (0-17: Dingo Canyon, Dragon Mines, Blizzard Bluff,
+Crash Cove, Tiger Temple, Papu's Pyramid, Roo's Tubes, Hot Air Skyway, Sewer Speedway, Mystery Caves, Cortex
+Castle, N. Gin Labs, Polar Pass, Oxide Station, Coco Park, Tiny Arena, Slide Coliseum, Turbo Track) races there
+first. Replays do not record the keys: record the plain `--demo` for a replay to check against.
+
 Results land in `debug/visual-check`: `report.txt`, and `frame-NNNNNN-marked.png` with the differing blocks in
 magenta. `F12` in a game dumps the next frame the same way (`debug/frames`). To see what was drawn at a marked spot:
 

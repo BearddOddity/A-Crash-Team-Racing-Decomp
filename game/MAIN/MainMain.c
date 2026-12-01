@@ -561,6 +561,10 @@ u32 main(void)
 			        // if game is not loading
 			        MAIN_LOADING_STAGE == LOAD_IDLE))
 			{
+#ifdef CTR_NATIVE
+				// PC only: the demo playground's keys, race loop and track name (--demo).
+				NativeExtras_DemoFrame();
+#endif
 				// All this code is for the 30-second timer within Demo Mode
 				// To see 30-second timer in Main Menu, go to FUN_00001604 in 230.c
 				// pressing (or holding) any button sets it to zero

@@ -4,6 +4,7 @@
 
 #include "platform/native_audio.h"
 #include "platform/native_config.h"
+#include "platform/native_extras.h"
 #include "platform/native_glad.h"
 #include "platform/native_gpu.h"
 #include "platform/native_input.h"
@@ -164,6 +165,19 @@ internal void Platform_HandleKey(int key, char down)
 	else
 	{
 		SubmitName_UseKeyboard(key);
+	}
+
+	if (!down)
+	{
+		// The demo playground's keys (--demo): none of them is a pad button.
+		switch (key)
+		{
+		case SDL_SCANCODE_PAGEDOWN: NativeExtras_DemoAction(NATIVE_DEMO_NEXT_TRACK); break;
+		case SDL_SCANCODE_PAGEUP: NativeExtras_DemoAction(NATIVE_DEMO_PREV_TRACK); break;
+		case SDL_SCANCODE_HOME: NativeExtras_DemoAction(NATIVE_DEMO_NEW_RACERS); break;
+		case SDL_SCANCODE_TAB: NativeExtras_DemoAction(NATIVE_DEMO_NEXT_RACER); break;
+		case SDL_SCANCODE_END: NativeExtras_DemoAction(NATIVE_DEMO_CAMERA); break;
+		}
 	}
 
 #ifdef CTR_INTERNAL

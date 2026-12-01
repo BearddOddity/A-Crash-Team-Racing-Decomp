@@ -5,6 +5,7 @@
 #include "platform/native_renderer.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 
 // The game's own flag for each NATIVE_CHEAT_*, as its main-menu cheat codes set it (game/230/MM_CheatCodes.c).
@@ -88,6 +89,140 @@ void NativeExtras_DemoNow(void)
 	s_demoStarted = 1;
 	GAME_TRACKER->boolSeenOxideIntro = 1;
 	GAME_TRACKER->demoCountdownTimer = 1;
+}
+
+// Demo playground (--demo only): keys that pick the demo race's track, racers and camera, so the game's AI and
+// its tracks can be watched with nobody driving. Until a key is pressed (or --demo-loop) the demo is the game's
+// own. Pad buttons still leave it, as on the PS1; these keys are none of the pad's.
+#define NATIVE_DEMO_TRACKS        18 // DINGO_CANYON .. TURBO_TRACK: the race tracks, in the game's level order
+#define NATIVE_DEMO_RACERS        8  // the demo's own 8 racers (the first 8 characters)
+#define NATIVE_DEMO_END_FRAMES    CTR_SECONDS_TO_FRAMES(6)
+#define NATIVE_DEMO_MAX_FRAMES    CTR_SECONDS_TO_FRAMES(8 * 60) // ponytail: a race that never ends moves on after 8 minutes
+
+static int s_demoOn;      // playground on: no 60 second cut, the next track follows each race
+static int s_demoTrack = -1;
+static int s_demoRacers;  // the first racer of the line-up, as the game's demo counter picks them
+static int s_demoAction;
+static int s_demoFollow;  // the racer the camera follows (gGT->drivers index)
+static int s_demoFrames;
+static int s_demoEndFrames;
+
+void NativeExtras_DemoAction(int action)
+{
+	if (g_nativeConfig.demo && (GAME_TRACKER != NULL) && GAME_TRACKER->boolDemoMode)
+	{
+		s_demoAction = action;
+	}
+}
+
+static void NativeExtras_DemoLoad(int track, int racers)
+{
+	s_demoTrack = ((track % NATIVE_DEMO_TRACKS) + NATIVE_DEMO_TRACKS) % NATIVE_DEMO_TRACKS;
+	s_demoRacers = racers;
+	for (int i = 0; i < NATIVE_DEMO_RACERS; i++)
+	{
+		GAME_CHARACTER_IDS[i] = (s16)((racers + i) & (NATIVE_DEMO_RACERS - 1));
+	}
+	GAME_TRACKER->numPlyrNextGame = 1;
+	MainRaceTrack_RequestLoad((s16)s_demoTrack);
+}
+
+s16 NativeExtras_DemoTrack(s16 levelID)
+{
+	if (!g_nativeConfig.demo)
+	{
+		return levelID;
+	}
+	s_demoOn |= g_nativeConfig.demoLoop;
+	s_demoRacers = GAME_CHARACTER_IDS[0];
+	if ((s_demoTrack < 0) && (g_nativeConfig.demoTrack >= 0) && (g_nativeConfig.demoTrack < NATIVE_DEMO_TRACKS))
+	{
+		s_demoTrack = g_nativeConfig.demoTrack;
+	}
+	if (s_demoTrack < 0)
+	{
+		s_demoTrack = levelID;
+	}
+	s_demoFrames = s_demoEndFrames = s_demoFollow = 0;
+	return (s16)s_demoTrack;
+}
+
+void NativeExtras_DemoFrame(void)
+{
+	struct GameTracker *gGT = GAME_TRACKER;
+	struct CameraDC *cDC = &gGT->cameraDC[0];
+	int action = s_demoAction;
+	char line[64];
+
+	if (!g_nativeConfig.demo || (s_demoTrack < 0) || (gGT->levelID != s_demoTrack))
+	{
+		return;
+	}
+	s_demoAction = NATIVE_DEMO_NONE;
+	if (action != NATIVE_DEMO_NONE)
+	{
+		s_demoOn = 1;
+	}
+
+	switch (action)
+	{
+	case NATIVE_DEMO_NEXT_TRACK:
+	case NATIVE_DEMO_PREV_TRACK:
+		NativeExtras_DemoLoad(s_demoTrack + ((action == NATIVE_DEMO_NEXT_TRACK) ? 1 : -1), s_demoRacers + 1);
+		s_demoFrames = s_demoEndFrames = s_demoFollow = 0;
+		return;
+	case NATIVE_DEMO_NEW_RACERS:
+		NativeExtras_DemoLoad(s_demoTrack, s_demoRacers + 1);
+		s_demoFrames = s_demoEndFrames = s_demoFollow = 0;
+		return;
+	case NATIVE_DEMO_NEXT_RACER:
+		for (int i = 1; i <= 8; i++)
+		{
+			int k = (s_demoFollow + i) & 7;
+			if (gGT->drivers[k] != NULL)
+			{
+				s_demoFollow = k;
+				cDC->driverToFollow = gGT->drivers[k];
+				break;
+			}
+		}
+		break;
+	case NATIVE_DEMO_CAMERA:
+		// The demo's track-side cameras (the game's end-of-race ones) or the race's own chase camera.
+		if (cDC->flags & (CAMERA_FLAG_ARCADE_END_OF_RACE_REQUESTED | CAMERA_FLAG_ARCADE_END_OF_RACE_ACTIVE))
+		{
+			cDC->flags &= ~(CAMERA_FLAG_ARCADE_END_OF_RACE_REQUESTED | CAMERA_FLAG_ARCADE_END_OF_RACE_ACTIVE);
+			cDC->cameraMode = 0;
+		}
+		else if (cDC->driverToFollow != NULL)
+		{
+			CAM_EndOfRace(cDC, cDC->driverToFollow);
+		}
+		break;
+	}
+
+	if (!s_demoOn)
+	{
+		return;
+	}
+
+	// No 60 second cut: the race runs to its end, then the next track follows with the next line-up.
+	gGT->demoCountdownTimer = CTR_SECONDS_TO_FRAMES(60);
+	s_demoFrames++;
+	if ((gGT->gameMode1 & END_OF_RACE) || ((gGT->drivers[0] != NULL) && (gGT->drivers[0]->actionsFlagSet & ACTION_RACE_FINISHED)))
+	{
+		s_demoEndFrames++;
+	}
+	if ((s_demoEndFrames > NATIVE_DEMO_END_FRAMES) || (s_demoFrames > NATIVE_DEMO_MAX_FRAMES))
+	{
+		NativeExtras_DemoLoad(s_demoTrack + 1, s_demoRacers + 1);
+		s_demoFrames = s_demoEndFrames = s_demoFollow = 0;
+		return;
+	}
+
+	snprintf(line, sizeof(line), "%s", GAME_LANGUAGE_STRINGS[LNG_DINGO_CANYON + s_demoTrack]);
+	DecalFont_DrawLine(line, 0x100, 0xc0, FONT_SMALL, JUSTIFY_CENTER | ORANGE);
+	DecalFont_DrawLine("PGUP PGDN TRACK  HOME RACERS  TAB FOLLOW  END CAMERA", 0x100, 0xcc, FONT_SMALL, JUSTIFY_CENTER | ORANGE);
 }
 
 void NativeExtras_Quit(void)

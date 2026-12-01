@@ -121,7 +121,7 @@ export function homeRows(v: View): Row[] {
   const updateAvailable = v.update?.available === true;
   return [
     { id: "play", kind: "action", label: playLabel(v), enabled: !racing, hint: "" },
-    { id: "demo", kind: "action", label: "DEMO MODE", enabled: !v.busy, hint: "Start the game straight into its own demo race: it drives itself, the same race every time." },
+    { id: "demo", kind: "action", label: "DEMO MODE", enabled: !v.busy, hint: "Start the game straight into its own demo race: it drives itself. In it, Page Up / Page Down change track, Home new racers, Tab follow another racer, End change camera." },
     { id: "disc", kind: "action", label: "CHOOSE DISC", enabled: !v.busy, hint: "" },
     { id: "settings", kind: "action", label: "SETTINGS", enabled: true, hint: "" },
     { id: "rebuild", kind: "action", label: "REBUILD FROM SCRATCH", enabled: !v.busy && v.has_source, hint: "" },
