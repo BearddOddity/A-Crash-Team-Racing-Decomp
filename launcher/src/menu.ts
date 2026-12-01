@@ -224,7 +224,7 @@ export function settingsRows(v: View, tab: number): Row[] {
         s.widescreen && s.true_widescreen,
       ),
       toggle("vsync", "VSYNC", s, "No tearing: every frame waits for the screen's refresh."),
-      toggle("intscale", "PIXEL-PERFECT", s, "Whole-number scaling: every scanline the same height."),
+      toggle("intscale", "PIXEL-PERFECT", s, "Every scanline the same height where your screen size allows it exactly. It never zooms, shrinks or cuts the picture."),
       {
         id: "fov",
         kind: "choice",
@@ -250,7 +250,7 @@ export function settingsRows(v: View, tab: number): Row[] {
         label: "INTERNAL RESOLUTION",
         value: renderScaleLabel(s.renderscale),
         enabled: true,
-        hint: "The 3D is drawn at the PlayStation's own size times this, then scaled to your window: 2X and up are sharper and cost more. Native draws it at your screen's own resolution, pixel for pixel.",
+        hint: "Clarity only: the 3D is drawn with this much more detail. The picture and HUD stay the same size. 2X and up are sharper and cost more. Native uses every pixel of your screen.",
       },
       { id: "upscale", kind: "choice", label: "UPSCALING", value: UPSCALE[s.upscale], enabled: true, hint: UPSCALE_HINT[s.upscale] },
       {
