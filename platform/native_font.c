@@ -1271,6 +1271,9 @@ void NativeFont_ExportLetter(int fontType, int c, int advance, int height, unsig
 	NATIVE_FONT_MKDIR(dir);
 	snprintf(path, sizeof(path), "%s/%02x.png", dir, c);
 	NativeFont_WritePng(path, rebuilt, NATIVE_FONT_REBUILT_W(w), NATIVE_FONT_REBUILT_W(h));
+	// the disc's own texels beside it, for tools/font_check.py
+	snprintf(path, sizeof(path), "%s/%02x.disc.png", dir, c);
+	NativeFont_WritePng(path, texels, w, h);
 	NativeFont_ExportList(fontType, dir);
 }
 
