@@ -541,7 +541,8 @@ int NativeFont_Rebuild(const unsigned char *src, int w, int h, int guideChar, un
 	}
 	count = NativeFont_Classes(src, w, h, cls, colours);
 
-	// The fill: the bright layers (a letter's face); the rest of the opaque ones are its outline and shading.
+	// The fill: the bright layers (a letter's face, the dark end of its gradient too); the rest of the opaque ones are
+	// its outline.
 	for (int c = 1; c < count; c++)
 	{
 		float l = NativeFont_Luma(colours[c]);
@@ -549,7 +550,7 @@ int NativeFont_Rebuild(const unsigned char *src, int w, int h, int guideChar, un
 	}
 	for (int c = 0; c < count; c++)
 	{
-		isFill[c] = (c > 0) && (NativeFont_Luma(colours[c]) >= maxLuma * 0.5f) && (maxLuma > 0.0f);
+		isFill[c] = (c > 0) && (NativeFont_Luma(colours[c]) >= maxLuma * 0.35f) && (maxLuma > 0.0f);
 	}
 
 	// The guide, only where its glyph lines up with the disc letter's fill.
@@ -683,7 +684,7 @@ int NativeFont_Rebuild(const unsigned char *src, int w, int h, int guideChar, un
 
 	if (!guided)
 	{
-		// The letter's own shape: its texels (and the margin) scaled 2x three times, then a soft alpha edge.
+		// The letter's own shape: its layers (and the margin) scaled 2x three times, then a soft alpha edge.
 		const int pw = w + 2 * NATIVE_FONT_MARGIN, ph = h + 2 * NATIVE_FONT_MARGIN;
 		unsigned char *a = (unsigned char *)calloc((size_t)outW * (size_t)outH, 1);
 		unsigned char *b = (unsigned char *)calloc((size_t)outW * (size_t)outH, 1);
@@ -696,9 +697,17 @@ int NativeFont_Rebuild(const unsigned char *src, int w, int h, int guideChar, un
 			free(guide);
 			return 0;
 		}
+		// The shape is scaled as three layers (none, outline, fill), not every colour: Scale2x of a gradient's
+		// bands makes mud. The colours come after, filtered from the texels of the same layer. The HUD's art
+		// (portraits) has no outline layer: only its silhouette is scaled, its picture filtered whole.
+#define NATIVE_FONT_LAYER(c) (((c) == 0) ? 0 : (((guideChar == NATIVE_FONT_ASSET) || isFill[(c)]) ? 2 : 1))
 		for (int y = 0; y < h; y++)
 		{
-			memcpy(&a[(y + NATIVE_FONT_MARGIN) * pw + NATIVE_FONT_MARGIN], &cls[y * w], (size_t)w);
+			for (int x = 0; x < w; x++)
+			{
+				int c = cls[y * w + x];
+				a[(y + NATIVE_FONT_MARGIN) * pw + NATIVE_FONT_MARGIN + x] = (unsigned char)NATIVE_FONT_LAYER(c);
+			}
 		}
 		// ponytail: K is 8, three doublings; another K needs another scaler.
 		NativeFont_Scale2x(a, pw, ph, b);
@@ -723,13 +732,84 @@ int NativeFont_Rebuild(const unsigned char *src, int w, int h, int guideChar, un
 				soft[y * outW + x] = (float)on / (float)all;
 			}
 		}
-		for (int i = 0; i < outW * outH; i++)
+		for (int py = 0; py < outH; py++)
 		{
-			unsigned char *out = &dst[(size_t)i * 4];
-			// A transparent pixel takes the rim's colour, so the filtered edge darkens into the outline, not grey.
-			memcpy(out, colours[b[i] != 0 ? b[i] : rimClass], 3);
-			out[3] = NativeFont_Byte(b[i] != 0 ? (soft[i] > 0.5f ? soft[i] : 0.5f) : (soft[i] < 0.49f ? soft[i] : 0.49f));
+			for (int px = 0; px < outW; px++)
+			{
+				const int i = py * outW + px;
+				// A transparent pixel takes the rim's colour, so the filtered edge darkens into the outline, not grey.
+				const int layer = b[i] != 0 ? b[i] : 1;
+				unsigned char *out = &dst[(size_t)i * 4];
+				// The texels round this pixel's centre, bilinear, only those of its own layer.
+				const float tx = ((float)px + 0.5f) / (float)NATIVE_FONT_K - 0.5f - (float)NATIVE_FONT_MARGIN;
+				const float ty = ((float)py + 0.5f) / (float)NATIVE_FONT_K - 0.5f - (float)NATIVE_FONT_MARGIN;
+				const int x0 = (int)floorf(tx), y0 = (int)floorf(ty);
+				float sum[3] = {0.0f, 0.0f, 0.0f}, weight = 0.0f;
+				for (int dy = 0; dy < 2; dy++)
+				{
+					for (int dx = 0; dx < 2; dx++)
+					{
+						const int sx = x0 + dx, sy = y0 + dy;
+						const float wgt = (dx ? tx - (float)x0 : 1.0f - (tx - (float)x0)) * (dy ? ty - (float)y0 : 1.0f - (ty - (float)y0));
+						int c;
+						if ((sx < 0) || (sy < 0) || (sx >= w) || (sy >= h))
+						{
+							continue;
+						}
+						c = cls[sy * w + sx];
+						if ((c == 0) || (NATIVE_FONT_LAYER(c) != layer) || (wgt <= 0.0f))
+						{
+							continue;
+						}
+						for (int k = 0; k < 3; k++)
+						{
+							sum[k] += wgt * (float)colours[c][k];
+						}
+						weight += wgt;
+					}
+				}
+				if (weight > 0.0f)
+				{
+					for (int k = 0; k < 3; k++)
+					{
+						out[k] = (unsigned char)(sum[k] / weight + 0.5f);
+					}
+				}
+				else
+				{
+					// none of its layer in the 2x2 (a corner Scale2x grew): the nearest ones in the 4x4 round it
+					for (int sy = y0 - 1; sy <= y0 + 2; sy++)
+					{
+						for (int sx = x0 - 1; sx <= x0 + 2; sx++)
+						{
+							const float ddx = (float)sx - tx, ddy = (float)sy - ty;
+							const float wgt = 1.0f / (0.01f + (ddx * ddx + ddy * ddy) * (ddx * ddx + ddy * ddy));
+							int c;
+							if ((sx < 0) || (sy < 0) || (sx >= w) || (sy >= h))
+							{
+								continue;
+							}
+							c = cls[sy * w + sx];
+							if ((c == 0) || (NATIVE_FONT_LAYER(c) != layer))
+							{
+								continue;
+							}
+							for (int k = 0; k < 3; k++)
+							{
+								sum[k] += wgt * (float)colours[c][k];
+							}
+							weight += wgt;
+						}
+					}
+					for (int k = 0; k < 3; k++)
+					{
+						out[k] = (weight > 0.0f) ? (unsigned char)(sum[k] / weight + 0.5f) : colours[layer == 2 ? faceClass : rimClass][k];
+					}
+				}
+				out[3] = NativeFont_Byte(b[i] != 0 ? (soft[i] > 0.5f ? soft[i] : 0.5f) : (soft[i] < 0.49f ? soft[i] : 0.49f));
+			}
 		}
+#undef NATIVE_FONT_LAYER
 		free(a);
 		free(b);
 		free(soft);
