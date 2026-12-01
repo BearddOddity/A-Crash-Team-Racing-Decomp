@@ -128,6 +128,32 @@ int main(void)
 	}
 	NativeGte_PreciseFrameEnd();
 
+	// A quad drawn as a triangle: two of its corners are one 3D point. Both find it, so the quad is all found.
+	Camera(1000);
+	Point(100, 50, 0); // 185.6, 132.8
+	Point(0, 50, 0);   // 160, 132.8
+	Point(0, 0, 0);    // 160, 120
+	{
+		const s16 sx[4] = {185, 160, 160, 160}, sy[4] = {132, 132, 120, 120};
+		float px[4], py[4], pz[4];
+		EXPECT(NativeGte_PreciseCorners(4, sx, sy, px, py, pz) == 15);
+		EXPECT(px[2] == px[3] && py[2] == py[3]);
+	}
+	NativeGte_PreciseFrameEnd();
+
+	// Two corners of one polygon on one pixel, each its own point (RTPT's order): they keep apart, in order.
+	Camera(1000);
+	Point(0, 0, 0); // 160, 120
+	Point(100, 1, 0); // 185.6, 120.256
+	Point(0, 2, 0); // 160, 120.512
+	{
+		const s16 sx[3] = {160, 185, 160}, sy[3] = {120, 120, 120};
+		float px[3], py[3], pz[3];
+		EXPECT(NativeGte_PreciseCorners(3, sx, sy, px, py, pz) == 7);
+		EXPECT(fabsf(py[0] - 120.0f) < 0.01f && fabsf(py[2] - 120.512f) < 0.01f);
+	}
+	NativeGte_PreciseFrameEnd();
+
 	// A lone point made long before the polygon's other corner belongs to another object: the two are not one
 	// polygon's, so not both are found (and the GPU draws it as the PS1 does).
 	Camera(1000);

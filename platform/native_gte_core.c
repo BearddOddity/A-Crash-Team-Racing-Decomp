@@ -385,12 +385,13 @@ internal void NativeGte_PreciseKeep(s64 viewX, s64 viewY, s64 viewZ)
 	s_nativeGtePreciseHeadFrame[slot] = s_nativeGtePreciseFrame;
 }
 
-// The point on (sx, sy) made nearest to `near` (a place in the GTE's order); with near ~0u, the newest.
+// The point on (sx, sy) made nearest to `near` (a place in the GTE's order); with near ~0u, the newest. A point
+// in `taken` (places + 1, `takenCount` of them: another corner of the same polygon has it) is passed over.
 // Its place + 1, or 0: none, or (several there) none within NATIVE_GTE_PRECISE_NEAR of near.
-internal u32 NativeGte_PreciseNearest(s16 sx, s16 sy, u32 near, u32 *candidates)
+internal u32 NativeGte_PreciseNearest(s16 sx, s16 sy, u32 near, const u32 *taken, int takenCount, u32 *candidates)
 {
 	const u32 key = (u32)(u16)sx | ((u32)(u16)sy << 16);
-	u32 best = 0, bestDistance = ~0u, count = 0;
+	u32 best = 0, bestDistance = ~0u, bestTaken = 0, bestTakenDistance = ~0u, count = 0;
 
 	for (u32 i = NativeGte_PreciseFirst(key); i != 0; i = s_nativeGtePrecise[i - 1].next)
 	{
@@ -400,12 +401,31 @@ internal u32 NativeGte_PreciseNearest(s16 sx, s16 sy, u32 near, u32 *candidates)
 		}
 		const u32 seq = i - 1;
 		const u32 distance = (near == ~0u) ? (s_nativeGtePreciseCount - seq) : (seq > near) ? (seq - near) : (near - seq);
+		int isTaken = 0;
+		for (int k = 0; k < takenCount; k++)
+		{
+			isTaken |= (taken[k] == i);
+		}
 		count++;
-		if (distance < bestDistance)
+		if (isTaken)
+		{
+			// Only when no other point is there: two corners on one 3D point (a quad drawn as a triangle).
+			if (distance < bestTakenDistance)
+			{
+				bestTakenDistance = distance;
+				bestTaken = i;
+			}
+		}
+		else if (distance < bestDistance)
 		{
 			bestDistance = distance;
 			best = i;
 		}
+	}
+	if (best == 0)
+	{
+		best = bestTaken;
+		bestDistance = bestTakenDistance;
 	}
 	*candidates = count;
 	if ((count > 1) && (near != ~0u) && (bestDistance > NATIVE_GTE_PRECISE_NEAR))
@@ -427,7 +447,7 @@ int NativeGte_PreciseCorners(int count, const s16 *sx, const s16 *sy, float *x, 
 	// The anchor: the corner with the fewest points on its pixel (most often just one).
 	for (int i = 0; i < count; i++)
 	{
-		NativeGte_PreciseNearest(sx[i], sy[i], ~0u, &candidates[i]);
+		NativeGte_PreciseNearest(sx[i], sy[i], ~0u, NULL, 0, &candidates[i]);
 		if ((candidates[i] != 0) && ((anchorCorner < 0) || (candidates[i] < candidates[anchorCorner])))
 		{
 			anchorCorner = i;
@@ -443,14 +463,28 @@ int NativeGte_PreciseCorners(int count, const s16 *sx, const s16 *sy, float *x, 
 		const u32 key = (u32)(u16)sx[anchorCorner] | ((u32)(u16)sy[anchorCorner] << 16);
 		for (u32 a = NativeGte_PreciseFirst(key); a != 0; a = s_nativeGtePrecise[a - 1].next)
 		{
-			u32 set[4], spread = 0, n;
+			u32 set[4] = {0, 0, 0, 0}, taken[4], spread = 0, n;
+			int takenCount = 1;
 			if (s_nativeGtePrecise[a - 1].key != key)
 			{
 				continue;
 			}
+			// Corners on one pixel (a polygon a pixel thin) take different points: each the one made nearest
+			// to where its place in the polygon puts it (RTPT makes corners 0, 1, 2 one after another).
+			set[anchorCorner] = a;
+			taken[0] = a;
 			for (int i = 0; i < count; i++)
 			{
-				set[i] = (i == anchorCorner) ? a : (candidates[i] == 0) ? 0 : NativeGte_PreciseNearest(sx[i], sy[i], a - 1, &n);
+				if (i == anchorCorner)
+				{
+					continue;
+				}
+				const s64 expected = (s64)(a - 1) + (i - anchorCorner);
+				set[i] = (candidates[i] == 0) ? 0 : NativeGte_PreciseNearest(sx[i], sy[i], (expected < 0) ? 0u : (u32)expected, taken, takenCount, &n);
+				if (set[i] != 0)
+				{
+					taken[takenCount++] = set[i];
+				}
 				if (set[i] != 0)
 				{
 					spread += (set[i] > a) ? (set[i] - a) : (a - set[i]);
