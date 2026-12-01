@@ -7,10 +7,11 @@
 //
 // How a letter is rebuilt (NativeFont_Rebuild): its colour map is scaled 2x three times (Scale2x/EPX), which turns
 // stair-steps into slopes and keeps corners and 1-texel strokes, then given a soft alpha edge for the filtered atlas.
-// Every letter (0x21..0x7e) takes a guide's vector curves: the player's own .ttf/.otf in fonts\ when one is picked
-// and has it, else Crash-a-Like's letters traced into platform/native_font_traced.inc (tools/fonts/trace_guide.py), fitted to the disc letter's fill, in the letter's face colour with an outline as thick as the
-// disc's; button symbols, kana and the HUD's icons (game/DecalHUD.c, every one HD text is on for) keep their own
-// shapes, traced: the same texels and colours, edges smoothed, nothing drawn that the disc hasn't.
+// By default every letter keeps the disc's own shape: the same texels and colours, edges smoothed, nothing drawn that
+// the disc hasn't. Only when the player picks a guide font (font = crash-a-like for Crash-a-Like's letters traced into
+// platform/native_font_traced.inc, or their own .ttf/.otf in fonts\) does every letter (0x21..0x7e) take its curves,
+// fitted to the disc letter's fill, in its face colour with an outline as thick as the disc's. The HUD's art
+// (game/DecalHUD.c, NATIVE_FONT_ASSET) is rebuilt the same own-shape way, only with HD assets (hd_assets) on.
 //
 // Generic on purpose: any 2D icon is rebuilt the same way, without a guide.
 //
@@ -27,6 +28,8 @@
 #define NATIVE_FONT_ATLAS_PX   (NATIVE_FONT_UV_SIZE * NATIVE_FONT_K) // 2048
 #define NATIVE_FONT_MAX_ICON   60  // the biggest icon side rebuilt, in texels
 #define NATIVE_FONT_MARGIN     1   // texels rebuilt around an icon (its smooth edge reaches past it)
+// guideChar for the HUD's art (DecalHUD): drawn only with HD assets on, never guided.
+#define NATIVE_FONT_ASSET      (-2)
 #define NATIVE_FONT_FIRST      0x21
 #define NATIVE_FONT_LAST       0x7e
 #define NATIVE_FONT_MAX_BYTES  (32u << 20) // a guide font file bigger than this is not read

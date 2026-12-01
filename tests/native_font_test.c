@@ -174,6 +174,11 @@ int main(int argc, char **argv)
 	EXPECT(NativeFont_Enabled() && !NativeFont_HasGuide());
 	EXPECT(NativeFont_LoadGuide((const unsigned char *)"not a font at all", 17, error, sizeof(error)) == 0);
 	EXPECT(!NativeFont_HasGuide());
+	// HD assets are switched on apart from HD text.
+	EXPECT(g_nativeConfig.hdAssets == 0);
+	EXPECT(NativeFont_Icon(0, 0, 0, 0, 8, 8, NATIVE_FONT_ASSET, &u, &v) == 0);
+	EXPECT(NativeConfig_ParseText(&g_nativeConfig, "[graphics]\nhd_assets = 1\n") && g_nativeConfig.hdAssets == 1);
+	g_nativeConfig.hdAssets = 0;
 
 	// Its own shape: the same colours where the texels are, smooth between them.
 	Letter(ell, 8, 7, letter);
@@ -252,6 +257,13 @@ int main(int argc, char **argv)
 		    "...o######o...", "....oooooo....", "..............",
 		};
 		Letter(oh, 14, 15, letter);
+		// No font picked: the disc's own shape, the faithful default.
+		g_nativeConfig.font[0] = '\0';
+		EXPECT(NativeFont_Init() == 1);
+		EXPECT(NativeFont_Rebuild(letter, 14, 15, 'O', s_rebuilt) == 1);
+		// Picked: font = crash-a-like.
+		snprintf(g_nativeConfig.font, sizeof(g_nativeConfig.font), "%s", "Crash-A-Like");
+		EXPECT(NativeFont_Init() == 1);
 		EXPECT(NativeFont_Rebuild(letter, 14, 15, 'O', s_rebuilt) == 2);
 		EXPECT(At(s_rebuilt, 14, 7.0f, 7.5f)[3] < 128);                                              // its hole
 		EXPECT(At(s_rebuilt, 14, 2.5f, 7.5f)[3] >= 128 && At(s_rebuilt, 14, 2.5f, 7.5f)[0] == 248); // its face

@@ -272,7 +272,8 @@ perspective_textures = 0 ; 1 = no texture warping (textures laid on in perspecti
 hd_skins = 0          ; 1 = a worn skin's model_hd.glb (high-poly mesh, full-size textures) is drawn in its place
 integer_scale = 0     ; same-height scanlines, only where they fill the window exactly (never zooms or cuts)
 hd_text = 0           ; 1 = the disc's own letters rebuilt smooth at 8x (same shapes, colours, outline)
-font =                ; HD text's guide: a .ttf / .otf in fonts_dir whose curves every letter takes (empty = the built-in traced Crash-a-Like)
+hd_assets = 0         ; 1 = the HUD's art (portraits, place numbers, icons) rebuilt the same way; apart from hd_text
+font =                ; HD text's guide: empty = each letter from the disc's own pixels; crash-a-like = the built-in traced letters; or a .ttf / .otf in fonts_dir
 fonts_dir = fonts     ; where the fonts are (the launcher names its data folder's fonts\)
 [input]
 keyboard = 1

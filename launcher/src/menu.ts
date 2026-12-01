@@ -71,8 +71,12 @@ const WIDESCREEN_HINT = [
   "Fills the screen without stretching: the race shows more to the left and right.",
 ];
 
+/** The guide font built into the game (Crash-a-Like's traced letters). */
+export const BUILT_IN_FONT = "crash-a-like";
+
 /** A guide font file's menu name: its name without the extension; "" is none. */
 export function fontLabel(font: string): string {
+  if (font === BUILT_IN_FONT) return "CRASH-A-LIKE (BUILT IN)";
   return font === "" ? "NONE" : font.replace(/\.(ttf|otf|ttc)$/i, "").toUpperCase();
 }
 
@@ -183,12 +187,12 @@ function toggle(id: keyof Settings, label: string, s: Settings, hint: string, en
 function fontRow(v: View): Row {
   const s = v.settings;
   const font = s.font;
-  const missing = font !== "" && !v.fonts_found.some((f) => same(f, font));
+  const missing = font !== "" && font !== BUILT_IN_FONT && !v.fonts_found.some((f) => same(f, font));
   let hint: string;
   if (missing) hint = `fonts\\${font} is not there any more, so each letter keeps its own shape. Left or right picks another.`;
-  else if (font !== "") hint = `Letters whose shape fonts\\${font} matches take its smooth curves; the rest keep their own. Your disc's letters still decide the look.`;
-  else if (v.fonts_found.length === 0) hint = "Built in: Crash-a-Like's traced letters. Optional: put another .ttf or .otf in the fonts folder to use its letters instead.";
-  else hint = "None: each letter rebuilt from its own shape. Left and right pick a font from your fonts folder to guide the curves.";
+  else if (font === BUILT_IN_FONT) hint = "Every letter takes the curves of Crash-a-Like, traced from its font file. Close to the disc's, but not the same shapes.";
+  else if (font !== "") hint = `Every letter takes the curves of fonts\\${font}, in your disc letters' colours.`;
+  else hint = "None: each letter rebuilt from your disc's own pixels, the most faithful. Left and right pick a font to guide the curves.";
   return { id: "font", kind: "choice", label: "GUIDE FONT", value: missing ? "MISSING" : fontLabel(font), enabled: s.hd_text, hint };
 }
 
@@ -276,14 +280,15 @@ export function settingsRows(v: View, tab: number): Row[] {
       toggle("precise_vertices", "NO VERTEX WOBBLE", s, "Keeps every 3D point where it really is. The PlayStation rounded each one to a whole pixel, so walls and karts shook as they moved."),
       toggle("perspective_textures", "NO TEXTURE WARPING", s, "Lays textures on in perspective. The PlayStation laid them flat on the screen, so the road and walls bent as you drove past."),
       toggle("hd_skins", "HD SKINS", s, "Skins that come with a high-detail model (model_hd.glb) are drawn with it: more polygons and full-size textures. Off draws every skin as the PlayStation model it has."),
-      toggle("hd_text", "HD TEXT", s, "The game's own letters rebuilt smooth at your resolution: the same shapes, colours and outline as the PlayStation's, without the square pixels. The launcher's menus use them too once the game has run."),
+      toggle("hd_text", "HD TEXT", s, "The game's own letters rebuilt smooth at your resolution: the same shapes, colours and outline as the PlayStation's, without the square pixels. Separate from HD assets. The launcher's menus use them too once the game has run."),
       fontRow(v),
+      toggle("hd_assets", "HD ASSETS", s, "The HUD's art (racer portraits, place numbers, icons) rebuilt smooth from your disc's own pixels. Separate from HD text. Off draws them as the PlayStation did."),
       {
         id: "openfonts",
         kind: "action",
         label: "OPEN FONTS FOLDER",
         enabled: true,
-        hint: "Put a .ttf or .otf font in here, then pick it under Guide font. Without one, the built-in traced Crash-a-Like letters are used.",
+        hint: "Put a .ttf or .otf font in here, then pick it under Guide font.",
       },
     );
   } else if (tab === 3) {
@@ -429,7 +434,7 @@ export function change(s: Settings, id: string, dir: 1 | -1, list: Resolution[],
       n.camera_distance = Math.min(CAMERA_DISTANCE.max, Math.max(CAMERA_DISTANCE.min, s.camera_distance + dir * CAMERA_DISTANCE.step));
       break;
     case "font": {
-      const options = ["", ...fonts];
+      const options = ["", BUILT_IN_FONT, ...fonts];
       const at = options.findIndex((f) => same(f, s.font));
       n.font = at < 0 ? options[dir > 0 ? Math.min(1, options.length - 1) : 0] : options[wrap(at + dir, options.length)];
       break;

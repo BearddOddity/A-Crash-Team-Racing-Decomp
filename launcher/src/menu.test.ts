@@ -57,6 +57,7 @@ function settings(over: Partial<Settings> = {}): Settings {
     skins: [],
     costume_pick: false,
     hd_text: false,
+    hd_assets: false,
     font: "",
     ...over,
   };
@@ -147,15 +148,21 @@ describe("settings", () => {
     const hd = change(settings(), "hd_text", 1, RES);
     expect(hd.hd_text).toBe(true);
     expect(row(view({ settings: hd })).enabled).toBe(true);
-    const on = change(hd, "font", 1, RES, [], fonts);
+    const built = change(hd, "font", 1, RES, [], fonts);
+    expect(built.font).toBe("crash-a-like");
+    expect(row(view({ settings: built })).value).toBe("CRASH-A-LIKE (BUILT IN)");
+    const on = change(built, "font", 1, RES, [], fonts);
     expect(on.font).toBe("Crash-a-like.ttf");
     expect(row(view({ settings: on, fonts_found: fonts })).value).toBe("CRASH-A-LIKE");
     expect(change(on, "font", 1, RES, [], fonts).font).toBe("Other.otf");
     expect(change(hd, "font", -1, RES, [], fonts).font).toBe("Other.otf");
-    expect(change(on, "font", -1, RES, [], fonts).font).toBe("");
+    expect(change(built, "font", -1, RES, [], fonts).font).toBe("");
     // a font taken out of the folder says so; with none there the choice stays none
     expect(row(view({ settings: on })).value).toBe("MISSING");
-    expect(change(hd, "font", 1, RES).font).toBe("");
+    expect(change(hd, "font", 1, RES).font).toBe("crash-a-like");
+    // HD assets: their own switch, off by default
+    expect(settingsRows(view(), 1).find((r) => r.id === "hd_assets")!.value).toBe("OFF");
+    expect(change(settings(), "hd_assets", 1, RES).hd_assets).toBe(true);
   });
 
   test("dithering cycles off, PS1, fine", () => {

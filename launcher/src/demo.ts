@@ -74,6 +74,7 @@ export function demoBackend(q: URLSearchParams): Backend {
     skins: [],
     costume_pick: false,
     hd_text: false,
+    hd_assets: false,
     font: "",
   };
   const hasDisc = q.get("disc") !== "0";
