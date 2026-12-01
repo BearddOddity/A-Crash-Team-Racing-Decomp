@@ -71,6 +71,10 @@ static int s_nativeFontUseTraced; // font = crash-a-like: the built-in traced le
 // s_nativeFontLastGuided: it was drawn from a guide font instead.
 static char s_nativeFontSvg[1 << 18];
 static int s_nativeFontLastGuided;
+#ifndef NATIVE_FONT_WIDEST
+#define NATIVE_FONT_WIDEST 1.35f // how much wider than the guide font draws a letter it may be stretched
+#endif
+static float s_nativeFontKept = 1.0f; // the share of the fill's width the guide's glyph took (narrower to keep its shape)
 
 int NativeFont_Enabled(void)
 {
@@ -1109,6 +1113,14 @@ static int NativeFont_GuideCoverage(int c, float fx0, float fy0, float fx1, floa
 	}
 	sx = (fx1 - fx0) * (float)NATIVE_FONT_K / (float)(x1 - x0);
 	sy = (fy1 - fy0) * (float)NATIVE_FONT_K / (float)(y1 - y0);
+	// a wide, short disc box (the small font) stretches it at most NATIVE_FONT_WIDEST times as wide as the font draws
+	// it, centred: wide like the disc's, not flattened
+	s_nativeFontKept = sx > sy * NATIVE_FONT_WIDEST ? sy * NATIVE_FONT_WIDEST / sx : 1.0f;
+	if (sx > sy * NATIVE_FONT_WIDEST)
+	{
+		sx = sy * NATIVE_FONT_WIDEST;
+		fx0 += 0.5f * ((fx1 - fx0) - sx * (float)(x1 - x0) / (float)NATIVE_FONT_K);
+	}
 	bitmap = stbtt_GetGlyphBitmapSubpixel(&s_nativeFontGuide, sx, sy, 0.0f, 0.0f, glyph, &bw, &bh, &bx, &by);
 	if (bitmap == NULL)
 	{
@@ -1177,6 +1189,14 @@ static int NativeFont_TracedLine(int c, float fx0, float fy0, float fx1, float f
 	// Font units to texels of the icon.
 	sx = (fx1 - fx0) / (float)(t->x1 - t->x0);
 	sy = (fy1 - fy0) / (float)(t->y1 - t->y0);
+	// a wide, short disc box (the small font) stretches it at most NATIVE_FONT_WIDEST times as wide as the font draws
+	// it, centred: wide like the disc's, not flattened
+	s_nativeFontKept = sx > sy * NATIVE_FONT_WIDEST ? sy * NATIVE_FONT_WIDEST / sx : 1.0f;
+	if (sx > sy * NATIVE_FONT_WIDEST)
+	{
+		sx = sy * NATIVE_FONT_WIDEST;
+		fx0 += 0.5f * ((fx1 - fx0) - sx * (float)(t->x1 - t->x0));
+	}
 
 	// Every contour flattened into a closed polyline in texels (quadratic curves, off-curve points' midpoints implied).
 	p = t->firstPoint;
@@ -1506,7 +1526,8 @@ int NativeFont_Rebuild(const unsigned char *src, int w, int h, int guideChar, un
 	    ((s_nativeFontHasGuide && NativeFont_GuideCoverage(guideChar, (float)minX, (float)minY, (float)(maxX + 1), (float)(maxY + 1), outW, outH, guide)) ||
 	     (s_nativeFontUseTraced && NativeFont_TracedCoverage(guideChar, (float)minX, (float)minY, (float)(maxX + 1), (float)(maxY + 1), outW, outH, guide))))
 	{
-		guided = NativeFont_Field(guide, outW, outH, fillArea, distance, &weight);
+		// as heavy as the disc's fill, for the width the glyph kept
+		guided = NativeFont_Field(guide, outW, outH, (int)((float)fillArea * s_nativeFontKept + 0.5f), distance, &weight);
 	}
 	if (!guided)
 	{
@@ -1707,12 +1728,31 @@ int NativeFont_Rebuild(const unsigned char *src, int w, int h, int guideChar, un
 		return 1;
 	}
 
+	// The face's checker: the disc letter's two commonest face colours, a texel a square in the disc's own phase, drawn
+	// regular under the guide's shape (the disc's own texels there would be blotches: its shape is not the guide's).
+	int shadeClass = faceClass, parity = 0;
+	{
+		int area[NATIVE_FONT_MAX_CLASSES] = {0}, odd = 0;
+		for (int i = 0; i < w * h; i++)
+		{
+			area[cls[i]] += lay[i] == 2;
+		}
+		for (int c = 1; c < count; c++)
+		{
+			shadeClass = (c != faceClass) && (area[c] > 0) && ((shadeClass == faceClass) || (area[c] > area[shadeClass])) ? c : shadeClass;
+		}
+		for (int i = 0; i < w * h; i++)
+		{
+			odd += (cls[i] == shadeClass) ? ((((i % w) + (i / w)) & 1) ? 1 : -1) : 0;
+		}
+		parity = odd > 0;
+	}
 	for (int py = 0; py < outH; py++)
 	{
 		for (int px = 0; px < outW; px++)
 		{
-			// The guide's shape: its fill in the letter's face colours (the disc's checker under it, soft), its outline
-			// the letter's rim as thick, edges ramped over one texel so the filtered atlas cuts them smoothly.
+			// The guide's shape: its fill in the letter's face colours (that checker, soft), its outline the letter's
+			// rim as thick, edges ramped over one texel so the filtered atlas cuts them smoothly.
 			unsigned char *out = &dst[((size_t)py * (size_t)outW + (size_t)px) * 4];
 			float d = distance[py * outW + px];
 			float k = (float)NATIVE_FONT_K;
@@ -1720,8 +1760,18 @@ int NativeFont_Rebuild(const unsigned char *src, int w, int h, int guideChar, un
 			unsigned char face[3];
 			const unsigned char *rim = colours[rimClass];
 			float edge = (outlineCount > 0) ? thickness * k : 0.0f;
-			NativeFont_Blend(cls, lay, w, h, (const unsigned char(*)[4])colours, 2, ((float)px + 0.5f) / k - 0.5f - (float)NATIVE_FONT_MARGIN,
-			                 ((float)py + 0.5f) / k - 0.5f - (float)NATIVE_FONT_MARGIN, colours[faceClass], face);
+			{
+				// bilinear between texel centres: soft squares
+				const float tx = ((float)px + 0.5f) / k - 0.5f - (float)NATIVE_FONT_MARGIN, ty = ((float)py + 0.5f) / k - 0.5f - (float)NATIVE_FONT_MARGIN;
+				const int x0 = (int)floorf(tx), y0 = (int)floorf(ty);
+				const float fx = tx - (float)x0, fy = ty - (float)y0;
+				const float corner = (fx * fy + (1.0f - fx) * (1.0f - fy)); // the share of the texels in x0 + y0's phase
+				const float shade = ((x0 + y0) & 1) == parity ? corner : 1.0f - corner;
+				for (int i = 0; i < 3; i++)
+				{
+					face[i] = (unsigned char)((float)colours[faceClass][i] + ((float)colours[shadeClass][i] - (float)colours[faceClass][i]) * shade + 0.5f);
+				}
+			}
 			faceShare = faceShare < 0.0f ? 0.0f : (faceShare > 1.0f ? 1.0f : faceShare);
 			for (int i = 0; i < 3; i++)
 			{

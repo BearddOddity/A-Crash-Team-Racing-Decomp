@@ -11,8 +11,8 @@
 // are cut into slopes. The shape gets a soft alpha edge for the filtered atlas.
 // That is font = disc. By default (font empty or crash-a-like) every letter (0x21..0x7e) takes the classic Crash font's
 // curves (Crash-a-Like's letters traced into platform/native_font_traced.inc; or the player's own .ttf/.otf in
-// fonts\), fitted to the disc letter's fill, in its face colours (the disc's checker under it, soft) with an outline
-// as thick as the disc's. The HUD's art
+// fonts\), fitted to the disc letter's fill (never stretched wider than the font draws it), in its face colours (the
+// disc's checker, a regular soft one) with an outline as thick as the disc's. The HUD's art
 // (game/DecalHUD.c, NATIVE_FONT_ASSET) is rebuilt the same own-shape way, only with HD assets (hd_assets) on.
 //
 // Generic on purpose: any 2D icon is rebuilt the same way, without a guide.
