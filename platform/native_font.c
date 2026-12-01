@@ -600,66 +600,275 @@ static int NativeFont_OneToOne(const float *rx, const float *ry, int n, const st
 	return NativeFont_Misses(rx, ry, n, v, from, 8, &x, &y, 1) == 0;
 }
 
-static float NativeFont_LineDistance(int contours, float px, float py, float *gx, float *gy);
-
-static float s_nativeFontPullX[NATIVE_FONT_VEC_MAX], s_nativeFontPullY[NATIVE_FONT_VEC_MAX];
-static float s_nativeFontMoveX[NATIVE_FONT_VEC_MAX], s_nativeFontMoveY[NATIVE_FONT_VEC_MAX];
-static float s_nativeFontCutX[NATIVE_FONT_VEC_MAX], s_nativeFontCutY[NATIVE_FONT_VEC_MAX]; // the loop before the pull
-
-// One loop (n points) resampled every quarter texel (s_nativeFontPull*), and each point's move onto Crash-a-Like's
-// edge `target` texels out from it (s_nativeFontMove*: its curves, its flares, its corners as it has them), at most a
-// texel, averaged along the loop over a texel so the edge stays smooth. Returns the points, 0 when too many.
-static int NativeFont_PullMoves(const float *px, const float *py, int n, int contours, float target)
+// Clean font lines, the way a font is traced from a bitmap: one loop of the disc's texel edges (n corners) walked a
+// grid point at a time, its straight runs found (every point within half a texel of one line, never all four
+// directions), the fewest such lines that go round it, each line's ends moved (within half a texel) to where it meets
+// the next, then every bend either kept a corner (it sticks out far: a block's corner) or turned into a smooth curve
+// (stairs, small rounds); alphaMax sets how far a bend may stick out and still curve (0: all corners). Added to v.
+// 0 when too many points.
+#define NATIVE_FONT_TRACE_DIRS 96
+#ifndef NATIVE_FONT_TRACE_MARGIN
+#define NATIVE_FONT_TRACE_MARGIN 4 // of 64 samples: a traced loop keeps each texel clearly on the disc's side, not at a half
+#endif
+#ifndef NATIVE_FONT_CURVES
+#define NATIVE_FONT_CURVES 1.0f // how far a bend may stick out (texels, scaled) and still be drawn as a curve
+#endif
+static int NativeFont_Trace(const float *px, const float *py, int n, float alphaMax, struct NativeFontVec *v)
 {
-	static float mx[NATIVE_FONT_VEC_MAX], my[NATIVE_FONT_VEC_MAX];
-	enum { WINDOW = 4 }; // samples each side (a texel)
-	int m = 0;
-	memcpy(s_nativeFontCutX, px, sizeof(float) * (size_t)n);
-	memcpy(s_nativeFontCutY, py, sizeof(float) * (size_t)n);
+	static int gx[NATIVE_FONT_VEC_MAX], gy[NATIVE_FONT_VEC_MAX], far[NATIVE_FONT_VEC_MAX];
+	static int segs[NATIVE_FONT_VEC_MAX + 1], back[NATIVE_FONT_VEC_MAX + 1], corner[NATIVE_FONT_VEC_MAX];
+	static float pen[NATIVE_FONT_VEC_MAX + 1], vx[NATIVE_FONT_VEC_MAX], vy[NATIVE_FONT_VEC_MAX];
+	static float nx[NATIVE_FONT_TRACE_DIRS], ny[NATIVE_FONT_TRACE_DIRS], lo[NATIVE_FONT_TRACE_DIRS], hi[NATIVE_FONT_TRACE_DIRS];
+	static int best[NATIVE_FONT_VEC_MAX];
+	int len = 0, verts = 0, bestSegs = 1 << 30;
+	float bestPen = 0.0f;
+	// the grid points round the loop, a texel apart
 	for (int i = 0; i < n; i++)
 	{
-		const int j = (i + 1) % n;
-		const float len = sqrtf((px[j] - px[i]) * (px[j] - px[i]) + (py[j] - py[i]) * (py[j] - py[i]));
-		const int steps = len > 0.25f ? (int)ceilf(len / 0.25f) : 1;
+		const int j = (i + 1) % n, x0 = (int)px[i], y0 = (int)py[i], x1 = (int)px[j], y1 = (int)py[j];
+		const int steps = abs(x1 - x0) + abs(y1 - y0);
 		for (int k = 0; k < steps; k++)
 		{
-			const float t = (float)k / (float)steps;
-			float gx, gy, d;
-			if (m >= NATIVE_FONT_VEC_MAX)
+			if (len >= NATIVE_FONT_VEC_MAX / 2)
 			{
 				return 0;
 			}
-			s_nativeFontPullX[m] = px[i] + (px[j] - px[i]) * t;
-			s_nativeFontPullY[m] = py[i] + (py[j] - py[i]) * t;
-			// the outlines count texels from the margin's corner, the traced letter from the icon's
-			d = NativeFont_LineDistance(contours, s_nativeFontPullX[m] - (float)NATIVE_FONT_MARGIN, s_nativeFontPullY[m] - (float)NATIVE_FONT_MARGIN,
-			                            &gx, &gy);
-			d = fmaxf(-1.0f, fminf(1.0f, target - d));
-			mx[m] = gx * d;
-			my[m++] = gy * d;
+			gx[len] = x0 + (x1 > x0 ? k : (x1 < x0 ? -k : 0));
+			gy[len++] = y0 + (y1 > y0 ? k : (y1 < y0 ? -k : 0));
 		}
 	}
-	for (int i = 0; i < m; i++)
+	if (len < 4)
 	{
-		float ax = 0.0f, ay = 0.0f;
-		for (int k = -WINDOW; k <= WINDOW; k++)
-		{
-			ax += mx[(i + k + m) % m];
-			ay += my[(i + k + m) % m];
-		}
-		s_nativeFontMoveX[i] = ax / (float)(2 * WINDOW + 1);
-		s_nativeFontMoveY[i] = ay / (float)(2 * WINDOW + 1);
+		return 0;
 	}
-	return m;
+	for (int d = 0; d < NATIVE_FONT_TRACE_DIRS; d++)
+	{
+		const float a = 3.14159265f * (float)d / (float)NATIVE_FONT_TRACE_DIRS;
+		nx[d] = cosf(a);
+		ny[d] = sinf(a);
+	}
+	// far[i]: how many steps on from point i the path stays straight
+	for (int i = 0; i < len; i++)
+	{
+		int dirs = 0, t;
+		for (int d = 0; d < NATIVE_FONT_TRACE_DIRS; d++)
+		{
+			lo[d] = hi[d] = nx[d] * (float)gx[i] + ny[d] * (float)gy[i];
+		}
+		for (t = 1; t < len; t++)
+		{
+			const int k = (i + t) % len, p = (i + t - 1) % len;
+			int fits = 0;
+			dirs |= gx[k] > gx[p] ? 1 : (gx[k] < gx[p] ? 2 : (gy[k] > gy[p] ? 4 : 8));
+			if (dirs == 15)
+			{
+				break;
+			}
+			for (int d = 0; d < NATIVE_FONT_TRACE_DIRS; d++)
+			{
+				const float s = nx[d] * (float)gx[k] + ny[d] * (float)gy[k];
+				lo[d] = fminf(lo[d], s);
+				hi[d] = fmaxf(hi[d], s);
+				// within half a texel of a line, measured square-wise (any point of the texel-wide square round it)
+				fits |= hi[d] - lo[d] <= fabsf(nx[d]) + fabsf(ny[d]) + 1e-4f;
+			}
+			if (!fits)
+			{
+				break;
+			}
+		}
+		far[i] = t - 1;
+	}
+	// The fewest lines round the loop (then the ones that hug it closest): a line may join points a and b when the
+	// path from the point before a to the point after b is straight. Tried from each corner of the loop.
+	for (int s = 0; s < len; s++)
+	{
+		const int ps = (s + len - 1) % len, ns = (s + 1) % len;
+		if (((gx[ps] == gx[s]) == (gx[ns] == gx[s])) && (s != 0))
+		{
+			continue; // not a corner
+		}
+		for (int i = 0; i <= len; i++)
+		{
+			segs[i] = 1 << 30;
+		}
+		segs[0] = 0;
+		pen[0] = 0.0f;
+		for (int a = 0; a < len; a++)
+		{
+			const int ia = (s + a) % len;
+			const int reach = far[(ia + len - 1) % len] - 2;
+			if (segs[a] >= bestSegs)
+			{
+				continue;
+			}
+			for (int b = a + 1; (b <= len) && ((b - a <= reach) || (b == a + 1)) && (b - a <= len - 3); b++)
+			{
+				const int ib = (s + b) % len;
+				const float dx = (float)(gx[ib] - gx[ia]), dy = (float)(gy[ib] - gy[ia]), l = sqrtf(dx * dx + dy * dy);
+				float e = 0.0f;
+				for (int k = a + 1; k < b; k++)
+				{
+					const int ik = (s + k) % len;
+					const float c = ((float)(gx[ik] - gx[ia]) * dy - (float)(gy[ik] - gy[ia]) * dx) / l;
+					e += c * c;
+				}
+				if ((segs[a] + 1 < segs[b]) || ((segs[a] + 1 == segs[b]) && (pen[a] + e < pen[b])))
+				{
+					segs[b] = segs[a] + 1;
+					pen[b] = pen[a] + e;
+					back[b] = a;
+				}
+			}
+		}
+		if ((segs[len] < bestSegs) || ((segs[len] == bestSegs) && (pen[len] < bestPen)))
+		{
+			bestSegs = segs[len];
+			bestPen = pen[len];
+			verts = 0;
+			for (int b = len; b > 0; b = back[b])
+			{
+				best[verts++] = (s + back[b]) % len;
+			}
+		}
+	}
+	if ((verts < 3) || (verts > NATIVE_FONT_VEC_MAX / 16))
+	{
+		return 0;
+	}
+	for (int j = 0; j < verts / 2; j++)
+	{
+		const int t = best[j];
+		best[j] = best[verts - 1 - j];
+		best[verts - 1 - j] = t;
+	}
+	// each vertex where the lines fitted to its two sides' points meet, kept
+	// within half a texel of its grid point (closest to both lines where they miss it)
+	for (int j = 0; j < verts; j++)
+	{
+		const int at = best[j];
+		float q[3] = {1e-3f, 0.0f, 1e-3f}, r[2] = {1e-3f * (float)gx[at], 1e-3f * (float)gy[at]};
+		for (int side = 0; side < 2; side++)
+		{
+			const int from = side ? at : best[(j + verts - 1) % verts], to = side ? best[(j + 1) % verts] : at;
+			const int cnt = (to - from + len) % len + 1;
+			float mx = 0.0f, my = 0.0f, sxx = 0.0f, sxy = 0.0f, syy = 0.0f, ax, ay, l, c;
+			for (int k = 0; k < cnt; k++)
+			{
+				mx += (float)gx[(from + k) % len];
+				my += (float)gy[(from + k) % len];
+			}
+			mx /= (float)cnt;
+			my /= (float)cnt;
+			for (int k = 0; k < cnt; k++)
+			{
+				const float x = (float)gx[(from + k) % len] - mx, y = (float)gy[(from + k) % len] - my;
+				sxx += x * x;
+				sxy += x * y;
+				syy += y * y;
+			}
+			// the line's direction: the points' main axis; its normal (ax, ay), offset c
+			{
+				const float th = 0.5f * atan2f(2.0f * sxy, sxx - syy);
+				ax = -sinf(th);
+				ay = cosf(th);
+				l = sqrtf(ax * ax + ay * ay);
+				ax /= l;
+				ay /= l;
+				c = ax * mx + ay * my;
+			}
+			q[0] += ax * ax;
+			q[1] += ax * ay;
+			q[2] += ay * ay;
+			r[0] += ax * c;
+			r[1] += ay * c;
+		}
+		{
+			// minimise x'Qx - 2r'x over the square: inside, else along its four sides
+			const float x0 = (float)gx[at] - 0.5f, x1 = (float)gx[at] + 0.5f, y0 = (float)gy[at] - 0.5f, y1 = (float)gy[at] + 0.5f;
+			const float det = q[0] * q[2] - q[1] * q[1];
+			float bx = (q[2] * r[0] - q[1] * r[1]) / det, by = (q[0] * r[1] - q[1] * r[0]) / det;
+			if ((bx < x0) || (bx > x1) || (by < y0) || (by > y1))
+			{
+				float bestE = 1e30f;
+				for (int e = 0; e < 4; e++)
+				{
+					float x, y;
+					if (e < 2)
+					{
+						x = e ? x1 : x0;
+						y = fminf(y1, fmaxf(y0, (r[1] - q[1] * x) / q[2]));
+					}
+					else
+					{
+						y = (e & 1) ? y1 : y0;
+						x = fminf(x1, fmaxf(x0, (r[0] - q[1] * y) / q[0]));
+					}
+					{
+						const float en = q[0] * x * x + 2.0f * q[1] * x * y + q[2] * y * y - 2.0f * (r[0] * x + r[1] * y);
+						if (en < bestE)
+						{
+							bestE = en;
+							bx = x;
+							by = y;
+						}
+					}
+				}
+			}
+			vx[j] = bx;
+			vy[j] = by;
+		}
+	}
+	// each bend: a corner when it sticks out far from the line between its neighbours, else a curve from the middle of
+	// one side to the middle of the next
+	{
+		const int pieces = 8;
+		if ((v->points + verts * pieces > NATIVE_FONT_VEC_MAX) || (v->loops >= NATIVE_FONT_VEC_MAX / 4))
+		{
+			return 0;
+		}
+		for (int j = 0; j < verts; j++)
+		{
+			const int a = (j + verts - 1) % verts, c = (j + 1) % verts;
+			const float dx = vx[c] - vx[a], dy = vy[c] - vy[a];
+			const float norm1 = fabsf(dx) + fabsf(dy);
+			const float dd = norm1 > 1e-6f ? fabsf((vx[j] - vx[a]) * dy - (vy[j] - vy[a]) * dx) / norm1 : 0.0f;
+			float alpha = (dd > 1.0f ? 1.0f - 1.0f / dd : 0.0f) / 0.75f;
+			const float m0x = 0.5f * (vx[a] + vx[j]), m0y = 0.5f * (vy[a] + vy[j]);
+			corner[j] = alpha >= alphaMax;
+			if (corner[j])
+			{
+				v->x[v->points] = m0x;
+				v->y[v->points++] = m0y;
+				v->x[v->points] = vx[j];
+				v->y[v->points++] = vy[j];
+			}
+			else
+			{
+				const float m1x = 0.5f * (vx[c] + vx[j]), m1y = 0.5f * (vy[c] + vy[j]);
+				float c0x, c0y, c1x, c1y;
+				alpha = fminf(1.0f, fmaxf(0.55f, alpha));
+				c0x = vx[a] + (0.5f + 0.5f * alpha) * (vx[j] - vx[a]);
+				c0y = vy[a] + (0.5f + 0.5f * alpha) * (vy[j] - vy[a]);
+				c1x = vx[c] + (0.5f + 0.5f * alpha) * (vx[j] - vx[c]);
+				c1y = vy[c] + (0.5f + 0.5f * alpha) * (vy[j] - vy[c]);
+				for (int k = 0; k < pieces; k++)
+				{
+					const float t = (float)k / (float)pieces, u = 1.0f - t;
+					v->x[v->points] = u * u * u * m0x + 3.0f * u * u * t * c0x + 3.0f * u * t * t * c1x + t * t * t * m1x;
+					v->y[v->points++] = u * u * u * m0y + 3.0f * u * u * t * c0y + 3.0f * u * t * t * c1y + t * t * t * m1y;
+				}
+			}
+		}
+		v->loopEnd[v->loops++] = v->points;
+	}
+	return 1;
 }
 
-// The texel map's outlines, each loop's stairs cut into slopes when that keeps it 1:1 with the disc's texels, else
-// the disc's square loop. With Crash-a-Like's letter (contours > 0, NativeFont_TracedLine), each cut loop is then
-// pulled pulls[*pick] of the way onto its edge `target` texels out; where that leaves a texel off the disc's side
-// (by font_check's measure, with a small margin), *pick moves on to a smaller pull (the last pulls nothing). 0 when
-// too many points.
-static int NativeFont_Vectorize(const unsigned char *m, int pw, int ph, int tries, int contours, float target, const float *pulls, int *pick,
-                                struct NativeFontVec *v)
+// The texel map's outlines: each loop traced into clean font lines (NativeFont_Trace) when that keeps every texel on
+// the disc's side by font_check's measure (most of it), the boldest curves first; else its stairs only cut into
+// slopes, 1:1 (tries of the cuts below); else the disc's square loop. 0 when too many points.
+static int NativeFont_Vectorize(const unsigned char *m, int pw, int ph, int tries, struct NativeFontVec *v)
 {
 	int missX, missY;
 	static struct NativeFontVec raw;
@@ -673,6 +882,14 @@ static int NativeFont_Vectorize(const unsigned char *m, int pw, int ph, int trie
 		const int n = raw.loopEnd[l] - s;
 		const int points = v->points, loops = v->loops;
 		int ok = 0;
+		static const float alphas[] = {NATIVE_FONT_CURVES, 0.6f, 0.3f, 0.0f};
+		for (int c = 0; (c < (int)(sizeof(alphas) / sizeof(alphas[0]))) && !ok; c++)
+		{
+			v->points = points;
+			v->loops = loops;
+			ok = NativeFont_Trace(raw.x + s, raw.y + s, n, alphas[c], v) &&
+			     (NativeFont_Misses(raw.x + s, raw.y + s, n, v, points, NATIVE_FONT_TRACE_MARGIN, &missX, &missY, 1) == 0);
+		}
 		// the deepest cut that keeps the loop 1:1 (tries of cuts[]); less where a 1-texel gap or stroke is cut from both sides
 		// (cut, straighten, round), softest first
 		static const float cuts[][3] = {{0.3f, 1.0f, 0.6f}, {0.3f, 1.0f, 0.4f},  {0.3f, 1.0f, 0.25f}, {0.3f, 1.0f, 0.0f}, {0.3f, 0.0f, 0.25f},
@@ -683,35 +900,6 @@ static int NativeFont_Vectorize(const unsigned char *m, int pw, int ph, int trie
 			v->loops = loops;
 			ok = NativeFont_Smooth(raw.x + s, raw.y + s, n, cuts[c][0], (int)cuts[c][1], cuts[c][2], v) &&
 			     NativeFont_OneToOne(raw.x + s, raw.y + s, n, v, points);
-		}
-		if (ok && (contours > 0) && (pulls[*pick] > 0.0f))
-		{
-			// pulled the same share all round, so the edge keeps Crash-a-Like's curves
-			const int cn = v->points - points;
-			const int m = NativeFont_PullMoves(v->x + points, v->y + points, cn, contours, target);
-			if ((m == 0) || (points + m > NATIVE_FONT_VEC_MAX))
-			{
-				return 0;
-			}
-			for (int fits = 0; !fits && (pulls[*pick] > 0.0f); *pick += !fits)
-			{
-				for (int i = 0; i < m; i++)
-				{
-					v->x[points + i] = s_nativeFontPullX[i] + pulls[*pick] * s_nativeFontMoveX[i];
-					v->y[points + i] = s_nativeFontPullY[i] + pulls[*pick] * s_nativeFontMoveY[i];
-				}
-				v->points = points + m;
-				v->loopEnd[loops] = v->points;
-				fits = NativeFont_Misses(raw.x + s, raw.y + s, n, v, points, 4, &missX, &missY, 1) == 0;
-			}
-			if (pulls[*pick] <= 0.0f)
-			{
-				// nothing pulled fits: the cut loop as it was
-				memmove(v->x + points, s_nativeFontCutX, sizeof(float) * (size_t)cn);
-				memmove(v->y + points, s_nativeFontCutY, sizeof(float) * (size_t)cn);
-				v->points = points + cn;
-				v->loopEnd[loops] = v->points;
-			}
 		}
 		if (!ok)
 		{
@@ -961,20 +1149,6 @@ struct NativeFontTraced
 };
 #include "native_font_traced.inc"
 
-// The winding of the polyline segment (ax, ay)-(bx, by) round the point (px, py) (nonzero rule, a ray to +x).
-static int NativeFont_Wind(float ax, float ay, float bx, float by, float px, float py)
-{
-	if ((ay <= py) == (by <= py))
-	{
-		return 0;
-	}
-	if (ax + (py - ay) * (bx - ax) / (by - ay) <= px)
-	{
-		return 0;
-	}
-	return by > ay ? 1 : -1;
-}
-
 #define NATIVE_FONT_LINE_MAX 2048
 static float s_nativeFontLine[NATIVE_FONT_LINE_MAX][2];
 static unsigned short s_nativeFontLineEnd[64];
@@ -1104,47 +1278,6 @@ static int NativeFont_TracedLine(int c, float fx0, float fy0, float fx1, float f
 	return contours;
 }
 
-// The signed distance (texels, below 0 inside) from (px, py) to the traced letter's polylines (NativeFont_TracedLine),
-// and (gx, gy) the unit direction out of it there.
-static float NativeFont_LineDistance(int contours, float px, float py, float *gx, float *gy)
-{
-	float best = 1e30f, qx = px, qy = py, d;
-	int wind = 0;
-	for (int k = 0, from = 0; k < contours; from = s_nativeFontLineEnd[k++])
-	{
-		const int to = s_nativeFontLineEnd[k];
-		for (int i = from; i < to; i++)
-		{
-			const int j = (i + 1 < to) ? i + 1 : from;
-			const float ax = s_nativeFontLine[i][0], ay = s_nativeFontLine[i][1];
-			const float dx = s_nativeFontLine[j][0] - ax, dy = s_nativeFontLine[j][1] - ay;
-			const float l2 = dx * dx + dy * dy;
-			float u = l2 > 0.0f ? ((px - ax) * dx + (py - ay) * dy) / l2 : 0.0f;
-			u = u < 0.0f ? 0.0f : (u > 1.0f ? 1.0f : u);
-			{
-				const float ex = ax + dx * u - px, ey = ay + dy * u - py;
-				if (ex * ex + ey * ey < best)
-				{
-					best = ex * ex + ey * ey;
-					qx = ax + dx * u;
-					qy = ay + dy * u;
-				}
-			}
-			wind += NativeFont_Wind(ax, ay, s_nativeFontLine[j][0], s_nativeFontLine[j][1], px, py);
-		}
-	}
-	d = sqrtf(best);
-	*gx = d > 1e-6f ? (px - qx) / d : 0.0f;
-	*gy = d > 1e-6f ? (py - qy) / d : 0.0f;
-	if (wind != 0)
-	{
-		*gx = -*gx;
-		*gy = -*gy;
-		return -d;
-	}
-	return d;
-}
-
 // The traced letter c's ink fitted over the fill (fx0, fy0)-(fx1, fy1) in texels, as coverage (0 or 255) of the
 // rebuilt pixels. 0 when there is no such letter.
 static int NativeFont_TracedCoverage(int c, float fx0, float fy0, float fx1, float fy1, int outW, int outH, unsigned char *coverage)
@@ -1261,7 +1394,7 @@ int NativeFont_Rebuild(const unsigned char *src, int w, int h, int guideChar, un
 	unsigned char *guide = NULL;
 	float *distance = NULL;
 	float thickness = 0.0f, weight = 0.0f;
-	int guided = 0, traced = 0;
+	int guided = 0;
 	int minX = w, minY = h, maxX = -1, maxY = -1, fillArea = 0;
 
 	if ((w <= 0) || (h <= 0) || (w > NATIVE_FONT_MAX_ICON) || (h > NATIVE_FONT_MAX_ICON))
@@ -1323,13 +1456,6 @@ int NativeFont_Rebuild(const unsigned char *src, int w, int h, int guideChar, un
 	     (s_nativeFontUseTraced && NativeFont_TracedCoverage(guideChar, (float)minX, (float)minY, (float)(maxX + 1), (float)(maxY + 1), outW, outH, guide))))
 	{
 		guided = NativeFont_Field(guide, outW, outH, fillArea, distance, &weight);
-	}
-	// Else the disc's own shape, pulled onto Crash-a-Like's (traced from these letters) as far as it stays 1:1: its
-	// face edge where the traced letter's, as heavy as the disc's fill; the silhouette the outline's thickness out.
-	else if ((distance != NULL) && NativeFont_TracedCoverage(guideChar, (float)minX, (float)minY, (float)(maxX + 1), (float)(maxY + 1), outW, outH, guide) &&
-	         NativeFont_Field(guide, outW, outH, fillArea, distance, &weight))
-	{
-		traced = NativeFont_TracedLine(guideChar, (float)minX, (float)minY, (float)(maxX + 1), (float)(maxY + 1));
 	}
 	if (!guided)
 	{
@@ -1418,18 +1544,7 @@ int NativeFont_Rebuild(const unsigned char *src, int w, int h, int guideChar, un
 				face[i] = a[i] == 2;
 				a[i] = a[i] != 0;
 			}
-			const float faceEdge = weight / (float)NATIVE_FONT_K; // texels
-			// As far onto Crash-a-Like as the whole letter (both outlines, the same share) stays 1:1: its personality
-			// (curves, flares, the even rim), never the disc's texels moved.
-			static const float pulls[] = {1.0f, 0.8f, 0.6f, 0.45f, 0.3f, 0.15f, 0.0f};
-			int pick = 0, before, fits;
-			do
-			{
-				// again at the smaller pull a later loop needed, till one pass needs none
-				before = pick;
-				fits = NativeFont_Vectorize(a, pw, ph, 9, traced, faceEdge + thickness, pulls, &pick, &silhouette) &&
-				       NativeFont_Vectorize(face, pw, ph, 9, traced, faceEdge, pulls, &pick, &faceVec);
-			} while (fits && (pick != before));
+			const int fits = NativeFont_Vectorize(a, pw, ph, 9, &silhouette) && NativeFont_Vectorize(face, pw, ph, 9, &faceVec);
 			if (!fits)
 			{
 				// too many corners for the outlines: the disc's texels square
