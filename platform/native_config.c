@@ -38,8 +38,9 @@ void NativeConfig_SetDefaults(struct NativeConfig *config)
 	config->brightness = 0;
 	config->integerScale = 0;
 	config->dither = NATIVE_DITHER_PS1;
-	config->preciseVertices = 0;
-	config->perspectiveTextures = 0;
+	// No wobble by default (Beardd 2026-12-01); 0 in the ini brings the PS1's wobble back.
+	config->preciseVertices = 1;
+	config->perspectiveTextures = 1;
 	config->hdSkins = 0;
 	config->renderScale = 1;
 	config->skipIntro = 0;
