@@ -2882,8 +2882,48 @@ void NativeRenderer_PresentVRAMDisplay(void)
 	NativeRenderer_PresentVRAMRect(activeDispEnv.disp.x, activeDispEnv.disp.y, activeDispEnv.disp.w, activeDispEnv.disp.h);
 }
 
+#if defined(CTR_INTERNAL)
+int NativeRenderer_ReadPresented(u8 **rgba, int *w, int *h)
+{
+	const int vw = s_presentViewport.w, vh = s_presentViewport.h;
+	u8 *pixels;
+	u8 *flipped;
+
+	if ((vw <= 0) || (vh <= 0))
+	{
+		return 0;
+	}
+	pixels = (u8 *)malloc((size_t)vw * (size_t)vh * 4);
+	flipped = (u8 *)malloc((size_t)vw * (size_t)vh * 4);
+	if ((pixels == NULL) || (flipped == NULL))
+	{
+		free(pixels);
+		free(flipped);
+		return 0;
+	}
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+	glPixelStorei(GL_PACK_ALIGNMENT, 1);
+	glReadPixels(s_presentViewport.x, s_presentViewport.y, vw, vh, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+	// GL's rows run bottom up
+	for (int y = 0; y < vh; y++)
+	{
+		memcpy(&flipped[(size_t)y * (size_t)vw * 4], &pixels[(size_t)(vh - 1 - y) * (size_t)vw * 4], (size_t)vw * 4);
+	}
+	for (size_t i = 0; i < (size_t)vw * (size_t)vh; i++)
+	{
+		flipped[i * 4 + 3] = 255;
+	}
+	free(pixels);
+	*rgba = flipped;
+	*w = vw;
+	*h = vh;
+	return 1;
+}
+#endif
+
 void NativeRenderer_SwapWindow(void)
 {
+	NativeFrameDump_EndFrame();
 	NativePerf_BeginScope(NATIVE_PERF_BUCKET_SWAP_WINDOW);
 	SDL_GL_SwapWindow(g_window);
 	NativePerf_EndScope(NATIVE_PERF_BUCKET_SWAP_WINDOW);

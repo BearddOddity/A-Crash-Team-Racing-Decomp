@@ -1,0 +1,129 @@
+// Frame dump: see include/platform/native_frame_dump.h. tools/frame_dump.py reads the packets; tools/visual_check.py
+// compares the same replay frame at two settings.
+#include "platform/native_frame_dump.h"
+
+#if defined(CTR_INTERNAL)
+
+#define NATIVE_FRAME_DUMP_MAX_AT 256
+
+global_variable u32 s_frameDumpAt[NATIVE_FRAME_DUMP_MAX_AT];
+global_variable int s_frameDumpAtCount;
+global_variable char s_frameDumpDir[NATIVE_PERF_PATH_MAX] = "debug/frames";
+global_variable u32 s_frameDumpFrame;    // frames presented so far
+global_variable int s_frameDumpRequested; // F12
+global_variable int s_frameDumpArmed;     // this frame is dumped
+global_variable FILE *s_frameDumpPackets;
+global_variable u32 s_frameDumpPacketCount;
+
+internal int NativeFrameDump_Wanted(u32 frame)
+{
+	if (s_frameDumpRequested)
+	{
+		return 1;
+	}
+	for (int i = 0; i < s_frameDumpAtCount; i++)
+	{
+		if (s_frameDumpAt[i] == frame)
+		{
+			return 1;
+		}
+	}
+	return 0;
+}
+
+int NativeFrameDump_ConfigureFromArgs(int argc, char **argv)
+{
+	const char *dir = NativePerf_ArgValue(argc, argv, "--frame-dump-dir");
+	const char *at = NativePerf_ArgValue(argc, argv, "--frame-dump-at");
+	if (dir != NULL)
+	{
+		snprintf(s_frameDumpDir, sizeof(s_frameDumpDir), "%s", dir);
+	}
+	while ((at != NULL) && (*at != '\0') && (s_frameDumpAtCount < NATIVE_FRAME_DUMP_MAX_AT))
+	{
+		char *end;
+		unsigned long n = strtoul(at, &end, 10);
+		if (end == at)
+		{
+			Platform_Log("[CTR Frame Dump] --frame-dump-at wants frame numbers like 300,600: %s\n", at);
+			return 1;
+		}
+		s_frameDumpAt[s_frameDumpAtCount++] = (u32)n;
+		at = (*end == ',') ? end + 1 : end;
+	}
+	s_frameDumpArmed = NativeFrameDump_Wanted(0);
+	return 0;
+}
+
+void NativeFrameDump_Request(void)
+{
+	s_frameDumpRequested = 1;
+}
+
+// Every packet ParsePrimitive is given, in the order the GPU draws them: its code, length and words after the tag.
+void NativeFrameDump_Packet(const u32 *tag)
+{
+	const P_TAG *p = (const P_TAG *)tag;
+	const u32 *words = (const u32 *)&p->pad0;
+
+	if (!s_frameDumpArmed)
+	{
+		return;
+	}
+	if (s_frameDumpPackets == NULL)
+	{
+		char path[NATIVE_PERF_PATH_MAX + 32];
+		if (!NativePerf_CreateDirs(s_frameDumpDir))
+		{
+			Platform_Log("[CTR Frame Dump] can't make %s\n", s_frameDumpDir);
+			s_frameDumpArmed = 0;
+			return;
+		}
+		snprintf(path, sizeof(path), "%s/frame-%06u.txt", s_frameDumpDir, s_frameDumpFrame);
+		s_frameDumpPackets = fopen(path, "w");
+		if (s_frameDumpPackets == NULL)
+		{
+			s_frameDumpArmed = 0;
+			return;
+		}
+		fprintf(s_frameDumpPackets, "# frame %u render_scale %d: index code len words (hex, as the PS1 GPU reads them)\n", s_frameDumpFrame,
+		        g_nativeConfig.renderScale);
+		s_frameDumpPacketCount = 0;
+	}
+	fprintf(s_frameDumpPackets, "%u %02x %u", s_frameDumpPacketCount++, p->code, (unsigned)p->len);
+	for (u32 i = 0; i < p->len; i++)
+	{
+		fprintf(s_frameDumpPackets, " %08x", words[i]);
+	}
+	fputc('\n', s_frameDumpPackets);
+}
+
+// After the frame is presented, before the swap.
+void NativeFrameDump_EndFrame(void)
+{
+	if (s_frameDumpArmed)
+	{
+		char path[NATIVE_PERF_PATH_MAX + 32];
+		u8 *rgba = NULL;
+		int w = 0, h = 0;
+		if (NativePerf_CreateDirs(s_frameDumpDir) && NativeRenderer_ReadPresented(&rgba, &w, &h))
+		{
+			snprintf(path, sizeof(path), "%s/frame-%06u.png", s_frameDumpDir, s_frameDumpFrame);
+			if (NativeFont_WritePng(path, rgba, w, h))
+			{
+				Platform_Log("[CTR Frame Dump] %s (%dx%d, %u packets)\n", path, w, h, s_frameDumpPacketCount);
+			}
+		}
+		free(rgba);
+		if (s_frameDumpPackets != NULL)
+		{
+			fclose(s_frameDumpPackets);
+			s_frameDumpPackets = NULL;
+		}
+		s_frameDumpRequested = 0;
+	}
+	s_frameDumpFrame++;
+	s_frameDumpArmed = NativeFrameDump_Wanted(s_frameDumpFrame);
+}
+
+#endif

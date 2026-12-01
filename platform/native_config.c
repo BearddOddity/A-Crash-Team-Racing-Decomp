@@ -578,6 +578,14 @@ void NativeConfig_ApplyArgs(struct NativeConfig *config, int argc, char **argv)
 			config->skins[0] = '\0';
 			config->costumes[0] = '\0';
 		}
+		else if (strcmp(arg, "--hd-text") == 0)
+		{
+			config->hdText = 1;
+		}
+		else if (strcmp(arg, "--hd-assets") == 0)
+		{
+			config->hdAssets = 1;
+		}
 		else if ((strcmp(arg, "--render-scale") == 0) && (next != NULL))
 		{
 			int number;
