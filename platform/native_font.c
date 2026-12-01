@@ -1388,6 +1388,24 @@ int NativeFont_Rebuild(const unsigned char *src, int w, int h, int guideChar, un
 			const int c = cls[i];
 			lay[i] = (c == 0) ? 0 : (((guideChar == NATIVE_FONT_ASSET) || isFill[c] || (NativeFont_Luma(colours[c]) >= maxLuma * 0.15f)) ? 2 : 1);
 		}
+		// A letter of a few flat colours (a face, its shading, an outline: the game tints it with its gradient) is
+		// drawn clean as a font is: the face in one colour inside its smooth outline, the rim in another, no texel
+		// squares. Pictures with many colours (the big HUD digits' art) keep their texels.
+		int flat = 0;
+		if (texels && (outlineCount > 0))
+		{
+			int faceColours = 0;
+			for (int c = 1; c < count; c++)
+			{
+				int used = 0;
+				for (int i = 0; (i < w * h) && !used; i++)
+				{
+					used = (cls[i] == c) && (lay[i] == 2);
+				}
+				faceColours += used;
+			}
+			flat = faceColours <= 3;
+		}
 #define NATIVE_FONT_LAYER(t) lay[(t)]
 		for (int y = 0; y < h; y++)
 		{
@@ -1464,7 +1482,7 @@ int NativeFont_Rebuild(const unsigned char *src, int w, int h, int guideChar, un
 					for (int x = 0; x < w; x++)
 					{
 						const unsigned char *c = colours[cls[y * w + x]];
-						if (lay[y * w + x] == 2)
+						if (!flat && (lay[y * w + x] == 2))
 						{
 							NativeFont_Cat(svg, size, "<rect x=\"%d\" y=\"%d\" width=\"1\" height=\"1\" fill=\"#%02x%02x%02x\"/>\n",
 							               x + NATIVE_FONT_MARGIN, y + NATIVE_FONT_MARGIN, c[0], c[1], c[2]);
@@ -1508,7 +1526,7 @@ int NativeFont_Rebuild(const unsigned char *src, int w, int h, int guideChar, un
 							bestClass = cls[sy * w + sx];
 						}
 					}
-					memcpy(out, colours[bestClass], 3);
+					memcpy(out, colours[flat ? (layer == 2 ? faceClass : rimClass) : bestClass], 3);
 					out[3] = NativeFont_Byte(b[i] != 0 ? (soft[i] > 0.5f ? soft[i] : 0.5f) : (soft[i] < 0.49f ? soft[i] : 0.49f));
 					continue;
 				}
