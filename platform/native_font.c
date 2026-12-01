@@ -71,6 +71,9 @@ static int s_nativeFontUseTraced; // font = crash-a-like: the built-in traced le
 // s_nativeFontLastGuided: it was drawn from a guide font instead.
 static char s_nativeFontSvg[1 << 18];
 static int s_nativeFontLastGuided;
+#ifndef NATIVE_FONT_RIM
+#define NATIVE_FONT_RIM 0.08f // the guide font's black rim, at most this share of the letter's height
+#endif
 #ifndef NATIVE_FONT_WIDEST
 #define NATIVE_FONT_WIDEST 1.35f // how much wider than the guide font draws a letter it may be stretched
 #endif
@@ -1517,6 +1520,9 @@ int NativeFont_Rebuild(const unsigned char *src, int w, int h, int guideChar, un
 		// An outline around the whole fill: its area over the fill's perimeter, kept to what the PS1's letters could use.
 		thickness = (boundary > 0) ? (float)outlineArea / (float)boundary : 0.0f;
 		thickness = thickness < 0.0f ? 0.0f : (thickness > 3.0f ? 3.0f : thickness);
+		// at most NATIVE_FONT_RIM of the letter's height: the disc's one-texel rim round a small font's five-texel
+		// letter is as fat as its strokes
+		thickness = fminf(thickness, NATIVE_FONT_RIM * (float)(maxY - minY + 1));
 		guide = (fillArea > 0) ? (unsigned char *)malloc((size_t)outW * (size_t)outH) : NULL;
 		distance = (guide != NULL) ? (float *)malloc(sizeof(float) * (size_t)outW * (size_t)outH) : NULL;
 	}
