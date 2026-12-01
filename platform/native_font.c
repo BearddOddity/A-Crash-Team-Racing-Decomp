@@ -1515,8 +1515,8 @@ int NativeFont_Rebuild(const unsigned char *src, int w, int h, int guideChar, un
 			lay[i] = (c == 0) ? 0 : (((guideChar == NATIVE_FONT_ASSET) || isFill[c] || (NativeFont_Luma(colours[c]) >= maxLuma * 0.15f)) ? 2 : 1);
 		}
 		// A letter of a few flat colours (a face, its shading, an outline: the game tints it with its gradient) is
-		// drawn clean as a font is: the face in one colour inside its smooth outline, the rim in another, no texel
-		// squares. Pictures with many colours (the big HUD digits' art) keep their texels.
+		// drawn clean as a font is: the rim in one colour, the face's checker kept but soft (blended from texel centre
+		// to texel centre, no squares). Pictures with many colours (the big HUD digits' art) keep their texels.
 		int flat = 0;
 		if (texels && (outlineCount > 0))
 		{
@@ -1622,7 +1622,7 @@ int NativeFont_Rebuild(const unsigned char *src, int w, int h, int guideChar, un
 				const float ty = ((float)py + 0.5f) / (float)NATIVE_FONT_K - 0.5f - (float)NATIVE_FONT_MARGIN;
 				const int x0 = (int)floorf(tx), y0 = (int)floorf(ty);
 				float sum[3] = {0.0f, 0.0f, 0.0f}, weight = 0.0f;
-				if (texels)
+				if (texels && !(flat && (layer == 2)))
 				{
 					// the nearest texel of this pixel's layer: the one under it, else the closest round it
 					float best = 1e9f;
@@ -1641,7 +1641,7 @@ int NativeFont_Rebuild(const unsigned char *src, int w, int h, int guideChar, un
 							bestClass = cls[sy * w + sx];
 						}
 					}
-					memcpy(out, colours[flat ? (layer == 2 ? faceClass : rimClass) : bestClass], 3);
+					memcpy(out, colours[flat ? rimClass : bestClass], 3);
 					out[3] = NativeFont_Byte(b[i] != 0 ? (soft[i] > 0.5f ? soft[i] : 0.5f) : (soft[i] < 0.49f ? soft[i] : 0.49f));
 					continue;
 				}
