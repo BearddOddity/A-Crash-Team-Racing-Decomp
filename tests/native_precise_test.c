@@ -226,6 +226,20 @@ int main(void)
 	EXPECT(fabsf(x - 1866.67f) < 0.5f);
 	NativeGte_PreciseFrameEnd();
 
+	// Too near for the GTE's divide (H 256 at least twice SZ3 100): it saturates and puts the point at twice its
+	// view x and y. Kept there, so its polygon is drawn with its neighbours.
+	Camera(100);
+	Point(40, 10, 0); // 160 + 40 * 0x1ffff / 65536 = 239.9988: 239
+	EXPECT(C2_SX2 == 239 && C2_SY2 == 139);
+	EXPECT(NativeGte_PreciseLookup(239, 139, &x, &y, &z));
+	EXPECT(fabsf(x - 239.9988f) < 0.01f && fabsf(y - 139.9997f) < 0.01f && fabsf(z - 128.0f) < 0.01f); // the depth twice the view x stands for
+	NativeGte_PreciseFrameEnd();
+	// Behind the eye: not kept.
+	Camera(-100);
+	Point(40, 10, 0);
+	EXPECT(!NativeGte_PreciseLookup(C2_SX2, C2_SY2, &x, &y, &z));
+	NativeGte_PreciseFrameEnd();
+
 	// Growing: a square grows d past each side. A quad's corners come around its outline, as MakeVertexQuad lays
 	// them out (the PS1's 0, 1, 3, 2).
 	{

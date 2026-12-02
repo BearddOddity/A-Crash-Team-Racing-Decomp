@@ -354,14 +354,22 @@ internal u32 NativeGte_PreciseFirst(u32 key)
 internal void NativeGte_PreciseKeep(s64 viewX, s64 viewY, s64 viewZ, int exact)
 {
 	const float h = (float)(u16)C2_H;
-	const float z = (float)viewZ / 4096.0f;
+	float z = (float)viewZ / 4096.0f;
 	float x, y;
 	u32 key, slot;
 
-	// Too near to divide (the GTE's own result saturates there) or behind the eye.
-	if ((z <= 0.0f) || ((u32)C2_SZ3 * 2 <= (u32)(u16)C2_H))
+	// Behind the eye: not kept. Too near (H at least twice SZ3) the GTE's divide saturates at 0x1ffff and puts the
+	// point at about twice its view x and y, which is where the PS1 draws it: kept there, before rounding, at the
+	// depth that spot stands for (H / 2), so its polygon's texture is laid on to match. Dropped, its polygon (a near
+	// road triangle with a corner beside the kart, beard 2026-12-02) was drawn the PS1 way, not grown, and a crack
+	// showed between it and its grown neighbours.
+	if (z <= 0.0f)
 	{
 		return;
+	}
+	if ((u32)C2_SZ3 * 2 <= (u32)(u16)C2_H)
+	{
+		z = h * 65536.0f / (float)0x1ffff;
 	}
 	x = (float)C2_OFX / 65536.0f + ((float)viewX / 4096.0f) * h / z * ((float)g_nativeGteWideX / 65536.0f);
 	y = (float)C2_OFY / 65536.0f + ((float)viewY / 4096.0f) * h / z;
