@@ -1393,6 +1393,14 @@ void ParsePrimitivesLinkedList(u32 *p, int singlePrimitive)
 			{
 				layerFirstVertex = 0;
 			}
+			// The HUD (the track map, icons) keeps its cut-out edges as the PS1 draws them (GrVertex.hud).
+			if (layer == NATIVE_LAYER_HUD)
+			{
+				for (int v = layerFirstVertex; v < s_gpu.vertexIndex; v++)
+				{
+					s_gpu.vertexBuffer[v].hud = 1;
+				}
+			}
 			if (layersActive && (s_gpu.vertexIndex > layerFirstVertex))
 			{
 				NativeLayers_Apply(layer, &s_gpu.vertexBuffer[layerFirstVertex], s_gpu.vertexIndex - layerFirstVertex);

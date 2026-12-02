@@ -30,7 +30,9 @@ typedef struct
 	u8 r, g, b, a;
 
 	// uvClamp 1: the polygon's texture is read only from its own texels, uvMin..uvMax (a grown polygon, below).
-	s8 tcx, tcy, uvClamp, _p1;
+	// hud 1: a HUD polygon (the track map, icons, letters): its cut-out edges keep the PS1's texel steps, never the
+	// HD curve (GPU_SMOOTH_EDGE_FUNC) that rounds a wheel's outline.
+	s8 tcx, tcy, uvClamp, hud;
 
 	// No vertex wobble / no texture warping (native_precise.h): the corner's screen position before the GTE
 	// rounded it and its depth. fw 0: x and y are used; below 0: fx and fy, drawn flat; above 0: fx and fy,

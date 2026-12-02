@@ -1072,7 +1072,7 @@ GLint u_psxTextureOutputStpLoc;
 	    "		vec4 s = v * vec4(stpWeight(C11), stpWeight(C21), stpWeight(C12), stpWeight(C22));\n" \
 	    "		vec4 n = v - s;\n" \
 	    "		vec4 k = v;\n" \
-	    "		if((bilinearFilter > 1) && (any(notEqual(v, v.xxxx)) || any(notEqual(s, s.xxxx)))) {\n" \
+	    "		if((bilinearFilter > 1) && (v_hud == 0.0) && (any(notEqual(v, v.xxxx)) || any(notEqual(s, s.xxxx)))) {\n" \
 	    "			vec2 sm = smoothEdge(P);\n" \
 	    "			bool core = sm.y >= 0.5;\n" \
 	    "			bool ring = !core && (sm.x >= 0.5);\n" \
@@ -1110,7 +1110,8 @@ global_variable const char *gpu_shader_common = "	varying vec4 v_texcoord;\n"
                                                 "	noperspective varying vec4 v_page_clut;\n"
                                                 "	noperspective varying vec2 v_ditherCoord;\n"
                                                 "	noperspective varying float v_z;\n"
-                                                "	flat varying vec4 v_uvLimits;\n";
+                                                "	flat varying vec4 v_uvLimits;\n"
+                                                "	flat varying float v_hud;\n";
 
 const char *gte_shader_4 = GPU_FRAGMENT_SAMPLE_SHADER(4);
 const char *gte_shader_8 = GPU_FRAGMENT_SAMPLE_SHADER(8);
@@ -1189,7 +1190,7 @@ const char *gte_shader_hd = "#ifdef VERTEX\n"
 	"	attribute vec4 a_position;\n"                                                                                \
 	"	attribute vec4 a_texcoord; // uv, color multiplier, dither\n"                                                \
 	"	attribute vec4 a_color;\n"                                                                                   \
-	"	attribute vec4 a_extra; // texcoord.xy ofs, uvClamp, unused\n"                                                    \
+	"	attribute vec4 a_extra; // texcoord.xy ofs, uvClamp, hud\n"                                                    \
 	"	attribute vec3 a_precise; // xy before the GTE rounded them, depth\n"                                       \
 	"	attribute vec2 a_uvshift; // a grown corner's texcoord move\n"                                              \
 	"	attribute vec4 a_uvlimits; // a grown polygon's own texels, min.xy max.xy\n"                                \
@@ -1200,6 +1201,7 @@ const char *gte_shader_hd = "#ifdef VERTEX\n"
 	"		v_texcoord = a_texcoord;\n"                                                                                 \
 	"		v_texcoord.xy += a_extra.xy * 0.5 + a_uvshift;\n"                                                           \
 	"		v_uvLimits = (a_extra.z != 0.0) ? a_uvlimits : vec4(-1.0e4, -1.0e4, 1.0e4, 1.0e4);\n"                      \
+	"		v_hud = a_extra.w;\n"                      \
 	"		v_color = a_color;\n"                                                                                       \
 	"		v_color.xyz *= a_texcoord.z;\n"                                                                             \
 	"		v_page_clut.x = fract(a_position.z / 16.0) * 1024.0;\n"                                                     \
