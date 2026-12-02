@@ -302,9 +302,15 @@ internal void NativeGpu_HudSquash(GrVertex *vertex, int count)
 // neighbour's edge has a point midway that the far one's hasn't; the edges don't quite meet. Under a pixel on the
 // PS1, so hidden; drawn at a higher internal resolution the sky shows through as a thin line. With more pixels
 // than the PS1's, each opaque 3D polygon (every corner from the GTE) grows this much (PS1 pixels) past each edge
-// (NativePrecise_Grow), so neighbours overlap however their shared edge slants. Its texture coordinates stay, so nothing is sampled from beyond its texture.
+// (NativePrecise_Grow), so neighbours overlap however their shared edge slants.
+// Seams that don't show (beard 2026-12-02 "seams and textures fit well ... look seamless and as 1"): each grown
+// corner's texture coordinates move with it (NativeGpu_GrowTexture), so the texture stays where it was instead of
+// stretching, and patterns run straight on across a seam; the polygon reads only its own texels, so the strip past
+// its edge shows its edge texels, never the texture next to it in VRAM.
 #define NATIVE_GPU_GROW 0.5f
 static bool s_nativeGpuOpaque;
+static GrVertex *s_nativeGpuGrown; // the last polygon grown, until its texture coordinates are set
+static float s_nativeGpuGrownX[4], s_nativeGpuGrownY[4];
 
 internal void NativeGpu_Grow(GrVertex *vertex, int count)
 {
@@ -317,14 +323,55 @@ internal void NativeGpu_Grow(GrVertex *vertex, int count)
 			vertex[i].fy = (float)vertex[i].y;
 			vertex[i].fw = -1.0f;
 		}
-		x[i] = vertex[i].fx;
-		y[i] = vertex[i].fy;
+		x[i] = s_nativeGpuGrownX[i] = vertex[i].fx;
+		y[i] = s_nativeGpuGrownY[i] = vertex[i].fy;
 	}
 	NativePrecise_Grow(x, y, count, NATIVE_GPU_GROW);
 	for (int i = 0; i < count; i++)
 	{
 		vertex[i].fx = x[i];
 		vertex[i].fy = y[i];
+	}
+	s_nativeGpuGrown = vertex;
+}
+
+// After a grown polygon's texture coordinates are set (MakeTexcoordQuad/Triangle).
+internal void NativeGpu_GrowTexture(GrVertex *vertex, int count)
+{
+	float x[4], y[4], u[4], v[4], w[4];
+	u8 lo[2] = {255, 255}, hi[2] = {0, 0};
+
+	if (vertex != s_nativeGpuGrown)
+	{
+		return;
+	}
+	s_nativeGpuGrown = NULL;
+	for (int i = 0; i < count; i++)
+	{
+		x[i] = vertex[i].fx;
+		y[i] = vertex[i].fy;
+		u[i] = (float)vertex[i].u;
+		v[i] = (float)vertex[i].v;
+		w[i] = (vertex[i].fw > 0.0f) ? vertex[i].fw : 0.0f;
+		lo[0] = (vertex[i].u < lo[0]) ? vertex[i].u : lo[0];
+		lo[1] = (vertex[i].v < lo[1]) ? vertex[i].v : lo[1];
+		hi[0] = (vertex[i].u > hi[0]) ? vertex[i].u : hi[0];
+		hi[1] = (vertex[i].v > hi[1]) ? vertex[i].v : hi[1];
+	}
+	if (!NativePrecise_GrowTexture(s_nativeGpuGrownX, s_nativeGpuGrownY, x, y, u, v, w, count))
+	{
+		return; // stretched to the new outline, as before
+	}
+	for (int i = 0; i < count; i++)
+	{
+		vertex[i].du = u[i] - (float)vertex[i].u;
+		vertex[i].dv = v[i] - (float)vertex[i].v;
+		vertex[i].fw = (vertex[i].fw > 0.0f) ? w[i] : vertex[i].fw;
+		vertex[i].uvClamp = 1;
+		vertex[i].uvMin[0] = lo[0];
+		vertex[i].uvMin[1] = lo[1];
+		vertex[i].uvMax[0] = hi[0];
+		vertex[i].uvMax[1] = hi[1];
 	}
 }
 
@@ -427,6 +474,7 @@ void MakeVertexTriangle(GrVertex *vertex, VERTTYPE *p0, VERTTYPE *p1, VERTTYPE *
 	DrawEnvOffset(&ofsX, &ofsY);
 
 	memset(vertex, 0, sizeof(GrVertex) * 3);
+	s_nativeGpuGrown = NULL;
 
 	vertex[0].x = p0[0] + ofsX;
 	vertex[0].y = p0[1] + ofsY;
@@ -455,6 +503,7 @@ void MakeVertexQuad(GrVertex *vertex, VERTTYPE *p0, VERTTYPE *p1, VERTTYPE *p2, 
 	DrawEnvOffset(&ofsX, &ofsY);
 
 	memset(vertex, 0, sizeof(GrVertex) * 4);
+	s_nativeGpuGrown = NULL;
 
 	vertex[0].x = p0[0] + ofsX;
 	vertex[0].y = p0[1] + ofsY;
@@ -551,6 +600,7 @@ void MakeTexcoordQuad(GrVertex *vertex, u8 *uv0, u8 *uv1, u8 *uv2, u8 *uv3, s16 
 	    vertex[3].tcx = -1;
 	    vertex[3].tcy = -1;
 	}*/
+	NativeGpu_GrowTexture(vertex, 4);
 }
 
 void MakeTexcoordTriangle(GrVertex *vertex, u8 *uv0, u8 *uv1, u8 *uv2, s16 page, s16 clut, u8 dither)
@@ -597,6 +647,7 @@ void MakeTexcoordTriangle(GrVertex *vertex, u8 *uv0, u8 *uv1, u8 *uv2, s16 page,
 	    vertex[3].tcx = -1;
 	    vertex[3].tcy = -1;
 	}*/
+	NativeGpu_GrowTexture(vertex, 3);
 }
 
 void MakeTexcoordRect(GrVertex *vertex, u8 *uv, s16 page, s16 clut, s16 w, s16 h)

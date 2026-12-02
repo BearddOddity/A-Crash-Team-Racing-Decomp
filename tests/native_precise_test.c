@@ -226,12 +226,26 @@ int main(void)
 	EXPECT(fabsf(x - 1866.67f) < 0.5f);
 	NativeGte_PreciseFrameEnd();
 
-	// Growing: a square grows d past each side.
+	// Growing: a square grows d past each side. A quad's corners come around its outline, as MakeVertexQuad lays
+	// them out (the PS1's 0, 1, 3, 2).
 	{
-		float gx[4] = {0, 10, 0, 10}, gy[4] = {0, 0, 10, 10};
+		float gx[4] = {0, 10, 10, 0}, gy[4] = {0, 0, 10, 10};
 		NativePrecise_Grow(gx, gy, 4, 0.5f);
 		EXPECT(fabsf(gx[0] + 0.5f) < 0.001f && fabsf(gy[0] + 0.5f) < 0.001f);
-		EXPECT(fabsf(gx[3] - 10.5f) < 0.001f && fabsf(gy[3] - 10.5f) < 0.001f);
+		EXPECT(fabsf(gx[2] - 10.5f) < 0.001f && fabsf(gy[2] - 10.5f) < 0.001f);
+	}
+	// A road piece seen in perspective (narrow far edge): every corner moves out, none in. Laid out the PS1's way
+	// round, its top corners went 1.4 in and opened a gap along the top edge.
+	{
+		const float qx[4] = {0, 10, 12, -2}, qy[4] = {0, 0, 10, 10};
+		float gx[4] = {0, 10, 12, -2}, gy[4] = {0, 0, 10, 10};
+		NativePrecise_Grow(gx, gy, 4, 0.5f);
+		for (int i = 0; i < 4; i++)
+		{
+			EXPECT(Inside(gx, gy, 0, 1, 2, qx[i], qy[i]) || Inside(gx, gy, 0, 2, 3, qx[i], qy[i]));
+			EXPECT(!Inside(qx, qy, 0, 1, 2, gx[i], gy[i]) && !Inside(qx, qy, 0, 2, 3, gx[i], gy[i]));
+		}
+		EXPECT(gy[0] < 0.0f && gy[1] < 0.0f);
 	}
 	// Two triangles sharing a slanted edge both cover a strip past it, so they overlap all along it.
 	{
@@ -264,7 +278,43 @@ int main(void)
 		float gx[4] = {0, 10, 0, 0}, gy[4] = {0, 0, 10, 10};
 		NativePrecise_Grow(gx, gy, 4, 0.5f);
 		EXPECT(gx[2] == gx[3] && gy[2] == gy[3]);
+		EXPECT(gx[1] > 10.0f && gy[2] > 10.0f);
 		EXPECT(gx[0] < 0.0f && gy[0] < 0.0f);
+	}
+	// A grown road piece keeps its texture where it was: each moved corner gets the texture coordinates and depth of
+	// the spot it moved to on the same 3D floor (x = -40 + u * 80/31, y = 50, z = 200 + v * 300/31, seen at 256).
+	{
+		const float cu[4] = {0, 31, 31, 0}, cv[4] = {0, 0, 31, 31};
+		float ox[4], oy[4], gx[4], gy[4], u[4], v[4], w[4];
+		for (int i = 0; i < 4; i++)
+		{
+			const float fx = -40.0f + cu[i] * 80.0f / 31.0f, fz = 200.0f + cv[i] * 300.0f / 31.0f;
+			ox[i] = gx[i] = 160.0f + 256.0f * fx / fz;
+			oy[i] = gy[i] = 120.0f + 256.0f * 50.0f / fz;
+			u[i] = cu[i];
+			v[i] = cv[i];
+			w[i] = fz;
+		}
+		NativePrecise_Grow(gx, gy, 4, 0.5f);
+		EXPECT(NativePrecise_GrowTexture(ox, oy, gx, gy, u, v, w, 4));
+		for (int i = 0; i < 4; i++)
+		{
+			const float fx = -40.0f + u[i] * 80.0f / 31.0f, fz = 200.0f + v[i] * 300.0f / 31.0f;
+			EXPECT(fabsf(160.0f + 256.0f * fx / fz - gx[i]) < 0.01f && fabsf(120.0f + 256.0f * 50.0f / fz - gy[i]) < 0.01f);
+			EXPECT(fabsf(w[i] - fz) < 0.05f);
+			EXPECT((u[i] < 0.0f || u[i] > 31.0f) && (v[i] < 0.0f || v[i] > 31.0f)); // past its texels: the shader clamps
+		}
+	}
+	// Flat on the screen (depth 0): the texture runs on straight across the screen; a quad drawn as a triangle too.
+	{
+		float ox[4] = {0, 20, 0, 0}, oy[4] = {0, 0, 10, 10}, gx[4] = {0, 20, 0, 0}, gy[4] = {0, 0, 10, 10};
+		float u[4] = {0, 40, 0, 0}, v[4] = {0, 0, 30, 30}, w[4] = {0, 0, 0, 0};
+		NativePrecise_Grow(gx, gy, 4, 0.5f);
+		EXPECT(NativePrecise_GrowTexture(ox, oy, gx, gy, u, v, w, 4));
+		for (int i = 0; i < 4; i++)
+		{
+			EXPECT(fabsf(u[i] - 2.0f * gx[i]) < 0.001f && fabsf(v[i] - 3.0f * gy[i]) < 0.001f && w[i] == 0.0f);
+		}
 	}
 
 	if (s_failures == 0)

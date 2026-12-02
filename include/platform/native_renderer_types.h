@@ -29,15 +29,20 @@ typedef struct
 	u8 u, v, bright, dither;
 	u8 r, g, b, a;
 
-	s8 tcx, tcy, _p0, _p1;
+	// uvClamp 1: the polygon's texture is read only from its own texels, uvMin..uvMax (a grown polygon, below).
+	s8 tcx, tcy, uvClamp, _p1;
 
 	// No vertex wobble / no texture warping (native_precise.h): the corner's screen position before the GTE
 	// rounded it and its depth. fw 0: x and y are used; below 0: fx and fy, drawn flat; above 0: fx and fy,
 	// with the texture laid on in perspective at depth fw.
 	float fx, fy, fw;
+
+	// A grown corner (NativeGpu_Grow): how far its texture coordinates moved with it, so the texture stays put.
+	float du, dv;
+	u8 uvMin[2], uvMax[2];
 } GrVertex;
 
-CTR_STATIC_ASSERT(sizeof(GrVertex) == 32);
+CTR_STATIC_ASSERT(sizeof(GrVertex) == 44);
 
 typedef enum
 {
@@ -46,6 +51,8 @@ typedef enum
 	a_color,
 	a_extra,
 	a_precise,
+	a_uvshift,
+	a_uvlimits,
 } ShaderAttrib;
 
 typedef enum
