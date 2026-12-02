@@ -3194,6 +3194,12 @@ internal const struct NativeRenderTarget *NativeRenderer_FillSlits(const struct 
 	}
 	NativeRenderer_EnsureRenderTarget(&s_slitFilledTarget, shown->width, shown->height);
 
+	// Copied as it is, alpha too: no blend. The frame's last draw is often HD text, whose smooth edges leave
+	// blending on (NativeRenderer_SetBlendMode), and the picture's alpha is the PS1 mask bit, mostly 0: blended,
+	// most of the copy kept the last frames' pixels (the sky, karts and rain showed old pictures).
+	glDisable(GL_BLEND);
+	s_previousBlendMode = BM_NONE;
+	s_fontEdges = -1;
 	glDisable(GL_STENCIL_TEST);
 	NativeRenderer_SetScissorState(0);
 	glUseProgram(s_slitFillShader);
