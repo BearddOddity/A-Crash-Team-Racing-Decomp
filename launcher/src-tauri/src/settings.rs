@@ -281,8 +281,8 @@ impl Settings {
             brightness: ini.get_int("graphics", "brightness", 0) as i32,
             texfilter: ini.get_bool("graphics", "texture_filter", false),
             dither: choice(ini, "graphics", "dither", &DITHER, 1),
-            precise_vertices: ini.get_bool("graphics", "precise_vertices", false),
-            perspective_textures: ini.get_bool("graphics", "perspective_textures", false),
+            precise_vertices: ini.get_bool("graphics", "precise_vertices", true),
+            perspective_textures: ini.get_bool("graphics", "perspective_textures", true),
             hd_skins: ini.get_bool("graphics", "hd_skins", false),
             renderscale: match ini.get("graphics", "render_scale") {
                 Some(v) if v.trim().eq_ignore_ascii_case("native") => 0,
@@ -483,8 +483,8 @@ mod tests {
         assert_eq!(s.fov, 120);
         s.show_cheats = true;
         s.cheat_one_lap = true;
-        assert!(!s.precise_vertices && !s.perspective_textures && !s.hd_skins);
-        s.perspective_textures = true;
+        assert!(s.precise_vertices && s.perspective_textures && !s.hd_skins);
+        s.precise_vertices = false;
         s.save(&mut out);
         assert_eq!(out.get("extras", "skip_intro").as_deref(), Some("1"));
         assert_eq!(out.get("graphics", "precise_vertices").as_deref(), Some("0"));

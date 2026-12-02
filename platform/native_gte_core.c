@@ -308,26 +308,43 @@ internal int Lm_H(s64 value, int sf)
 // No vertex wobble, no texture warping (opt-in: ctr_native.ini's precise_vertices and perspective_textures).
 // While g_nativeGtePrecise is set, each point RTPS/RTPT puts on the screen is kept for the frame as it was before
 // the GTE rounded it to a whole pixel, with its depth, under the rounded position the game then writes into its
-// polygons. The GPU looks each polygon corner up (NativeGte_PreciseLookup); a corner the game made in 2D, or one
-// whose pixel two points of other depths share this frame, isn't found and stays as the PS1 draws it.
+// polygons. The GPU looks each polygon's corners up (NativeGte_PreciseCorners); a corner the game made in 2D isn't
+// found and stays as the PS1 draws it.
+//
+// Many points can round to one pixel (a far kart is a few pixels wide; the track bunches up at the horizon). They
+// are all kept, in the order the GTE made them, each pixel's chained newest first. A polygon's corners are made
+// together (one RTPT, or one track block's points), so a corner shared by several points takes the one made
+// nearest to the polygon's other corners.
 int g_nativeGtePrecise;
 
-#define NATIVE_GTE_PRECISE_SLOTS (1u << 16)
-#define NATIVE_GTE_PRECISE_PROBES 8
+#define NATIVE_GTE_PRECISE_POINTS (1u << 17) // the busiest frame measured makes about 60k
+#define NATIVE_GTE_PRECISE_HEADS (1u << 16)
+// Candidates further apart than this in the GTE's order belong to another object: the corner keeps the PS1's.
+#define NATIVE_GTE_PRECISE_NEAR 2048u
 
 typedef struct
 {
-	u32 key;
-	u32 frame;
+	u32 key;  // the rounded position: SX | SY << 16
+	u32 next; // the previous point on this pixel's chain, + 1 (0: end)
 	float x, y, z;
 } NativeGtePrecisePoint;
 
-static NativeGtePrecisePoint s_nativeGtePrecise[NATIVE_GTE_PRECISE_SLOTS];
+static NativeGtePrecisePoint s_nativeGtePrecise[NATIVE_GTE_PRECISE_POINTS];
+static u32 s_nativeGtePreciseCount; // points kept this frame; a point's index is its place in the GTE's order
+static u32 s_nativeGtePreciseOverflow;
+static u32 s_nativeGtePreciseHead[NATIVE_GTE_PRECISE_HEADS];      // newest point on a pixel's chain, + 1
+static u32 s_nativeGtePreciseHeadFrame[NATIVE_GTE_PRECISE_HEADS]; // the frame the head belongs to
 static u32 s_nativeGtePreciseFrame = 1;
 
 internal u32 NativeGte_PreciseSlot(u32 key)
 {
 	return (key * 0x9E3779B1u) >> 16;
+}
+
+internal u32 NativeGte_PreciseFirst(u32 key)
+{
+	const u32 slot = NativeGte_PreciseSlot(key);
+	return (s_nativeGtePreciseHeadFrame[slot] == s_nativeGtePreciseFrame) ? s_nativeGtePreciseHead[slot] : 0;
 }
 
 // viewX/Y/Z: the point in view space as the GTE's 44-bit sums hold it (4096 = one unit).
@@ -350,67 +367,179 @@ internal void NativeGte_PreciseKeep(s64 viewX, s64 viewY, s64 viewZ)
 	{
 		return;
 	}
+	if (s_nativeGtePreciseCount >= NATIVE_GTE_PRECISE_POINTS)
+	{
+		s_nativeGtePreciseOverflow++;
+		return;
+	}
 
 	key = (u32)C2_SXY2;
 	slot = NativeGte_PreciseSlot(key);
-	for (int i = 0; i < NATIVE_GTE_PRECISE_PROBES; i++, slot = (slot + 1) & (NATIVE_GTE_PRECISE_SLOTS - 1))
+	NativeGtePrecisePoint *p = &s_nativeGtePrecise[s_nativeGtePreciseCount];
+	p->key = key;
+	p->next = NativeGte_PreciseFirst(key);
+	p->x = x;
+	p->y = y;
+	p->z = z;
+	s_nativeGtePreciseHead[slot] = ++s_nativeGtePreciseCount;
+	s_nativeGtePreciseHeadFrame[slot] = s_nativeGtePreciseFrame;
+}
+
+// The point on (sx, sy) made nearest to `near` (a place in the GTE's order); with near ~0u, the newest. A point
+// in `taken` (places + 1, `takenCount` of them: another corner of the same polygon has it) is passed over.
+// Its place + 1, or 0: none, or (several there) none within NATIVE_GTE_PRECISE_NEAR of near.
+internal u32 NativeGte_PreciseNearest(s16 sx, s16 sy, u32 near, const u32 *taken, int takenCount, u32 *candidates)
+{
+	const u32 key = (u32)(u16)sx | ((u32)(u16)sy << 16);
+	u32 best = 0, bestDistance = ~0u, bestTaken = 0, bestTakenDistance = ~0u, count = 0;
+
+	for (u32 i = NativeGte_PreciseFirst(key); i != 0; i = s_nativeGtePrecise[i - 1].next)
 	{
-		NativeGtePrecisePoint *p = &s_nativeGtePrecise[slot];
-		if (p->frame != s_nativeGtePreciseFrame)
+		if (s_nativeGtePrecise[i - 1].key != key)
 		{
-			p->key = key;
-			p->frame = s_nativeGtePreciseFrame;
-			p->x = x;
-			p->y = y;
-			p->z = z;
-			return;
+			continue;
 		}
-		if (p->key == key)
+		const u32 seq = i - 1;
+		const u32 distance = (near == ~0u) ? (s_nativeGtePreciseCount - seq) : (seq > near) ? (seq - near) : (near - seq);
+		int isTaken = 0;
+		for (int k = 0; k < takenCount; k++)
 		{
-			// The same point again (each polygon transforms its own corners) agrees; another point on this
-			// pixel at another depth makes the pixel's corners the PS1's again.
-			const float dx = p->x - x, dy = p->y - y, dz = p->z - z;
-			if ((p->z > 0.0f) && (((dx * dx) + (dy * dy) > (1.0f / 64.0f)) || ((dz * dz) * 1024.0f > p->z * p->z)))
+			isTaken |= (taken[k] == i);
+		}
+		count++;
+		if (isTaken)
+		{
+			// Only when no other point is there: two corners on one 3D point (a quad drawn as a triangle).
+			if (distance < bestTakenDistance)
 			{
-				p->z = -1.0f;
+				bestTakenDistance = distance;
+				bestTaken = i;
 			}
-			return;
+		}
+		else if (distance < bestDistance)
+		{
+			bestDistance = distance;
+			best = i;
 		}
 	}
+	if (best == 0)
+	{
+		best = bestTaken;
+		bestDistance = bestTakenDistance;
+	}
+	*candidates = count;
+	if ((count > 1) && (near != ~0u) && (bestDistance > NATIVE_GTE_PRECISE_NEAR))
+	{
+		return 0;
+	}
+	return best;
+}
+
+int NativeGte_PreciseCorners(int count, const s16 *sx, const s16 *sy, float *x, float *y, float *z)
+{
+	u32 candidates[4], pick[4] = {0, 0, 0, 0}, bestSpread = ~0u;
+	int found = 0, anchorCorner = -1;
+
+	if (s_nativeGtePreciseCount == 0)
+	{
+		return 0;
+	}
+	// The anchor: the corner with the fewest points on its pixel (most often just one).
+	for (int i = 0; i < count; i++)
+	{
+		NativeGte_PreciseNearest(sx[i], sy[i], ~0u, NULL, 0, &candidates[i]);
+		if ((candidates[i] != 0) && ((anchorCorner < 0) || (candidates[i] < candidates[anchorCorner])))
+		{
+			anchorCorner = i;
+		}
+	}
+	if (anchorCorner < 0)
+	{
+		return 0;
+	}
+	// Each of the anchor's points in turn: the other corners take their point made nearest to it, and the
+	// set made closest together wins (one polygon's corners are made together).
+	{
+		const u32 key = (u32)(u16)sx[anchorCorner] | ((u32)(u16)sy[anchorCorner] << 16);
+		for (u32 a = NativeGte_PreciseFirst(key); a != 0; a = s_nativeGtePrecise[a - 1].next)
+		{
+			u32 set[4] = {0, 0, 0, 0}, taken[4], spread = 0, n;
+			int takenCount = 1;
+			if (s_nativeGtePrecise[a - 1].key != key)
+			{
+				continue;
+			}
+			// Corners on one pixel (a polygon a pixel thin) take different points: each the one made nearest
+			// to where its place in the polygon puts it (RTPT makes corners 0, 1, 2 one after another).
+			set[anchorCorner] = a;
+			taken[0] = a;
+			for (int i = 0; i < count; i++)
+			{
+				if (i == anchorCorner)
+				{
+					continue;
+				}
+				const s64 expected = (s64)(a - 1) + (i - anchorCorner);
+				set[i] = (candidates[i] == 0) ? 0 : NativeGte_PreciseNearest(sx[i], sy[i], (expected < 0) ? 0u : (u32)expected, taken, takenCount, &n);
+				if (set[i] != 0)
+				{
+					taken[takenCount++] = set[i];
+				}
+				if (set[i] != 0)
+				{
+					spread += (set[i] > a) ? (set[i] - a) : (a - set[i]);
+				}
+				else if (candidates[i] != 0)
+				{
+					spread += NATIVE_GTE_PRECISE_NEAR; // its points are all another object's
+				}
+			}
+			// A corner made far from the anchor (a lone point another object left on this pixel) is not this
+			// polygon's.
+			for (int i = 0; i < count; i++)
+			{
+				if ((set[i] != 0) && (((set[i] > a) ? (set[i] - a) : (a - set[i])) > NATIVE_GTE_PRECISE_NEAR))
+				{
+					set[i] = 0;
+				}
+			}
+			if (spread < bestSpread)
+			{
+				bestSpread = spread;
+				memcpy(pick, set, sizeof(set));
+			}
+		}
+	}
+	for (int i = 0; i < count; i++)
+	{
+		if (pick[i] == 0)
+		{
+			continue;
+		}
+		x[i] = s_nativeGtePrecise[pick[i] - 1].x;
+		y[i] = s_nativeGtePrecise[pick[i] - 1].y;
+		z[i] = s_nativeGtePrecise[pick[i] - 1].z;
+		found |= 1 << i;
+	}
+	return found;
 }
 
 int NativeGte_PreciseLookup(s16 sx, s16 sy, float *x, float *y, float *z)
 {
-	const u32 key = (u32)(u16)sx | ((u32)(u16)sy << 16);
-	u32 slot = NativeGte_PreciseSlot(key);
+	return NativeGte_PreciseCorners(1, &sx, &sy, x, y, z);
+}
 
-	for (int i = 0; i < NATIVE_GTE_PRECISE_PROBES; i++, slot = (slot + 1) & (NATIVE_GTE_PRECISE_SLOTS - 1))
-	{
-		const NativeGtePrecisePoint *p = &s_nativeGtePrecise[slot];
-		if (p->frame != s_nativeGtePreciseFrame)
-		{
-			return 0;
-		}
-		if (p->key == key)
-		{
-			if (p->z <= 0.0f)
-			{
-				return 0;
-			}
-			*x = p->x;
-			*y = p->y;
-			*z = p->z;
-			return 1;
-		}
-	}
-	return 0;
+u32 NativeGte_PreciseOverflow(void)
+{
+	return s_nativeGtePreciseOverflow;
 }
 
 void NativeGte_PreciseFrameEnd(void)
 {
+	s_nativeGtePreciseCount = 0;
 	if (++s_nativeGtePreciseFrame == 0)
 	{
-		memset(s_nativeGtePrecise, 0, sizeof(s_nativeGtePrecise));
+		memset(s_nativeGtePreciseHeadFrame, 0, sizeof(s_nativeGtePreciseHeadFrame));
 		s_nativeGtePreciseFrame = 1;
 	}
 }
@@ -471,6 +600,20 @@ int GTE_operator(int op)
 	case 0x06:
 		C2_MAC0 = (int)(F((s64)(C2_SX0 * C2_SY1) + (C2_SX1 * C2_SY2) + (C2_SX2 * C2_SY0) - (C2_SX0 * C2_SY2) - (C2_SX1 * C2_SY0) - (C2_SX2 * C2_SY1)));
 		C2_FLAG = 0;
+		// A polygon thinner than a pixel rounds to no area at all and the game drops it (the road far ahead,
+		// one row of the screen deep). Drawn where the 3D puts it, it covers part of a pixel: without it a
+		// crack shows there. Its side then comes from the points as the 3D put them.
+		if ((C2_MAC0 == 0) && g_nativeGtePrecise)
+		{
+			const s16 sx[3] = {(s16)C2_SX0, (s16)C2_SX1, (s16)C2_SX2};
+			const s16 sy[3] = {(s16)C2_SY0, (s16)C2_SY1, (s16)C2_SY2};
+			float x[3], y[3], z[3];
+			if (NativeGte_PreciseCorners(3, sx, sy, x, y, z) == 7)
+			{
+				const float area = (x[0] * y[1]) + (x[1] * y[2]) + (x[2] * y[0]) - (x[0] * y[2]) - (x[1] * y[0]) - (x[2] * y[1]);
+				C2_MAC0 = (area > 0.0f) ? 1 : (area < 0.0f) ? -1 : 0;
+			}
+		}
 		return 1;
 
 	case 0x0c:

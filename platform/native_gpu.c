@@ -295,13 +295,13 @@ internal void NativeGpu_HudSquash(GrVertex *vertex, int count)
 	}
 }
 
-// No vertex wobble / no texture warping (native_precise.h): each corner the GTE put on the screen this frame gets
-// its position before rounding (precise_vertices) and, when every corner of the polygon has one, its depth, so
-// the texture is laid on in perspective (perspective_textures). A corner the game made in 2D stays as it was.
+// No vertex wobble / no texture warping (native_precise.h): a polygon whose corners the GTE all put on the screen
+// this frame gets their positions before rounding (precise_vertices) and their depths, so the texture is laid on
+// in perspective (perspective_textures). A polygon with any corner the game made in 2D stays as the PS1 draws it.
 // Gaps in the track (beard 2026-12-01): a far track piece is one quad, its nearer neighbour four, so the
 // neighbour's edge has a point midway that the far one's hasn't; the edges don't quite meet. Under a pixel on the
 // PS1, so hidden; drawn at a higher internal resolution the sky shows through as a thin line. With more pixels
-// than the PS1's, each opaque 3D polygon (every corner from the GTE) grows this much (PS1 pixels) from its middle,
+// than the PS1's, each opaque 3D polygon (every corner from the GTE) grows this much (PS1 pixels) out each way,
 // so neighbours overlap. Its texture coordinates stay, so nothing is sampled from beyond its texture.
 #define NATIVE_GPU_GROW 0.5f
 static bool s_nativeGpuOpaque;
@@ -324,13 +324,12 @@ internal void NativeGpu_Grow(GrVertex *vertex, int count)
 	cy /= (float)count;
 	for (int i = 0; i < count; i++)
 	{
+		// Out along each axis on its own: a strip of road one row deep and wide across the screen grows up
+		// and down as well, not only sideways (grown from its middle it hardly got deeper, and the strip
+		// the game drops between two such strips showed as a line).
 		const float dx = vertex[i].fx - cx, dy = vertex[i].fy - cy;
-		const float length = sqrtf(dx * dx + dy * dy);
-		if (length > 0.001f)
-		{
-			vertex[i].fx += dx * (NATIVE_GPU_GROW / length);
-			vertex[i].fy += dy * (NATIVE_GPU_GROW / length);
-		}
+		vertex[i].fx += (dx > 0.001f) ? NATIVE_GPU_GROW : (dx < -0.001f) ? -NATIVE_GPU_GROW : 0.0f;
+		vertex[i].fy += (dy > 0.001f) ? NATIVE_GPU_GROW : (dy < -0.001f) ? -NATIVE_GPU_GROW : 0.0f;
 	}
 }
 
@@ -340,8 +339,9 @@ internal void NativeGpu_Precise(GrVertex *vertex, VERTTYPE **p, int count)
 	const int perspective = g_nativeConfig.perspectiveTextures;
 	const int grow = s_nativeGpuOpaque && NativeRenderer_UsesMainTarget();
 	float ofsX, ofsY;
-	float x, y, z[4];
-	int all = 1;
+	float x[4], y[4], z[4];
+	s16 sx[4], sy[4];
+	int found, all;
 
 	if (!vertices && !perspective && !grow)
 	{
@@ -350,13 +350,21 @@ internal void NativeGpu_Precise(GrVertex *vertex, VERTTYPE **p, int count)
 	DrawEnvOffset(&ofsX, &ofsY);
 	for (int i = 0; i < count; i++)
 	{
-		if (!NativeGte_PreciseLookup(p[i][0], p[i][1], &x, &y, &z[i]))
-		{
-			all = 0;
-			continue;
-		}
-		vertex[i].fx = vertices ? x + ofsX : (float)vertex[i].x;
-		vertex[i].fy = vertices ? y + ofsY : (float)vertex[i].y;
+		sx[i] = p[i][0];
+		sy[i] = p[i][1];
+	}
+	found = NativeGte_PreciseCorners(count, sx, sy, x, y, z);
+	all = (found == (1 << count) - 1);
+	// All or nothing: a polygon with a corner not found is drawn as the PS1 draws it. A 2D letter or menu box
+	// whose corner sits on a pixel a 3D point went to this frame must not be moved to that point.
+	if (!all)
+	{
+		return;
+	}
+	for (int i = 0; i < count; i++)
+	{
+		vertex[i].fx = vertices ? x[i] + ofsX : (float)vertex[i].x;
+		vertex[i].fy = vertices ? y[i] + ofsY : (float)vertex[i].y;
 		vertex[i].fw = vertices ? -1.0f : 0.0f;
 	}
 	if (perspective && all)
