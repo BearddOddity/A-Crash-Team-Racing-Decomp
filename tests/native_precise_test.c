@@ -226,6 +226,21 @@ int main(void)
 	EXPECT(fabsf(x - 1866.67f) < 0.5f);
 	NativeGte_PreciseFrameEnd();
 
+	// Towards the screen's side the 3D's own spot sits pixels from the GTE's (whole-unit SZ3 223 for 223.95): still
+	// kept, there (a road corner beside the kart; dropped, its polygon was drawn the PS1 way with a crack beside it).
+	Camera(222);
+	C2_H = 215;
+	C2_OFX = 256 << 16;
+	C2_R31 = -16; // depth 222 + 500 * 16 / 4096 = 223.95
+	Point(-500, 0, 0);
+	{
+		const float want = 256.0f - 500.0f * 215.0f / (222.0f + 500.0f * 16.0f / 4096.0f);
+		EXPECT(want - (float)C2_SX2 > 2.0f); // outside the old window
+		EXPECT(NativeGte_PreciseLookup(C2_SX2, C2_SY2, &x, &y, &z));
+		EXPECT(fabsf(x - want) < 0.01f);
+	}
+	NativeGte_PreciseFrameEnd();
+
 	// Growing: a square grows d past each side. A quad's corners come around its outline, as MakeVertexQuad lays
 	// them out (the PS1's 0, 1, 3, 2).
 	{
