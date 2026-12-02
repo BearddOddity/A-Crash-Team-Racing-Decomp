@@ -985,12 +985,15 @@ GLint u_psxTextureOutputStpLoc;
 	"	}\n"
 
 // A grown polygon (platform/native_gpu.c) reads only its own texels: the strip it covers past its edges shows its
-// edge texels, not the texture next to it in VRAM (also bilinear's neighbours at the edge).
+// edge texels, not the texture next to it in VRAM (also bilinear's neighbours at the edge). Held to the middle of
+// the last texel, not its far side: a 4- or 8-bit texel's VRAM word and place in it come from tc / 4 (or / 2) plus
+// a small fudge, so tc just short of max + 1 already landed in the next word, on the next texture's first texel
+// (the dark line along each road piece's far edge with texture_filter on, beard 2026-12-02).
 #define GPU_FETCH_VRAM_FUNC                                        \
 	"	const vec2 c_VRAMTexel = vec2(1.0 / 1024.0, 1.0 / 512.0);\n" \
 	"	uniform sampler2D s_texture;\n"                              \
 	"	vec2 VRAM(vec2 uv) { return texture2D(s_texture, uv).rg; }\n" \
-	"	vec2 ownTexel(vec2 tc) { return clamp(tc, v_uvLimits.xy, v_uvLimits.zw + 0.999); }\n"
+	"	vec2 ownTexel(vec2 tc) { return clamp(tc, v_uvLimits.xy, v_uvLimits.zw + 0.5); }\n"
 
 #define GPU_STP_PASS_FUNC                                                                     \
 	"	float texelVisible(vec2 rg) { return float(rg.x + rg.y > 0.0); }\n"                     \
