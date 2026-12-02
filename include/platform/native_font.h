@@ -5,13 +5,14 @@
 // so they look as they do on the PlayStation, the same shapes, colours and outline, only with smooth edges
 // instead of square pixels. Every letter is read from the game's VRAM as the disc loaded it.
 //
-// How a letter is rebuilt (NativeFont_Rebuild): each texel stays a sharp square of its own colour; only the stair-steps
-// of its silhouette and of its face's edge against the outline are cut into slopes (real corners stay square), then
-// the shape gets a soft alpha edge for the filtered atlas.
-// By default every letter keeps the disc's own shape: the same texels and colours, edges smoothed, nothing drawn that
-// the disc hasn't. Only when the player picks a guide font (font = crash-a-like for Crash-a-Like's letters traced into
-// platform/native_font_traced.inc, or their own .ttf/.otf in fonts\) does every letter (0x21..0x7e) take its curves,
-// fitted to the disc letter's fill, in its face colour with an outline as thick as the disc's. The HUD's art
+// How a letter is rebuilt (NativeFont_Rebuild): its silhouette and its face's edge against the outline are traced into
+// clean font lines (straight runs and smooth curves fitted to the disc's own shape, real corners kept, each edge
+// within half a texel of the disc's) where every texel keeps the side the disc has it; else only their stair-steps
+// are cut into slopes. The shape gets a soft alpha edge for the filtered atlas.
+// That is font = disc. By default (font empty or crash-a-like) every letter (0x21..0x7e) takes the classic Crash font's
+// curves (Crash-a-Like's letters traced into platform/native_font_traced.inc; or the player's own .ttf/.otf in
+// fonts\), fitted to the disc letter's fill (never stretched wider than the font draws it), in its face colours (the
+// disc's checker, a regular soft one) with an outline as thick as the disc's. The HUD's art
 // (game/DecalHUD.c, NATIVE_FONT_ASSET) is rebuilt the same own-shape way, only with HD assets (hd_assets) on.
 //
 // Generic on purpose: any 2D icon is rebuilt the same way, without a guide.

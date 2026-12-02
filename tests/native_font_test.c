@@ -257,16 +257,20 @@ int main(int argc, char **argv)
 		    "...o######o...", "....oooooo....", "..............",
 		};
 		Letter(oh, 14, 15, letter);
-		// No font picked: the disc's own shape, the faithful default.
-		g_nativeConfig.font[0] = '\0';
+		// font = disc: the disc's own shape.
+		snprintf(g_nativeConfig.font, sizeof(g_nativeConfig.font), "%s", "Disc");
 		EXPECT(NativeFont_Init() == 1);
 		EXPECT(NativeFont_Rebuild(letter, 14, 15, 'O', s_rebuilt) == 1);
+		// No font picked: Crash-a-Like, the default look.
+		g_nativeConfig.font[0] = '\0';
+		EXPECT(NativeFont_Init() == 1);
+		EXPECT(NativeFont_Rebuild(letter, 14, 15, 'O', s_rebuilt) == 2);
 		// Picked: font = crash-a-like.
 		snprintf(g_nativeConfig.font, sizeof(g_nativeConfig.font), "%s", "Crash-A-Like");
 		EXPECT(NativeFont_Init() == 1);
 		EXPECT(NativeFont_Rebuild(letter, 14, 15, 'O', s_rebuilt) == 2);
 		EXPECT(At(s_rebuilt, 14, 7.0f, 7.5f)[3] < 128);                                              // its hole
-		EXPECT(At(s_rebuilt, 14, 2.5f, 7.5f)[3] >= 128 && At(s_rebuilt, 14, 2.5f, 7.5f)[0] == 248); // its face
+		EXPECT(At(s_rebuilt, 14, 7.0f, 2.5f)[3] >= 128 && At(s_rebuilt, 14, 7.0f, 2.5f)[0] == 248); // its face (narrower than the disc box: the font's own shape)
 		EXPECT(At(s_rebuilt, 14, 0.2f, 7.5f)[3] < 128);                                              // outside
 		if (getenv("CTR_FONT_DUMP") != NULL)
 		{

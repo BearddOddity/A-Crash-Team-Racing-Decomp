@@ -746,6 +746,9 @@ int NativeRenderer_BeginHudOverlayDraw(BlendMode blendMode, const RECT16 *clip, 
 
 // The overlay holds the HUD premultiplied (laid over the 3D as colour + 3D * (1 - alpha)), so each PS1 blend
 // keeps its look: half and half covers half, adding covers nothing and adds its colour.
+global_variable int s_fontBound;      // the bound texture is HD text's atlas
+global_variable int s_fontEdges = -1; // its smooth edges blended (1) or not (0); -1 unknown: set again on the next blend
+
 void NativeRenderer_SetHudOverlayBlendMode(BlendMode blendMode)
 {
 	NativeRenderer_SetBlendMode(blendMode);
@@ -760,7 +763,12 @@ void NativeRenderer_SetHudOverlayBlendMode(BlendMode blendMode)
 	case BM_ADD_QUATER_SOURCE:
 		glBlendFuncSeparate(GL_CONSTANT_COLOR, GL_ONE, GL_ZERO, GL_ONE);
 		break;
-	case BM_NONE:     // blending off: colour and alpha (1) written as they are
+	case BM_NONE: // blending off: colour and alpha (1) written as they are; HD text's edges blended into both
+		if (s_fontEdges == 1)
+		{
+			glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+		}
+		break;
 	case BM_SUBTRACT: // never drawn into the overlay
 		break;
 	}
@@ -769,6 +777,7 @@ void NativeRenderer_SetHudOverlayBlendMode(BlendMode blendMode)
 void NativeRenderer_EndHudOverlayDraw(int psxDrawMaskSet)
 {
 	// the next draw sets its blend in full
+	s_fontEdges = -1;
 	NativeRenderer_SetBlendMode(BM_NONE);
 	NativeRenderer_BindMainRenderTarget();
 	NativeRenderer_SetViewPort(0, 0, s_mainRenderTarget.width, s_mainRenderTarget.height);
@@ -828,6 +837,7 @@ internal void NativeRenderer_LoadRenderTargetFromVRAM(struct NativeRenderTarget 
 	s_previousShader = previousShader;
 	s_lastBoundTexture = previousTexture;
 	s_previousBlendMode = BM_NONE;
+	s_fontEdges = -1;
 	s_previousScissorState = 0;
 	NativeRenderer_SetBlendMode(previousBlendMode);
 	NativeRenderer_SetScissorState(previousScissorState);
@@ -1073,8 +1083,10 @@ global_variable const char *gpu_shader_common = "	varying vec4 v_texcoord;\n"
 const char *gte_shader_4 = GPU_FRAGMENT_SAMPLE_SHADER(4);
 const char *gte_shader_8 = GPU_FRAGMENT_SAMPLE_SHADER(8);
 const char *gte_shader_16 = GPU_FRAGMENT_SAMPLE_SHADER(16);
-// hdText: HD text's atlas (platform/native_font.c): the rebuilt letters' colours, alpha 0.5 at their edge, cut there
-// (as the PS1 cuts its transparent texels) and tinted by the packet's colours as the PS1's letters are.
+// hdText: HD text's atlas (platform/native_font.c): the rebuilt letters' colours, alpha 0.5 at their edge, tinted by
+// the packet's colours as the PS1's letters are. 2 (drawn opaque): the edge smooth, as a font's, at any screen size:
+// alpha = how much of this screen pixel the letter covers, blended (NativeRenderer_SetBlendMode). 1 (drawn
+// semi-transparent): cut at the edge, as the PS1 cuts its transparent texels.
 const char *gte_shader_32_rgba = "	uniform sampler2D s_texture;\n"
                                  "	uniform int psxDrawMaskSet;\n"
                                  "	uniform int hdText;\n"
@@ -1082,6 +1094,13 @@ const char *gte_shader_32_rgba = "	uniform sampler2D s_texture;\n"
                                  "	void main() {\n"
                                  "		vec2 tc = v_texcoord.xy * texelSize + texelSize * 0.5;\n"
                                  "		vec4 color = texture2D(s_texture, tc);\n"
+                                 "		if (hdText == 2) {\n"
+                                 "			float cover = clamp((color.a - 0.5) / max(fwidth(color.a), 0.001) + 0.5, 0.0, 1.0);\n"
+                                 "			if (cover <= 0.0) { discard; }\n"
+                                 "			fragColor = dither(vec4(color.rgb, 1.0) * v_color);\n"
+                                 "			fragColor.a = cover;\n"
+                                 "			return;\n"
+                                 "		}\n"
                                  "		if (hdText != 0) {\n"
                                  "			if (color.a < 0.5) { discard; }\n"
                                  "			color.a = 1.0;\n"
@@ -1719,6 +1738,7 @@ internal void NativeRenderer_SetShader(const ShaderID shader)
 
 void NativeRenderer_SetTexture(TextureID texture, TexFormat texFormat)
 {
+	s_fontBound = 0;
 	switch (texFormat)
 	{
 	case TF_4_BIT:
@@ -1756,9 +1776,11 @@ void NativeRenderer_SetTexture(TextureID texture, TexFormat texFormat)
 		u_psxSemiTransPassLoc = s_gteShader32Rgba.psxSemiTransPassLoc;
 		u_psxDrawMaskSetLoc = s_gteShader32Rgba.psxDrawMaskSetLoc;
 		u_psxTextureOutputStpLoc = s_gteShader32Rgba.psxTextureOutputStpLoc;
+		s_fontBound = (s_fontTexture != 0) && (texture == s_fontTexture);
+		s_fontEdges = -1;
 		if (s_fontSdfLoc >= 0)
 		{
-			glUniform1i(s_fontSdfLoc, (s_fontTexture != 0) && (texture == s_fontTexture));
+			glUniform1i(s_fontSdfLoc, s_fontBound);
 		}
 		break;
 	case TF_HD_RGBA:
@@ -2355,6 +2377,7 @@ internal void NativeRenderer_GpuPackTextureToVRAM(TextureID sourceTexture, int x
 	s_previousShader = previousShader;
 	s_lastBoundTexture = previousTexture;
 	s_previousBlendMode = BM_NONE;
+	s_fontEdges = -1;
 	s_previousScissorState = 0;
 	NativeRenderer_SetBlendMode(previousBlendMode);
 	NativeRenderer_SetScissorState(previousScissorState);
@@ -2985,6 +3008,7 @@ internal void NativeRenderer_CompositeHudOverlay(void)
 	                        s_presentViewport.h);
 	glDisable(GL_BLEND);
 	s_previousBlendMode = BM_NONE;
+	s_fontEdges = -1;
 	glBindTexture(GL_TEXTURE_2D, 0);
 	glEnable(GL_STENCIL_TEST);
 }
@@ -3135,6 +3159,32 @@ void NativeRenderer_SetStencilMode(int drawPrim)
 
 void NativeRenderer_SetBlendMode(BlendMode blendMode)
 {
+	// HD text drawn opaque: its letters' smooth edges blended by how much of each pixel they cover; the alpha (the
+	// PS1's mask bit) kept. ponytail: a letter drawn with the mask bit set keeps the pixel's old bit, as no game text sets it.
+	const int fontEdges = s_fontBound && (blendMode == BM_NONE);
+	if ((s_previousBlendMode == blendMode) && (s_fontEdges == fontEdges))
+	{
+		return;
+	}
+	if (s_fontBound && (s_fontSdfLoc >= 0))
+	{
+		glUniform1i(s_fontSdfLoc, fontEdges ? 2 : 1);
+	}
+	if (fontEdges)
+	{
+		NativeRenderer_EnableDepth(1); // as any opaque draw
+		s_previousBlendMode = BM_NONE;
+		glEnable(GL_BLEND);
+		glBlendEquation(GL_FUNC_ADD);
+		glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+		s_fontEdges = 1;
+		return;
+	}
+	if ((s_fontEdges != 0) && (s_previousBlendMode == BM_NONE))
+	{
+		glDisable(GL_BLEND);
+	}
+	s_fontEdges = 0;
 	if (s_previousBlendMode == blendMode)
 	{
 		return;
