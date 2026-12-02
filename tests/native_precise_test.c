@@ -323,6 +323,12 @@ int main(void)
 		NativePrecise_Grow(gx, gy, 3, 0.5f);
 		EXPECT(gx[0] < 0.0f && sqrtf((gx[0] * gx[0]) + (gy[0] * gy[0])) <= 1.0f + 0.001f);
 	}
+	// A sliver (1 across, the road at the horizon) still goes out to 4 d at its sharp ends.
+	{
+		float gx[3] = {0, 40, 40}, gy[3] = {0, -0.5f, 0.5f};
+		NativePrecise_Grow(gx, gy, 3, 0.5f);
+		EXPECT(gx[0] < -1.9f && gx[0] > -2.0f - 0.001f);
+	}
 	// A quad drawn as a triangle (two corners on one spot): those two move together.
 	{
 		float gx[4] = {0, 10, 0, 0}, gy[4] = {0, 0, 10, 10};
