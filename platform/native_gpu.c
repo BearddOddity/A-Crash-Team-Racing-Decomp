@@ -301,7 +301,7 @@ internal void NativeGpu_HudSquash(GrVertex *vertex, int count)
 // Gaps in the track (beard 2026-12-01): a far track piece is one quad, its nearer neighbour four, so the
 // neighbour's edge has a point midway that the far one's hasn't; the edges don't quite meet. Under a pixel on the
 // PS1, so hidden; drawn at a higher internal resolution the sky shows through as a thin line. With more pixels
-// than the PS1's, each opaque 3D polygon (every corner from the GTE) grows this much (PS1 pixels) from its middle,
+// than the PS1's, each opaque 3D polygon (every corner from the GTE) grows this much (PS1 pixels) out each way,
 // so neighbours overlap. Its texture coordinates stay, so nothing is sampled from beyond its texture.
 #define NATIVE_GPU_GROW 0.5f
 static bool s_nativeGpuOpaque;
@@ -324,13 +324,12 @@ internal void NativeGpu_Grow(GrVertex *vertex, int count)
 	cy /= (float)count;
 	for (int i = 0; i < count; i++)
 	{
+		// Out along each axis on its own: a strip of road one row deep and wide across the screen grows up
+		// and down as well, not only sideways (grown from its middle it hardly got deeper, and the strip
+		// the game drops between two such strips showed as a line).
 		const float dx = vertex[i].fx - cx, dy = vertex[i].fy - cy;
-		const float length = sqrtf(dx * dx + dy * dy);
-		if (length > 0.001f)
-		{
-			vertex[i].fx += dx * (NATIVE_GPU_GROW / length);
-			vertex[i].fy += dy * (NATIVE_GPU_GROW / length);
-		}
+		vertex[i].fx += (dx > 0.001f) ? NATIVE_GPU_GROW : (dx < -0.001f) ? -NATIVE_GPU_GROW : 0.0f;
+		vertex[i].fy += (dy > 0.001f) ? NATIVE_GPU_GROW : (dy < -0.001f) ? -NATIVE_GPU_GROW : 0.0f;
 	}
 }
 
