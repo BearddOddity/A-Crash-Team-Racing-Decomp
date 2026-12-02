@@ -153,6 +153,34 @@ void ClearSplits(void)
 	s_gpu.framebufferFeedbackRunActive = false;
 }
 
+// Slits of sky (NativeRenderer_FillSlits): each corner carries what drew it in its spare byte (_p1, the shader's
+// v_mark): 1 the sky, 2..254 a track piece (one number per polygon, round and round, so two pieces side by side
+// differ), 255 anything else (karts, effects, the HUD); 0, as made, for what the OT walk doesn't reach.
+global_variable u8 s_nativeGpuTrackMark = 2;
+
+internal void NativeGpu_MarkSlits(int from, u32 clearCount, int layer)
+{
+	u8 mark = 255;
+
+	if (clearCount != s_gpuClearCount)
+	{
+		from = 0; // the batch was drawn mid-packet: its corners start again at 0
+	}
+	if (layer == NATIVE_LAYER_SKY)
+	{
+		mark = 1;
+	}
+	else if (layer == NATIVE_LAYER_TRACK)
+	{
+		mark = s_nativeGpuTrackMark;
+		s_nativeGpuTrackMark = (s_nativeGpuTrackMark >= 254) ? 2 : (u8)(s_nativeGpuTrackMark + 1);
+	}
+	for (int i = from; i < s_gpu.vertexIndex; i++)
+	{
+		s_gpu.vertexBuffer[i]._p1 = (s8)mark;
+	}
+}
+
 int NativeGpu_GetStateSize(void)
 {
 	return (int)sizeof(struct NativeGpuSnapshot);
@@ -1329,7 +1357,8 @@ void ParsePrimitivesLinkedList(u32 *p, int singlePrimitive)
 		// HUD's own list (the first 6 entries of the frame's OT) everything after it is the HUD.
 		const int hudOverlay = NativeRenderer_HudOverlayOn();
 		const int layersActive = NativeLayers_Active() && (sdata != NULL) && (sdata->gGT != NULL);
-		const int findUi = (layersActive || hudOverlay) && (sdata != NULL) && (sdata->gGT != NULL);
+		const int fillSlits = NativeRenderer_FillSlitsOn();
+		const int findUi = (layersActive || hudOverlay || fillSlits) && (sdata != NULL) && (sdata->gGT != NULL);
 		int layersInUi = 0;
 		while (true)
 		{
@@ -1366,16 +1395,28 @@ void ParsePrimitivesLinkedList(u32 *p, int singlePrimitive)
 				u8 *currentPacket = basePacket;
 				u8 *endPacket = basePacket + (tagLength + P_LEN) * sizeof(u32);
 				int primLength = 0;
+				int markFrom = s_gpu.vertexIndex;
+				u32 markClearCount = s_gpuClearCount;
 				if (currentPacket < endPacket)
 				{
 					primLength = ParsePrimitive((P_TAG *)currentPacket);
 					currentPacket += (primLength + P_LEN) * sizeof(u32);
+					if (fillSlits)
+					{
+						NativeGpu_MarkSlits(markFrom, markClearCount, layer);
+					}
 				}
 
 				while (currentPacket < endPacket)
 				{
+					markFrom = s_gpu.vertexIndex;
+					markClearCount = s_gpuClearCount;
 					primLength = ParseTaglessPrimitive((u32 *)currentPacket);
 					currentPacket += primLength * sizeof(u32);
+					if (fillSlits)
+					{
+						NativeGpu_MarkSlits(markFrom, markClearCount, layer);
+					}
 				}
 
 				if (currentPacket != endPacket)

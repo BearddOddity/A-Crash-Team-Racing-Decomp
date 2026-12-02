@@ -126,6 +126,20 @@ global_variable struct NativeRenderTarget s_offscreenRenderTarget;
 global_variable struct NativeRenderTarget s_hudOverlayTarget;
 global_variable struct NativeRenderTarget s_hudWorldTarget;
 global_variable int s_hudOverlayFrame; // 1 once this frame's HUD has started: s_hudWorldTarget + overlay are shown
+
+// Slits of sky (NativeRenderer_FillSlits). While on, the main target has a second colour attachment, the slit mask:
+// for each pixel the mark of what drew it last (native_gpu.c's NativeGpu_MarkSlits: 1 sky, 2..254 a track piece,
+// 255 anything else, 0 nothing marked). s_slitMaskFramebuffer: the framebuffer it is attached to, 0 none.
+global_variable GLuint s_slitMaskTexture;
+global_variable s32 s_slitMaskWidth;
+global_variable s32 s_slitMaskHeight;
+global_variable GLuint s_slitMaskFramebuffer;
+global_variable struct NativeRenderTarget s_slitFilledTarget;
+global_variable GLuint s_slitFillShader;
+global_variable GLint s_slitFillTexelLoc = -1;
+global_variable GLint s_slitFillReachLoc = -1;
+// The picture being presented: the main target (s_hudWorldTarget with the HUD overlay), slits filled.
+global_variable const struct NativeRenderTarget *s_shownTarget;
 global_variable GLuint s_hudCompositeShader;
 global_variable GLint s_hudCompositeGammaLoc = -1;
 
@@ -207,6 +221,8 @@ internal void NativeRenderer_EnsureRenderTarget(struct NativeRenderTarget *targe
 internal void NativeRenderer_BindMainRenderTarget(void);
 internal void NativeRenderer_DrawVRAMRegion(int x, int y, int width, int height);
 internal void NativeRenderer_LoadRenderTargetFromVRAM(struct NativeRenderTarget *target, int x, int y);
+internal void NativeRenderer_AttachSlitMask(void);
+internal void NativeRenderer_ClearSlitMask(void);
 internal void NativeRenderer_DestroyPostFx(void);
 #if defined(CTR_INTERNAL)
 internal void NativeRenderer_ResolveGpuMeasurements(b32 waitForResults);
@@ -326,6 +342,12 @@ void NativeRenderer_Shutdown(void)
 
 	NativeRenderer_DestroyRenderTarget(&s_mainRenderTarget);
 	NativeRenderer_DestroyRenderTarget(&s_offscreenRenderTarget);
+	if (s_slitFilledTarget.framebuffer != 0)
+	{
+		NativeRenderer_DestroyRenderTarget(&s_slitFilledTarget);
+		glDeleteProgram(s_slitFillShader);
+	}
+	glDeleteTextures(1, &s_slitMaskTexture);
 	if (s_hudOverlayTarget.framebuffer != 0)
 	{
 		NativeRenderer_DestroyRenderTarget(&s_hudOverlayTarget);
@@ -416,6 +438,15 @@ void NativeRenderer_BeginScene(void)
 	else
 	{
 		glClear(GL_STENCIL_BUFFER_BIT);
+	}
+	if (s_slitMaskFramebuffer != 0)
+	{
+		glDisable(GL_SCISSOR_TEST);
+		NativeRenderer_ClearSlitMask();
+		if (s_previousScissorState)
+		{
+			glEnable(GL_SCISSOR_TEST);
+		}
 	}
 	NativeRenderer_SetViewPort(0, 0, s_mainRenderTarget.width, s_mainRenderTarget.height);
 
@@ -619,6 +650,10 @@ internal void NativeRenderer_InitRenderTarget(struct NativeRenderTarget *target)
 
 internal void NativeRenderer_DestroyRenderTarget(struct NativeRenderTarget *target)
 {
+	if (target->framebuffer == s_slitMaskFramebuffer)
+	{
+		s_slitMaskFramebuffer = 0;
+	}
 	glDeleteFramebuffers(1, &target->framebuffer);
 	glDeleteRenderbuffers(1, &target->stencilBuffer);
 	NativeRenderer_DestroyTexture(target->texture);
@@ -655,6 +690,65 @@ internal void NativeRenderer_EnsureRenderTarget(struct NativeRenderTarget *targe
 	s_lastBoundTexture = (TextureID)-1;
 }
 
+int NativeRenderer_FillSlitsOn(void)
+{
+	return g_nativeConfig.fillSlits && NativeRenderer_UsesMainTarget();
+}
+
+// The slit mask on the main target (bound) while slits are filled, its size; off: taken off again.
+internal void NativeRenderer_AttachSlitMask(void)
+{
+	const GLenum buffers[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
+
+	if (!NativeRenderer_FillSlitsOn())
+	{
+		if (s_slitMaskFramebuffer != 0)
+		{
+			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, 0, 0);
+			glDrawBuffers(1, buffers);
+			s_slitMaskFramebuffer = 0;
+		}
+		return;
+	}
+	if (s_slitMaskTexture == 0)
+	{
+		glGenTextures(1, &s_slitMaskTexture);
+		glBindTexture(GL_TEXTURE_2D, s_slitMaskTexture);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		s_lastBoundTexture = (TextureID)-1;
+	}
+	if ((s_slitMaskWidth != s_mainRenderTarget.width) || (s_slitMaskHeight != s_mainRenderTarget.height))
+	{
+		glBindTexture(GL_TEXTURE_2D, s_slitMaskTexture);
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, s_mainRenderTarget.width, s_mainRenderTarget.height, 0, GL_RED, GL_UNSIGNED_BYTE, NULL);
+		glBindTexture(GL_TEXTURE_2D, 0);
+		s_lastBoundTexture = (TextureID)-1;
+		s_slitMaskWidth = s_mainRenderTarget.width;
+		s_slitMaskHeight = s_mainRenderTarget.height;
+		s_slitMaskFramebuffer = 0;
+	}
+	if (s_slitMaskFramebuffer != s_mainRenderTarget.framebuffer)
+	{
+		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, s_slitMaskTexture, 0);
+		glDrawBuffers(2, buffers);
+		s_slitMaskFramebuffer = s_mainRenderTarget.framebuffer;
+	}
+}
+
+// A clear of the main target's colour clears the slit mask too (to its clear colour's red): back to nothing marked.
+internal void NativeRenderer_ClearSlitMask(void)
+{
+	const GLfloat nothing[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+
+	if (s_slitMaskFramebuffer != 0)
+	{
+		glClearBufferfv(GL_COLOR, 1, nothing);
+	}
+}
+
 internal void NativeRenderer_BindMainRenderTarget(void)
 {
 	int width = activeDispEnv.disp.w;
@@ -676,6 +770,7 @@ internal void NativeRenderer_BindMainRenderTarget(void)
 	}
 	NativeRenderer_EnsureRenderTarget(&s_mainRenderTarget, targetW, targetH);
 	glBindFramebuffer(GL_FRAMEBUFFER, s_mainRenderTarget.framebuffer);
+	NativeRenderer_AttachSlitMask();
 	s_boundScaleX = (float)s_mainRenderTarget.width / (float)width;
 	s_boundScaleY = (float)s_mainRenderTarget.height / (float)height;
 }
@@ -1101,6 +1196,7 @@ GLint u_psxTextureOutputStpLoc;
 	    "		return t;\n"                                                                                                                               \
 	    "	}\n"                                                                                                                                        \
 	    "	void main() {\n"                                                                                                                            \
+	    "		fragMask = vec4(v_mark / 255.0);\n"                                                                                                       \
 	    "		vec4 color = (bilinearFilter > 0) ? bilinearTextureSample(v_texcoord.xy) : nearestTextureSample(v_texcoord.xy);\n"                         \
 	    "		fragColor = dither(color * v_color);\n"                                                                                                    \
 	    "		fragColor.a = (psxDrawMaskSet != 0 || (psxTextureOutputStp != 0 && sampledStp >= 0.5)) ? 1.0 : 0.0;\n"                                     \
@@ -1114,7 +1210,8 @@ global_variable const char *gpu_shader_common = "	varying vec4 v_texcoord;\n"
                                                 "	noperspective varying vec2 v_ditherCoord;\n"
                                                 "	noperspective varying float v_z;\n"
                                                 "	flat varying vec4 v_uvLimits;\n"
-                                                "	flat varying float v_threeD;\n";
+                                                "	flat varying float v_threeD;\n"
+                                                "	flat varying float v_mark; // what drew it, for the slit mask (NativeGpu_MarkSlits)\n";
 
 const char *gte_shader_4 = GPU_FRAGMENT_SAMPLE_SHADER(4);
 const char *gte_shader_8 = GPU_FRAGMENT_SAMPLE_SHADER(8);
@@ -1128,6 +1225,7 @@ const char *gte_shader_32_rgba = "	uniform sampler2D s_texture;\n"
                                  "	uniform int hdText;\n"
                                  "	uniform vec2 texelSize;\n"
                                  "	void main() {\n"
+                                 "		fragMask = vec4(v_mark / 255.0);\n"
                                  "		vec2 tc = v_texcoord.xy * texelSize + texelSize * 0.5;\n"
                                  "		vec4 color = texture2D(s_texture, tc);\n"
                                  "		if (hdText == 2) {\n"
@@ -1178,6 +1276,7 @@ const char *gte_shader_hd = "#ifdef VERTEX\n"
                             "		vec4 color = texture2D(s_texture, v_uv) * v_color;\n"
                             "		if (v_cutoff >= 0.0 && color.a < v_cutoff) { discard; }\n"
                             "		fragColor = vec4(color.rgb, float(psxDrawMaskSet));\n"
+                            "		fragMask = vec4(1.0);\n"
                             "	}\n"
                             "#endif\n";
 
@@ -1193,7 +1292,7 @@ const char *gte_shader_hd = "#ifdef VERTEX\n"
 	"	attribute vec4 a_position;\n"                                                                                \
 	"	attribute vec4 a_texcoord; // uv, color multiplier, dither\n"                                                \
 	"	attribute vec4 a_color;\n"                                                                                   \
-	"	attribute vec4 a_extra; // texcoord.xy ofs, uvClamp, unused\n"                                                    \
+	"	attribute vec4 a_extra; // texcoord.xy ofs, uvClamp, slit mark\n"                                                \
 	"	attribute vec3 a_precise; // xy before the GTE rounded them, depth\n"                                       \
 	"	attribute vec2 a_uvshift; // a grown corner's texcoord move\n"                                              \
 	"	attribute vec4 a_uvlimits; // a grown polygon's own texels, min.xy max.xy\n"                                \
@@ -1205,6 +1304,7 @@ const char *gte_shader_hd = "#ifdef VERTEX\n"
 	"		v_texcoord.xy += a_extra.xy * 0.5 + a_uvshift;\n"                                                           \
 	"		v_uvLimits = (a_extra.z != 0.0) ? a_uvlimits : vec4(-1.0e4, -1.0e4, 1.0e4, 1.0e4);\n"                      \
 	"		v_threeD = (a_precise.z != 0.0) ? 1.0 : 0.0;\n"                                                            \
+	"		v_mark = (a_extra.w < 0.0) ? a_extra.w + 256.0 : a_extra.w;\n"                                             \
 	"		v_color = a_color;\n"                                                                                       \
 	"		v_color.xyz *= a_texcoord.z;\n"                                                                             \
 	"		v_page_clut.x = fract(a_position.z / 16.0) * 1024.0;\n"                                                     \
@@ -1273,7 +1373,8 @@ internal ShaderID NativeRenderer_Shader_Compile(const char *source, bool isPsxSh
 	                               "	precision highp float;\n"
 	                               "	#define varying     in\n"
 	                               "	#define texture2D   texture\n"
-	                               "	out vec4 fragColor;\n";
+	                               "	out vec4 fragColor;\n"
+	                               "	out vec4 fragMask; // the slit mask (NativeRenderer_FillSlits), where one is attached\n";
 
 	char extra_vs_defines[1024];
 	char extra_fs_defines[1024];
@@ -1338,6 +1439,8 @@ internal ShaderID NativeRenderer_Shader_Compile(const char *source, bool isPsxSh
 	glBindAttribLocation(program, a_precise, "a_precise");
 	glBindAttribLocation(program, a_uvshift, "a_uvshift");
 	glBindAttribLocation(program, a_uvlimits, "a_uvlimits");
+	glBindFragDataLocation(program, 0, "fragColor");
+	glBindFragDataLocation(program, 1, "fragMask");
 
 	glLinkProgram(program);
 	if (NativeRenderer_Shader_CheckProgramStatus(program) == 0)
@@ -1535,6 +1638,7 @@ global_variable const char *ctr_present_vram_shader = "#ifdef VERTEX\n"
                                                       "\tivec3 color8 = (color5 << 3) | (color5 >> 2);\n"
                                                       "\tfloat stp = float((pixel >> 15) & 1);\n"
                                                       "\tfragColor = vec4(vec3(color8) / 255.0, stp);\n"
+                                                      "\tfragMask = vec4(0.0);\n"
                                                       "}\n"
                                                       "#endif\n";
 
@@ -2159,6 +2263,7 @@ void NativeRenderer_Clear(int x, int y, int w, int h, u8 r, u8 g, u8 b)
 	          (GLsizei)(scissorH * s_boundScaleY + 0.5f));
 	glClearColor(NativeRenderer_PSXColorComponentFloat(r), NativeRenderer_PSXColorComponentFloat(g), NativeRenderer_PSXColorComponentFloat(b), 0.0f);
 	glClear(GL_COLOR_BUFFER_BIT);
+	NativeRenderer_ClearSlitMask();
 
 	if (previousScissorEnabled)
 	{
@@ -2909,7 +3014,7 @@ internal int NativeRenderer_PresentPostFx(int displayX, int displayY, int displa
 	local_persist const float sharpnessStops[3] = {1.0f, 0.5f, 0.1f};
 	const int psxW = displayW;
 	const int psxH = displayH;
-	const struct NativeRenderTarget *shown = s_hudOverlayFrame ? &s_hudWorldTarget : &s_mainRenderTarget;
+	const struct NativeRenderTarget *shown = s_shownTarget;
 	if (s_presentMainTarget)
 	{
 		displayW = shown->width;
@@ -3016,6 +3121,98 @@ internal void NativeRenderer_DestroyPostFx(void)
 	s_postFxState = 0;
 }
 
+// Slits of sky (beard 2026-12-02, "fill thin slits in HD"): a level's pieces don't always meet. N. Sanity Beach's
+// canyon wall stops short of the sand below it and the sky shows between them, on the PS1 too: a pixel or two
+// there, a line at more pixels. At more pixels than the PS1's, a sky pixel with a track piece above it and a
+// different one below (or left and right), at most 1.5 PS1 pixels apart, takes the nearer piece's colour. Two
+// different pieces: the sky through a fence's or leaves' holes (in one piece's texture) stays. Only the picture
+// shown changes; the game's VRAM copy keeps the PS1's.
+// ponytail: a real gap that thin between two pieces (a far crack between two rocks) closes too; 1.5 PS1 pixels is
+// the cap. A level whose background is a plain clear (no sky polygons) keeps its slits (the clear marks nothing).
+global_variable const char *ctr_fill_slits_shader = NATIVE_POST_VERTEX
+	"#ifdef FRAGMENT\n"
+	"varying vec2 v_uv;\n"
+	"uniform sampler2D s_texture;\n"
+	"uniform sampler2D s_mask;\n"
+	"uniform vec2 texel;\n"
+	"uniform vec2 reach; // 1.5 PS1 pixels across and down, in this picture's pixels\n"
+	"float markAt(vec2 uv) { return floor(texture2D(s_mask, uv).r * 255.0 + 0.5); }\n"
+	"bool trackPiece(float mark) { return (mark >= 2.0) && (mark <= 254.0); }\n"
+	"// The first pixel that isn't sky going step by step, within limit: its mark and how many steps; none: 0, 0.\n"
+	"vec2 edge(vec2 step, float limit) {\n"
+	"\tfor (int i = 1; i <= 32; i++) {\n"
+	"\t\tif (float(i) > limit) { break; }\n"
+	"\t\tfloat mark = markAt(v_uv + step * float(i));\n"
+	"\t\tif (mark != 1.0) { return vec2(mark, float(i)); }\n"
+	"\t}\n"
+	"\treturn vec2(0.0);\n"
+	"}\n"
+	"void main() {\n"
+	"\tvec4 color = texture2D(s_texture, v_uv);\n"
+	"\tif (markAt(v_uv) == 1.0) {\n"
+	"\t\tfor (int axis = 0; axis < 2; axis++) {\n"
+	"\t\t\tvec2 d = (axis == 0) ? vec2(0.0, texel.y) : vec2(texel.x, 0.0);\n"
+	"\t\t\tfloat limit = (axis == 0) ? reach.y : reach.x;\n"
+	"\t\t\tvec2 a = edge(d, limit);\n"
+	"\t\t\tvec2 b = edge(-d, limit);\n"
+	"\t\t\tif (trackPiece(a.x) && trackPiece(b.x) && (a.x != b.x) && (a.y + b.y - 1.0 <= limit)) {\n"
+	"\t\t\t\tcolor = texture2D(s_texture, v_uv + ((a.y <= b.y) ? d * a.y : -d * b.y));\n"
+	"\t\t\t\tbreak;\n"
+	"\t\t\t}\n"
+	"\t\t}\n"
+	"\t}\n"
+	"\tfragColor = color;\n"
+	"}\n"
+	"#endif\n";
+
+// The picture to show (shown: psxW x psxH PS1 pixels drawn at its own size) with its slits filled, or shown itself
+// when slits aren't filled this frame.
+internal const struct NativeRenderTarget *NativeRenderer_FillSlits(const struct NativeRenderTarget *shown, int psxW, int psxH)
+{
+	if ((s_slitMaskFramebuffer == 0) || (psxW <= 0) || (psxH <= 0) || (shown->width != s_slitMaskWidth) ||
+	    (shown->height != s_slitMaskHeight))
+	{
+		return shown;
+	}
+	if (s_slitFillShader == 0)
+	{
+		s_slitFillShader = NativeRenderer_Shader_Compile(ctr_fill_slits_shader, false);
+		if (!NativeRenderer_ProgramLinked(s_slitFillShader))
+		{
+			NATIVE_RENDERER_ERROR("%s\n", "filling slits unavailable on this GPU; showing them");
+			g_nativeConfig.fillSlits = 0;
+			return shown;
+		}
+		glUseProgram(s_slitFillShader);
+		glUniform1i(glGetUniformLocation(s_slitFillShader, "s_mask"), 2);
+		s_slitFillTexelLoc = glGetUniformLocation(s_slitFillShader, "texel");
+		s_slitFillReachLoc = glGetUniformLocation(s_slitFillShader, "reach");
+	}
+	if (s_slitFilledTarget.framebuffer == 0)
+	{
+		NativeRenderer_InitRenderTarget(&s_slitFilledTarget);
+	}
+	NativeRenderer_EnsureRenderTarget(&s_slitFilledTarget, shown->width, shown->height);
+
+	glDisable(GL_STENCIL_TEST);
+	NativeRenderer_SetScissorState(0);
+	glUseProgram(s_slitFillShader);
+	glUniform2f(s_slitFillTexelLoc, 1.0f / (float)shown->width, 1.0f / (float)shown->height);
+	glUniform2f(s_slitFillReachLoc, SDL_ceilf(1.5f * (float)shown->width / (float)psxW), SDL_ceilf(1.5f * (float)shown->height / (float)psxH));
+	glActiveTexture(GL_TEXTURE2);
+	glBindTexture(GL_TEXTURE_2D, s_slitMaskTexture);
+	NativeRenderer_PostPass(s_slitFillShader, shown->texture, s_slitFilledTarget.framebuffer, 0, 0, shown->width, shown->height);
+	glActiveTexture(GL_TEXTURE2);
+	glBindTexture(GL_TEXTURE_2D, 0);
+	glActiveTexture(GL_TEXTURE0);
+	glBindTexture(GL_TEXTURE_2D, 0);
+	glBindFramebuffer(GL_FRAMEBUFFER, 0);
+	glEnable(GL_STENCIL_TEST);
+	s_previousShader = (ShaderID)-1;
+	s_lastBoundTexture = (TextureID)-1;
+	return &s_slitFilledTarget;
+}
+
 // The HUD overlay laid over the shown picture, pixel for pixel, with the same brightness.
 global_variable const char *ctr_hud_composite_shader = NATIVE_POST_VERTEX
 	"#ifdef FRAGMENT\n"
@@ -3073,11 +3270,16 @@ void NativeRenderer_PresentVRAMRect(int displayX, int displayY, int displayW, in
 	NativeRenderer_EnableDepth(0);
 	NativeRenderer_SetBlendMode(BM_NONE);
 
+	s_shownTarget = s_hudOverlayFrame ? &s_hudWorldTarget : &s_mainRenderTarget;
+	if (s_presentMainTarget)
+	{
+		s_shownTarget = NativeRenderer_FillSlits(s_shownTarget, displayW, displayH);
+	}
 	if (!NativeRenderer_PresentPostFx(displayX, displayY, displayW, displayH))
 	{
 		if (s_presentMainTarget)
 		{
-			const struct NativeRenderTarget *shown = s_hudOverlayFrame ? &s_hudWorldTarget : &s_mainRenderTarget;
+			const struct NativeRenderTarget *shown = s_shownTarget;
 			glBindFramebuffer(GL_READ_FRAMEBUFFER, shown->framebuffer);
 			glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
 			glBlitFramebuffer(0, 0, shown->width, shown->height, s_presentViewport.x,
@@ -3222,6 +3424,7 @@ void NativeRenderer_SetBlendMode(BlendMode blendMode)
 		NativeRenderer_EnableDepth(1); // as any opaque draw
 		s_previousBlendMode = BM_NONE;
 		glEnable(GL_BLEND);
+		glDisablei(GL_BLEND, 1); // the slit mask takes the last mark, never a blend of two
 		glBlendEquation(GL_FUNC_ADD);
 		glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
 		s_fontEdges = 1;
@@ -3243,6 +3446,7 @@ void NativeRenderer_SetBlendMode(BlendMode blendMode)
 		{
 			glBlendColor(0.25f, 0.25f, 0.25f, 0.5f);
 			glEnable(GL_BLEND);
+			glDisablei(GL_BLEND, 1); // the slit mask takes the last mark, never a blend of two
 		}
 
 		NativeRenderer_EnableDepth(0);
