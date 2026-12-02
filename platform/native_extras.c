@@ -158,10 +158,17 @@ static int s_demoSpot;
 static int s_demoSpotFrames;
 static const struct mesh_info *s_demoSpotMesh;
 
-static void NativeExtras_DemoFindSpots(const struct mesh_info *mesh)
+static void NativeExtras_DemoFindSpots(const struct mesh_info *mesh, const struct Driver *d)
 {
 	s_demoSpotMesh = mesh;
 	s_demoSpotCount = s_demoSpot = s_demoSpotFrames = 0;
+	// Spot 1: where the game set the kart down (left as it is, the hub's own start).
+	if (d != NULL)
+	{
+		s_demoSpots[s_demoSpotCount].x = (s16)(d->posCurr.x >> 8);
+		s_demoSpots[s_demoSpotCount].y = (s16)(d->posCurr.y >> 8);
+		s_demoSpots[s_demoSpotCount++].z = (s16)(d->posCurr.z >> 8);
+	}
 	for (int i = 0; (i < mesh->numQuadBlock) && (s_demoSpotCount < NATIVE_DEMO_SPOTS_MAX); i++)
 	{
 		const struct QuadBlock *q = &mesh->ptrQuadBlockArray[i];
@@ -186,25 +193,38 @@ static void NativeExtras_DemoFindSpots(const struct mesh_info *mesh)
 	}
 }
 
-// Sets the kart down on spot s_demoSpot facing quarter turn n, as the game respawns it after a fall.
+// Sets the kart down on spot s_demoSpot facing quarter turn n, as the game respawns it after a fall
+// (VehStuckProc_MaskGrab_Update: 0x80 above the ground, the ground found under it). Spot 1 stays as the game left it.
 static void NativeExtras_DemoPlace(struct GameTracker *gGT, int turn)
 {
 	struct Driver *d = gGT->drivers[0];
 	const SVec3 *p = &s_demoSpots[s_demoSpot];
+	const struct PushBuffer *pb = &gGT->pushBuffer[0];
+	const struct CameraDC *cDC = &gGT->cameraDC[0];
 
 	if ((d == NULL) || (s_demoSpotCount == 0))
 	{
 		return;
 	}
-	d->posCurr.x = p->x << 8;
-	d->posCurr.y = p->y << 8;
-	d->posCurr.z = p->z << 8;
-	d->rotCurr.y = (s16)((turn & 3) * ANG_HALF_PI);
-	VehBirth_TeleportSelf(d, 0, 0x80);
-	gGT->cameraDC[0].flags |= CAMERA_FLAG_DIRECTION_CHANGED;
+	if (s_demoSpot > 0)
+	{
+		d->posCurr.x = p->x << 8;
+		d->posCurr.y = (p->y + 0x80) << 8;
+		d->posCurr.z = p->z << 8;
+		d->rotCurr.y = (s16)((turn & 3) * ANG_HALF_PI);
+		d->lastValid = NULL;
+		VehBirth_TeleportSelf(d, 0, 0x80);
+		gGT->cameraDC[0].flags |= CAMERA_FLAG_DIRECTION_CHANGED;
+	}
 	if (turn == 0)
 	{
-		Platform_LogWarn("[CTR Native] demo hub spot %d/%d at %d %d %d\n", s_demoSpot + 1, s_demoSpotCount, p->x, p->y, p->z);
+		// ponytail: the kart, ground and camera each spot, while the hub tour is new; drop when it's proven.
+		Platform_LogWarn("[CTR Native] demo hub spot %d/%d at %d %d %d: kart %d %d %d ground %s, camera %d %d %d rot %d %d %d "
+		                 "follows %s over %s\n",
+		                 s_demoSpot + 1, s_demoSpotCount, p->x, p->y, p->z, (int)(d->posCurr.x >> 8), (int)(d->posCurr.y >> 8),
+		                 (int)(d->posCurr.z >> 8), (d->lastValid != NULL) ? "hit" : "MISSED", pb->pos.x, pb->pos.y, pb->pos.z,
+		                 pb->rot.x, pb->rot.y, pb->rot.z, (cDC->driverToFollow == d) ? "kart" : "OTHER",
+		                 (cDC->ptrQuadBlock != NULL) ? "ground" : "NOTHING");
 	}
 }
 
@@ -219,7 +239,7 @@ static int NativeExtras_DemoTour(struct GameTracker *gGT, int nextSpot)
 	}
 	if (mesh != s_demoSpotMesh)
 	{
-		NativeExtras_DemoFindSpots(mesh);
+		NativeExtras_DemoFindSpots(mesh, gGT->drivers[0]);
 		NativeExtras_DemoPlace(gGT, 0);
 		return 0;
 	}
