@@ -198,4 +198,47 @@ static inline int NativePrecise_GrowTexture(const float *ox, const float *oy, co
 	return 1;
 }
 
+// Two corners of a quad on one pixel (a near piece's points cut at the near plane, both pushed to the screen's
+// limit SX 1023 by the GTE) can take each other's point, which nothing on that pixel tells apart: the quad is
+// drawn crossed over, a bow tie, with a wedge of background beside it (beard 2026-12-02, N. Sanity Beach's near
+// road at fov 100 + true widescreen). Swapped back when that uncrosses it. Corners in outline order (as
+// NativePrecise_Grow); z (depth) goes with its point.
+static inline int NativePrecise_SegmentsCross(const float *x, const float *y, int a, int b, int c, int d)
+{
+	const float abc = (x[b] - x[a]) * (y[c] - y[a]) - (y[b] - y[a]) * (x[c] - x[a]);
+	const float abd = (x[b] - x[a]) * (y[d] - y[a]) - (y[b] - y[a]) * (x[d] - x[a]);
+	const float cda = (x[d] - x[c]) * (y[a] - y[c]) - (y[d] - y[c]) * (x[a] - x[c]);
+	const float cdb = (x[d] - x[c]) * (y[b] - y[c]) - (y[d] - y[c]) * (x[b] - x[c]);
+	return (abc * abd < 0.0f) && (cda * cdb < 0.0f);
+}
+
+static inline int NativePrecise_Crossed(const float *x, const float *y)
+{
+	return NativePrecise_SegmentsCross(x, y, 0, 1, 2, 3) || NativePrecise_SegmentsCross(x, y, 1, 2, 3, 0);
+}
+
+static inline void NativePrecise_Uncross(float *x, float *y, float *z, const s16 *sx, const s16 *sy)
+{
+	for (int i = 0; i < 4; i++)
+	{
+		for (int j = i + 1; j < 4; j++)
+		{
+			float t;
+			if ((sx[i] != sx[j]) || (sy[i] != sy[j]) || !NativePrecise_Crossed(x, y))
+			{
+				continue;
+			}
+			t = x[i], x[i] = x[j], x[j] = t;
+			t = y[i], y[i] = y[j], y[j] = t;
+			t = z[i], z[i] = z[j], z[j] = t;
+			if (NativePrecise_Crossed(x, y))
+			{
+				t = x[i], x[i] = x[j], x[j] = t;
+				t = y[i], y[i] = y[j], y[j] = t;
+				t = z[i], z[i] = z[j], z[j] = t;
+			}
+		}
+	}
+}
+
 #endif

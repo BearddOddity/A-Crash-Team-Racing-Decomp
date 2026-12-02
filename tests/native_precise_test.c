@@ -373,6 +373,25 @@ int main(void)
 		}
 	}
 
+	// A near road quad (N. Sanity Beach, beard 2026-12-02): its two near-plane corners both on SX 1023, SY 326,
+	// their points the wrong way round. Uncrossed; a quad already right, or with no shared pixel, is left alone.
+	{
+		const s16 sx[4] = {459, 683, 1023, 1023}, sy[4] = {192, 222, 326, 326};
+		float x[4] = {459.0f, 683.0f, 1050.38f, 1119.48f}, y[4] = {192.0f, 222.0f, 326.48f, 326.88f}, z[4] = {153.7f, 109.2f, 108.01f, 108.02f};
+		EXPECT(NativePrecise_Crossed(x, y));
+		NativePrecise_Uncross(x, y, z, sx, sy);
+		EXPECT(!NativePrecise_Crossed(x, y));
+		EXPECT(x[2] > 1119.0f && x[3] < 1051.0f && z[2] > 108.015f && z[3] < 108.015f);
+		NativePrecise_Uncross(x, y, z, sx, sy);
+		EXPECT(x[2] > 1119.0f && x[3] < 1051.0f);
+	}
+	{
+		const s16 sx[4] = {0, 10, 10, 0}, sy[4] = {0, 0, 10, 10};
+		float x[4] = {0, 10, 0, 10}, y[4] = {0, 0, 10, 10}, z[4] = {1, 2, 3, 4};
+		NativePrecise_Uncross(x, y, z, sx, sy);
+		EXPECT(x[2] < 1.0f && x[3] > 9.0f); // crossed, but no two corners share a pixel: not ours to change
+	}
+
 	if (s_failures == 0)
 	{
 		printf("native_precise: ok\n");

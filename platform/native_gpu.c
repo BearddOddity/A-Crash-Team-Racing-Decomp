@@ -408,6 +408,10 @@ internal void NativeGpu_Precise(GrVertex *vertex, VERTTYPE **p, int count)
 	{
 		return;
 	}
+	if (count == 4)
+	{
+		NativePrecise_Uncross(x, y, z, sx, sy);
+	}
 	for (int i = 0; i < count; i++)
 	{
 		vertex[i].fx = vertices ? x[i] + ofsX : (float)vertex[i].x;
