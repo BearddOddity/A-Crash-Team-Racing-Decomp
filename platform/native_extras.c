@@ -1,6 +1,7 @@
 #include "platform/native_extras.h"
 
 #include "platform/native_config.h"
+#include "platform/native_log.h"
 #include "platform/native_precise.h"
 #include "platform/native_renderer.h"
 #include "platform/native_track_vis.h"
@@ -100,12 +101,14 @@ void NativeExtras_DemoNow(void)
 // its tracks can be watched with nobody driving. Until a key is pressed (or --demo-loop) the demo is the game's
 // own. Pad buttons still leave it, as on the PS1; these keys are none of the pad's.
 #define NATIVE_DEMO_TRACKS        18 // DINGO_CANYON .. TURBO_TRACK: the race tracks, in the game's level order
+#define NATIVE_DEMO_HUBS          5  // GEM_STONE_VALLEY .. CITADEL_CITY: the adventure hubs, after the tracks
+#define NATIVE_DEMO_LEVELS        (NATIVE_DEMO_TRACKS + NATIVE_DEMO_HUBS)
 #define NATIVE_DEMO_RACERS        8  // the demo's own 8 racers (the first 8 characters)
 #define NATIVE_DEMO_END_FRAMES    CTR_SECONDS_TO_FRAMES(6)
 #define NATIVE_DEMO_MAX_FRAMES    CTR_SECONDS_TO_FRAMES(8 * 60) // ponytail: a race that never ends moves on after 8 minutes
 
 static int s_demoOn;      // playground on: no 60 second cut, the next track follows each race
-static int s_demoTrack = -1;
+static int s_demoTrack = -1; // 0 .. NATIVE_DEMO_LEVELS - 1: the tracks, then the hubs
 static int s_demoAction;
 static int s_demoFollow;  // the racer the camera follows (gGT->drivers index)
 static int s_demoFrames;
@@ -125,10 +128,117 @@ void NativeExtras_DemoAction(int action)
 // pointers in the next frame's texture cycling).
 static void NativeExtras_DemoLoad(int track)
 {
-	s_demoTrack = ((track % NATIVE_DEMO_TRACKS) + NATIVE_DEMO_TRACKS) % NATIVE_DEMO_TRACKS;
+	s_demoTrack = ((track % NATIVE_DEMO_LEVELS) + NATIVE_DEMO_LEVELS) % NATIVE_DEMO_LEVELS;
 	s_demoNext = 1;
 	// the demo's countdown runs out this frame (game/MAIN/MainMain.c)
 	GAME_TRACKER->demoCountdownTimer = 1;
+}
+
+static int NativeExtras_DemoLevel(void)
+{
+	return (s_demoTrack < NATIVE_DEMO_TRACKS) ? s_demoTrack : GEM_STONE_VALLEY + (s_demoTrack - NATIVE_DEMO_TRACKS);
+}
+
+static int NativeExtras_DemoIsHub(void)
+{
+	return s_demoTrack >= NATIVE_DEMO_TRACKS;
+}
+
+// A hub has no racing line for the AI to drive, so the playground's kart is set down on the hub's ground spot by
+// spot instead (one spot per NATIVE_DEMO_SPOT_SHIFT square of ground), turned a quarter round every
+// NATIVE_DEMO_TURN_FRAMES: the camera behind it looks all round, at the walls and everything past the road
+// (beard 2026-12-02, "you should be using demo mode"). TAB: the next spot. Each spot is logged for frame dumps.
+#define NATIVE_DEMO_SPOT_SHIFT  13 // 8192 units
+#define NATIVE_DEMO_SPOTS_MAX   256
+#define NATIVE_DEMO_TURN_FRAMES CTR_SECONDS_TO_FRAMES(1)
+
+static SVec3 s_demoSpots[NATIVE_DEMO_SPOTS_MAX];
+static int s_demoSpotCount;
+static int s_demoSpot;
+static int s_demoSpotFrames;
+static const struct mesh_info *s_demoSpotMesh;
+
+static void NativeExtras_DemoFindSpots(const struct mesh_info *mesh)
+{
+	s_demoSpotMesh = mesh;
+	s_demoSpotCount = s_demoSpot = s_demoSpotFrames = 0;
+	for (int i = 0; (i < mesh->numQuadBlock) && (s_demoSpotCount < NATIVE_DEMO_SPOTS_MAX); i++)
+	{
+		const struct QuadBlock *q = &mesh->ptrQuadBlockArray[i];
+		// the piece's middle point (corner grid 0 4 1 / 5 6 7 / 2 8 3) lies on its ground
+		const SVec3 *p = &mesh->ptrVertexArray[q->index[6]].pos;
+		int taken = 0;
+
+		if ((q->quadFlags & (QUADBLOCK_FLAG_GROUND | QUADBLOCK_FLAG_KILL_PLANE)) != QUADBLOCK_FLAG_GROUND)
+		{
+			continue;
+		}
+		// ponytail: O(pieces x spots), once per hub load
+		for (int j = 0; (j < s_demoSpotCount) && !taken; j++)
+		{
+			taken = ((s_demoSpots[j].x >> NATIVE_DEMO_SPOT_SHIFT) == (p->x >> NATIVE_DEMO_SPOT_SHIFT)) &&
+			        ((s_demoSpots[j].z >> NATIVE_DEMO_SPOT_SHIFT) == (p->z >> NATIVE_DEMO_SPOT_SHIFT));
+		}
+		if (!taken)
+		{
+			s_demoSpots[s_demoSpotCount++] = *p;
+		}
+	}
+}
+
+// Sets the kart down on spot s_demoSpot facing quarter turn n, as the game respawns it after a fall.
+static void NativeExtras_DemoPlace(struct GameTracker *gGT, int turn)
+{
+	struct Driver *d = gGT->drivers[0];
+	const SVec3 *p = &s_demoSpots[s_demoSpot];
+
+	if ((d == NULL) || (s_demoSpotCount == 0))
+	{
+		return;
+	}
+	d->posCurr.x = p->x << 8;
+	d->posCurr.y = p->y << 8;
+	d->posCurr.z = p->z << 8;
+	d->rotCurr.y = (s16)((turn & 3) * ANG_HALF_PI);
+	VehBirth_TeleportSelf(d, 0, 0x80);
+	gGT->cameraDC[0].flags |= CAMERA_FLAG_DIRECTION_CHANGED;
+	if (turn == 0)
+	{
+		Platform_LogWarn("[CTR Native] demo hub spot %d/%d at %d %d %d\n", s_demoSpot + 1, s_demoSpotCount, p->x, p->y, p->z);
+	}
+}
+
+// Once a frame in a hub: the next quarter turn, the next spot, and the next level after the last spot.
+static int NativeExtras_DemoTour(struct GameTracker *gGT, int nextSpot)
+{
+	const struct mesh_info *mesh = (gGT->level1 != NULL) ? gGT->level1->ptr_mesh_info : NULL;
+
+	if (mesh == NULL)
+	{
+		return 0;
+	}
+	if (mesh != s_demoSpotMesh)
+	{
+		NativeExtras_DemoFindSpots(mesh);
+		NativeExtras_DemoPlace(gGT, 0);
+		return 0;
+	}
+	s_demoSpotFrames++;
+	if (nextSpot || (s_demoSpotFrames >= 4 * NATIVE_DEMO_TURN_FRAMES))
+	{
+		s_demoSpotFrames = 0;
+		if (++s_demoSpot >= s_demoSpotCount)
+		{
+			s_demoSpotMesh = NULL;
+			return 1;
+		}
+		NativeExtras_DemoPlace(gGT, 0);
+	}
+	else if ((s_demoSpotFrames % NATIVE_DEMO_TURN_FRAMES) == 0)
+	{
+		NativeExtras_DemoPlace(gGT, s_demoSpotFrames / NATIVE_DEMO_TURN_FRAMES);
+	}
+	return 0;
 }
 
 s16 NativeExtras_DemoTrack(s16 levelID)
@@ -138,7 +248,7 @@ s16 NativeExtras_DemoTrack(s16 levelID)
 		return levelID;
 	}
 	s_demoOn |= g_nativeConfig.demoLoop;
-	if ((s_demoTrack < 0) && (g_nativeConfig.demoTrack >= 0) && (g_nativeConfig.demoTrack < NATIVE_DEMO_TRACKS))
+	if ((s_demoTrack < 0) && (g_nativeConfig.demoTrack >= 0) && (g_nativeConfig.demoTrack < NATIVE_DEMO_LEVELS))
 	{
 		s_demoTrack = g_nativeConfig.demoTrack;
 	}
@@ -147,7 +257,13 @@ s16 NativeExtras_DemoTrack(s16 levelID)
 		s_demoTrack = levelID;
 	}
 	s_demoFrames = s_demoEndFrames = s_demoFollow = 0;
-	return (s16)s_demoTrack;
+	s_demoSpotMesh = NULL;
+	if (NativeExtras_DemoIsHub())
+	{
+		// As adventure mode enters a hub (the level load adds ADVENTURE_ARENA and one player).
+		GAME_TRACKER->gameMode1 = (GAME_TRACKER->gameMode1 & ~ARCADE_MODE) | ADVENTURE_MODE;
+	}
+	return (s16)NativeExtras_DemoLevel();
 }
 
 void NativeExtras_DemoFrame(void)
@@ -157,7 +273,7 @@ void NativeExtras_DemoFrame(void)
 	int action = s_demoAction;
 	char line[64];
 
-	if (!g_nativeConfig.demo || (s_demoTrack < 0) || (gGT->levelID != s_demoTrack))
+	if (!g_nativeConfig.demo || (s_demoTrack < 0) || (gGT->levelID != NativeExtras_DemoLevel()))
 	{
 		return;
 	}
@@ -179,6 +295,10 @@ void NativeExtras_DemoFrame(void)
 		s_demoFrames = s_demoEndFrames = s_demoFollow = 0;
 		return;
 	case NATIVE_DEMO_NEXT_RACER:
+		if (NativeExtras_DemoIsHub())
+		{
+			break; // the next spot, below
+		}
 		for (int i = 1; i <= 8; i++)
 		{
 			int k = (s_demoFollow + i) & 7;
@@ -191,6 +311,10 @@ void NativeExtras_DemoFrame(void)
 		}
 		break;
 	case NATIVE_DEMO_CAMERA:
+		if (NativeExtras_DemoIsHub())
+		{
+			break; // no track-side cameras in a hub
+		}
 		// The demo's track-side cameras (the game's end-of-race ones) or the race's own chase camera.
 		if (cDC->flags & (CAMERA_FLAG_ARCADE_END_OF_RACE_REQUESTED | CAMERA_FLAG_ARCADE_END_OF_RACE_ACTIVE))
 		{
@@ -204,6 +328,12 @@ void NativeExtras_DemoFrame(void)
 		break;
 	}
 
+	if (NativeExtras_DemoIsHub() && NativeExtras_DemoTour(gGT, action == NATIVE_DEMO_NEXT_RACER) && s_demoOn)
+	{
+		NativeExtras_DemoLoad(s_demoTrack + 1);
+		s_demoFrames = s_demoEndFrames = s_demoFollow = 0;
+		return;
+	}
 	if (!s_demoOn)
 	{
 		return;
@@ -216,13 +346,21 @@ void NativeExtras_DemoFrame(void)
 	{
 		s_demoEndFrames++;
 	}
-	if ((s_demoEndFrames > NATIVE_DEMO_END_FRAMES) || (s_demoFrames > NATIVE_DEMO_MAX_FRAMES))
+	if ((s_demoEndFrames > NATIVE_DEMO_END_FRAMES) || ((s_demoFrames > NATIVE_DEMO_MAX_FRAMES) && !NativeExtras_DemoIsHub()))
 	{
 		NativeExtras_DemoLoad(s_demoTrack + 1);
 		s_demoFrames = s_demoEndFrames = s_demoFollow = 0;
 		return;
 	}
 
+	if (NativeExtras_DemoIsHub())
+	{
+		snprintf(line, sizeof(line), "%s %d/%d", GAME_LANGUAGE_STRINGS[LNG_GEM_STONE_VALLEY + (s_demoTrack - NATIVE_DEMO_TRACKS)], s_demoSpot + 1,
+		         s_demoSpotCount);
+		DecalFont_DrawLine(line, 0x100, 0xc0, FONT_SMALL, JUSTIFY_CENTER | ORANGE);
+		DecalFont_DrawLine("PGUP PGDN LEVEL  TAB NEXT SPOT", 0x100, 0xcc, FONT_SMALL, JUSTIFY_CENTER | ORANGE);
+		return;
+	}
 	snprintf(line, sizeof(line), "%s", GAME_LANGUAGE_STRINGS[LNG_DINGO_CANYON + s_demoTrack]);
 	DecalFont_DrawLine(line, 0x100, 0xc0, FONT_SMALL, JUSTIFY_CENTER | ORANGE);
 	DecalFont_DrawLine("PGUP PGDN TRACK  HOME RACERS  TAB FOLLOW  END CAMERA", 0x100, 0xcc, FONT_SMALL, JUSTIFY_CENTER | ORANGE);

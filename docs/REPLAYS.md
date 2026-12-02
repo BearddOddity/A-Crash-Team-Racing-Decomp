@@ -123,15 +123,19 @@ title screen for a moment, then the demo race, as the 60 second cut does. Pad bu
 
 | Key | Does |
 | --- | --- |
-| `Page Down` / `Page Up` | next / previous track (all 18, Turbo Track and Slide Coliseum too) |
+| `Page Down` / `Page Up` | next / previous track (all 18, Turbo Track and Slide Coliseum too), then the 5 adventure hubs |
 | `Home` | same track again, next line-up of racers |
-| `Tab` | camera follows the next racer |
+| `Tab` | camera follows the next racer (in a hub: the next spot) |
 | `End` | track-side cameras / chase camera |
 
 `--demo-loop` starts with the playground on; `--demo-track N` (0-17: Dingo Canyon, Dragon Mines, Blizzard Bluff,
 Crash Cove, Tiger Temple, Papu's Pyramid, Roo's Tubes, Hot Air Skyway, Sewer Speedway, Mystery Caves, Cortex
 Castle, N. Gin Labs, Polar Pass, Oxide Station, Coco Park, Tiny Arena, Slide Coliseum, Turbo Track) races there
-first. Replays do not record the keys: record the plain `--demo` for a replay to check against.
+first. 18-22 are the adventure hubs (Gem Stone Valley, N. Sanity Beach, The Lost Ruins, Glacier Park, Citadel
+City): no AI drives there, so the kart is set down on the hub's ground spot by spot (one per 8192-unit square) and
+turned a quarter round each second, the camera behind it looking all round; the log names each spot
+(`demo hub spot N/M at x y z`). With `--demo-loop` the next hub follows the last spot. Replays do not record the
+keys: record the plain `--demo` for a replay to check against.
 
 `--hidden` runs the game with no window and no sound, for tools that only read its frames, e.g. a RenderDoc
 pass over every track: `renderdoccmd capture -w ctr_native.exe --hidden --demo --demo-track N`.
