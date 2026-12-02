@@ -317,6 +317,12 @@ int main(void)
 			EXPECT(Inside(ax, ay, 0, 1, 2, ex, ey) && Inside(bx, by, 0, 1, 2, ex, ey));
 		}
 	}
+	// A sharp corner (20 degrees, a hill's peak against the sky) moves no further than 2 d, not out to a spike.
+	{
+		float gx[3] = {0, 100, 100}, gy[3] = {0, -18.2f, 18.2f};
+		NativePrecise_Grow(gx, gy, 3, 0.5f);
+		EXPECT(gx[0] < 0.0f && sqrtf((gx[0] * gx[0]) + (gy[0] * gy[0])) <= 1.0f + 0.001f);
+	}
 	// A quad drawn as a triangle (two corners on one spot): those two move together.
 	{
 		float gx[4] = {0, 10, 0, 0}, gy[4] = {0, 0, 10, 10};
