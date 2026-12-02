@@ -307,8 +307,13 @@ internal void NativeGpu_HudSquash(GrVertex *vertex, int count)
 // corner's texture coordinates move with it (NativeGpu_GrowTexture), so the texture stays where it was instead of
 // stretching, and patterns run straight on across a seam; the polygon reads only its own texels, so the strip past
 // its edge shows its edge texels, never the texture next to it in VRAM.
+// Only the track and the sky grow (beard 2026-12-02 "karts, racers, item boxes ... all assets fixed"): a kart,
+// a driver or a crate grown the same way got spiky fur, shards along its outline and saw-toothed wheels, and a
+// model has no neighbour to close a crack against. The OT walk notes each packet's render layer
+// (platform/native_layers.h); a polygon drawn outside that walk grows as before.
 #define NATIVE_GPU_GROW 0.5f
 static bool s_nativeGpuOpaque;
+static bool s_nativeGpuGrowLayer = true;
 static GrVertex *s_nativeGpuGrown; // the last polygon grown, until its texture coordinates are set
 static float s_nativeGpuGrownX[4], s_nativeGpuGrownY[4];
 
@@ -379,7 +384,7 @@ internal void NativeGpu_Precise(GrVertex *vertex, VERTTYPE **p, int count)
 {
 	const int vertices = g_nativeConfig.preciseVertices;
 	const int perspective = g_nativeConfig.perspectiveTextures;
-	const int grow = s_nativeGpuOpaque && NativeRenderer_UsesMainTarget();
+	const int grow = s_nativeGpuOpaque && s_nativeGpuGrowLayer && NativeRenderer_UsesMainTarget();
 	float ofsX, ofsY;
 	float x[4], y[4], z[4];
 	s16 sx[4], sy[4];
@@ -1306,6 +1311,7 @@ void ParsePrimitivesLinkedList(u32 *p, int singlePrimitive)
 	// setup single primitive flag (needed for AddSplits)
 	s_gpu.drawPrimMode = singlePrimitive;
 	s_gpu.hudOverlay = false;
+	s_nativeGpuGrowLayer = true;
 
 	if (singlePrimitive)
 	{
@@ -1342,6 +1348,8 @@ void ParsePrimitivesLinkedList(u32 *p, int singlePrimitive)
 			}
 			int layerFirstVertex = s_gpu.vertexIndex;
 			const u32 layerClearCount = s_gpuClearCount;
+			const int layer = NativeLayers_Of(basePacket, layersInUi);
+			s_nativeGpuGrowLayer = (layer == NATIVE_LAYER_TRACK) || (layer == NATIVE_LAYER_SKY);
 			if (tagLength > 0)
 			{
 				if (tagLength > 32)
@@ -1387,7 +1395,7 @@ void ParsePrimitivesLinkedList(u32 *p, int singlePrimitive)
 			}
 			if (layersActive && (s_gpu.vertexIndex > layerFirstVertex))
 			{
-				NativeLayers_Apply(NativeLayers_Of(basePacket, layersInUi), &s_gpu.vertexBuffer[layerFirstVertex], s_gpu.vertexIndex - layerFirstVertex);
+				NativeLayers_Apply(layer, &s_gpu.vertexBuffer[layerFirstVertex], s_gpu.vertexIndex - layerFirstVertex);
 			}
 
 			GPUDrawSplit *lastSplit = &s_gpu.splits[s_gpu.splitIndex];
