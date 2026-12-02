@@ -348,10 +348,9 @@ internal u32 NativeGte_PreciseFirst(u32 key)
 	return (s_nativeGtePreciseHeadFrame[slot] == s_nativeGtePreciseFrame) ? s_nativeGtePreciseHead[slot] : 0;
 }
 
-// viewX/Y/Z: the point in view space as the GTE's 44-bit sums hold it (4096 = one unit). exact: the view-space
-// point came from NativeGte_PreciseView, finer than the whole units the game handed the GTE, so its screen spot may
-// sit a pixel or two from the rounded one.
-internal void NativeGte_PreciseKeep(s64 viewX, s64 viewY, s64 viewZ, int exact)
+// viewX/Y/Z: the point in view space as the GTE's 44-bit sums hold it (4096 = one unit), or finer still from
+// NativeGte_PreciseView than the whole units the game handed the GTE.
+internal void NativeGte_PreciseKeep(s64 viewX, s64 viewY, s64 viewZ)
 {
 	const float h = (float)(u16)C2_H;
 	const float z = (float)viewZ / 4096.0f;
@@ -365,21 +364,21 @@ internal void NativeGte_PreciseKeep(s64 viewX, s64 viewY, s64 viewZ, int exact)
 	}
 	x = (float)C2_OFX / 65536.0f + ((float)viewX / 4096.0f) * h / z * ((float)g_nativeGteWideX / 65536.0f);
 	y = (float)C2_OFY / 65536.0f + ((float)viewY / 4096.0f) * h / z;
-	// A point the GTE clamped to the screen's limits (a near track piece's corner far off the side) is kept where
-	// the 3D puts it: left clamped, its polygon was drawn as the PS1 draws it, wobbling and apart from its
-	// neighbours. Too far out for a float to place well, or off its pixel otherwise: not kept.
+	// Is this the point the GTE just put on SX2, SY2? Its own whole-unit IR and SZ3 give that spot before rounding.
+	// The 3D's own spot (x, y) can sit several pixels from it towards the screen's edges (IR and SZ3 cut to whole
+	// units, widescreen), and is kept there: checked against x, y instead, a road corner at the screen's side was
+	// dropped and its polygon drawn the PS1 way, not grown, with a crack beside it (Coco Park and Slide Coliseum's
+	// near road, beard 2026-12-02). A point the GTE clamped to the screen's limits (a near track piece's corner far
+	// off the side) is kept where the 3D puts it too. Too far out for a float to place well: not kept.
 	{
 		const int clamped = (C2_SX2 == -0x400) || (C2_SX2 == 0x3ff) || (C2_SY2 == -0x400) || (C2_SY2 == 0x3ff);
-		const float slack = exact ? 4.0f : 0.0f;
-		if (clamped)
+		const float gx = (float)C2_OFX / 65536.0f + (float)C2_IR1 * h / (float)C2_SZ3 * ((float)g_nativeGteWideX / 65536.0f);
+		const float gy = (float)C2_OFY / 65536.0f + (float)C2_IR2 * h / (float)C2_SZ3;
+		if ((fabsf(x) > 16384.0f) || (fabsf(y) > 16384.0f))
 		{
-			if ((fabsf(x) > 16384.0f) || (fabsf(y) > 16384.0f))
-			{
-				return;
-			}
+			return;
 		}
-		else if ((x < (float)C2_SX2 - 1.0f - slack) || (x > (float)C2_SX2 + 2.0f + slack) || (y < (float)C2_SY2 - 1.0f - slack) ||
-		         (y > (float)C2_SY2 + 2.0f + slack))
+		if (!clamped && ((gx < (float)C2_SX2 - 1.0f) || (gx > (float)C2_SX2 + 2.0f) || (gy < (float)C2_SY2 - 1.0f) || (gy > (float)C2_SY2 + 2.0f)))
 		{
 			return;
 		}
@@ -643,11 +642,11 @@ internal int GTE_RotTransPers(int idx, int lm)
 		s64 exactX, exactY, exactZ;
 		if (NativeGte_PreciseView(idx, &exactX, &exactY, &exactZ))
 		{
-			NativeGte_PreciseKeep(exactX, exactY, exactZ, 1);
+			NativeGte_PreciseKeep(exactX, exactY, exactZ);
 		}
 		else
 		{
-			NativeGte_PreciseKeep(viewX, viewY, viewZ, 0);
+			NativeGte_PreciseKeep(viewX, viewY, viewZ);
 		}
 	}
 
@@ -682,16 +681,29 @@ int GTE_operator(int op)
 		C2_FLAG = 0;
 		// A polygon thinner than a pixel rounds to no area at all and the game drops it (the road far ahead,
 		// one row of the screen deep). Drawn where the 3D puts it, it covers part of a pixel: without it a
-		// crack shows there. Its side then comes from the points as the 3D put them.
-		if ((C2_MAC0 == 0) && g_nativeGtePrecise)
+		// crack shows there. Its side then comes from the points as the 3D put them. So does a thin polygon's
+		// whose rounding turned it over (Slide Coliseum's far road, beard 2026-12-02: specks of sky where the
+		// game dropped a sliver as facing away). Only a polygon small or thin enough for rounding to change its
+		// side is looked at (its area under a few pixels per pixel of outline).
+		if (g_nativeGtePrecise)
 		{
-			const s16 sx[3] = {(s16)C2_SX0, (s16)C2_SX1, (s16)C2_SX2};
-			const s16 sy[3] = {(s16)C2_SY0, (s16)C2_SY1, (s16)C2_SY2};
-			float x[3], y[3], z[3];
-			if (NativeGte_PreciseCorners(3, sx, sy, x, y, z) == 7)
+			const s32 mac0 = C2_MAC0;
+			const s32 outline = abs((s16)C2_SX1 - (s16)C2_SX0) + abs((s16)C2_SY1 - (s16)C2_SY0) + abs((s16)C2_SX2 - (s16)C2_SX1) +
+			                    abs((s16)C2_SY2 - (s16)C2_SY1) + abs((s16)C2_SX0 - (s16)C2_SX2) + abs((s16)C2_SY0 - (s16)C2_SY2);
+			if (abs(mac0) <= 8 * outline)
 			{
-				const float area = (x[0] * y[1]) + (x[1] * y[2]) + (x[2] * y[0]) - (x[0] * y[2]) - (x[1] * y[0]) - (x[2] * y[1]);
-				C2_MAC0 = (area > 0.0f) ? 1 : (area < 0.0f) ? -1 : 0;
+				const s16 sx[3] = {(s16)C2_SX0, (s16)C2_SX1, (s16)C2_SX2};
+				const s16 sy[3] = {(s16)C2_SY0, (s16)C2_SY1, (s16)C2_SY2};
+				float x[3], y[3], z[3];
+				if (NativeGte_PreciseCorners(3, sx, sy, x, y, z) == 7)
+				{
+					const float area = (x[0] * y[1]) + (x[1] * y[2]) + (x[2] * y[0]) - (x[0] * y[2]) - (x[1] * y[0]) - (x[2] * y[1]);
+					const s32 side = (area > 0.0f) ? 1 : (area < 0.0f) ? -1 : 0;
+					if ((side != 0) && ((mac0 == 0) || ((mac0 > 0) != (side > 0))))
+					{
+						C2_MAC0 = side;
+					}
+				}
 			}
 		}
 		return 1;

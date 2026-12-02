@@ -30,7 +30,9 @@ void NativeGte_PreciseFrameEnd(void);
 
 // Closing the track's cracks at more pixels than the PS1's (platform/native_gpu.c): a polygon's outline pushed out
 // by d (PS1 pixels) along each edge's outward normal, each corner where its two pushed edges meet (no further out
-// than 4 d at a sharp corner). Grown that way the polygon covers all of itself and d beyond every edge, so two
+// than 2 d at a corner sharper than 60 degrees: further, a hill's peak or a crate's corner against the sky grew a
+// spike, beard 2026-12-02; a sliver under 4 d across, the road at the horizon, goes out to 4 d, its sharp ends
+// pointing along the road under its neighbours, or a thin line of the verge showed between them). Grown that way the polygon covers all of itself and d beyond every edge, so two
 // polygons sharing an edge overlap however it slants. Corners come in order around the outline: a quad as
 // MakeVertexQuad lays it out (the PS1's 0, 1, 3, 2), not in the PS1's own order. Two corners on one spot (a quad
 // drawn as a triangle) move together. With no area to speak of (a sliver on one line) each corner moves d along
@@ -85,6 +87,15 @@ static inline void NativePrecise_Grow(float *x, float *y, int count, float d)
 	}
 	{
 		const float side = (area > 0.0f) ? 1.0f : -1.0f;
+		float longest = 0.0f, cap;
+		for (int j = 0; j < n; j++)
+		{
+			const int k = (j + 1) % n;
+			const float ex = ox[k] - ox[j], ey = oy[k] - oy[j];
+			longest = fmaxf(longest, (ex * ex) + (ey * ey));
+		}
+		// Twice the area over the longest edge: about how far across the polygon is (a triangle's height).
+		cap = (fabsf(area) < 4.0f * d * sqrtf(longest)) ? 4.0f * d : 2.0f * d;
 		for (int j = 0; j < n; j++)
 		{
 			const int prev = (j + n - 1) % n, next = (j + 1) % n;
@@ -104,7 +115,7 @@ static inline void NativePrecise_Grow(float *x, float *y, int count, float d)
 			sy /= sl;
 			{
 				const float c = (sx * n1x) + (sy * n1y); // cos of half the turn: the meeting point is d / c out
-				const float length = (c > 0.25f) ? d / c : 4.0f * d;
+				const float length = (c * cap > d) ? d / c : cap;
 				mx[j] = sx * length;
 				my[j] = sy * length;
 			}
