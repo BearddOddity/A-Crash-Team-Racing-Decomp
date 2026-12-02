@@ -117,4 +117,74 @@ static inline void NativePrecise_Grow(float *x, float *y, int count, float d)
 	}
 }
 
+// After NativePrecise_Grow: the texture coordinates (u, v) and depth (w; 0 = flat on the screen) each moved
+// corner has on the polygon's own mapping, so its texture stays where it was instead of stretching out to the new
+// outline and jogging where two pieces meet. ox, oy: the corners before growing; x, y: after. A corner reads the
+// mapping (1/w and u/w, v/w run straight across the screen) off the triangle it makes with its two neighbours on
+// the outline, which holds both edges it sits on. 0, with nothing changed, when a moved corner has no such
+// triangle or its depth would turn round.
+static inline int NativePrecise_GrowTexture(const float *ox, const float *oy, const float *x, const float *y, float *u, float *v, float *w,
+                                            int count)
+{
+	float nu[4], nv[4], nw[4];
+
+	for (int i = 0; i < count; i++)
+	{
+		const float dx = x[i] - ox[i], dy = y[i] - oy[i];
+		int j = (i + count - 1) % count, k = (i + 1) % count;
+		float det = ((ox[j] - ox[i]) * (oy[k] - oy[i])) - ((oy[j] - oy[i]) * (ox[k] - ox[i]));
+
+		nu[i] = u[i];
+		nv[i] = v[i];
+		nw[i] = w[i];
+		if ((dx == 0.0f) && (dy == 0.0f))
+		{
+			continue;
+		}
+		// Two of its corners on one spot (a quad drawn as a triangle): the widest triangle it makes instead.
+		for (int a = 0; (a < count) && (fabsf(det) < 0.02f); a++)
+		{
+			for (int b = a + 1; b < count; b++)
+			{
+				const float t = ((ox[a] - ox[i]) * (oy[b] - oy[i])) - ((oy[a] - oy[i]) * (ox[b] - ox[i]));
+				if ((a != i) && (b != i) && (fabsf(t) > fabsf(det)))
+				{
+					j = a;
+					k = b;
+					det = t;
+				}
+			}
+		}
+		if (fabsf(det) < 0.02f)
+		{
+			return 0;
+		}
+		{
+			const float e1x = ox[j] - ox[i], e1y = oy[j] - oy[i], e2x = ox[k] - ox[i], e2y = oy[k] - oy[i];
+			const float qi = (w[i] > 0.0f) ? 1.0f / w[i] : 1.0f, qj = (w[j] > 0.0f) ? 1.0f / w[j] : 1.0f, qk = (w[k] > 0.0f) ? 1.0f / w[k] : 1.0f;
+			const float fi[3] = {qi, u[i] * qi, v[i] * qi}, fj[3] = {qj, u[j] * qj, v[j] * qj}, fk[3] = {qk, u[k] * qk, v[k] * qk};
+			float f[3];
+			for (int c = 0; c < 3; c++)
+			{
+				const float d1 = fj[c] - fi[c], d2 = fk[c] - fi[c];
+				f[c] = fi[c] + ((((d1 * e2y) - (d2 * e1y)) * dx) + (((e1x * d2) - (e2x * d1)) * dy)) / det;
+			}
+			if (!(f[0] > 0.25f * qi))
+			{
+				return 0;
+			}
+			nu[i] = f[1] / f[0];
+			nv[i] = f[2] / f[0];
+			nw[i] = (w[i] > 0.0f) ? 1.0f / f[0] : w[i];
+		}
+	}
+	for (int i = 0; i < count; i++)
+	{
+		u[i] = nu[i];
+		v[i] = nv[i];
+		w[i] = nw[i];
+	}
+	return 1;
+}
+
 #endif

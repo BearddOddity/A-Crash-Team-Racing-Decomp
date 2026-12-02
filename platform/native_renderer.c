@@ -953,6 +953,7 @@ GLint u_psxTextureOutputStpLoc;
 #define GPU_SAMPLE_TEXTURE_4BIT_FUNC                                             \
 	"	// returns 16 bit colour\n"                                                \
 	"	vec2 samplePSX(vec2 tc) {\n"                                               \
+	"		tc = ownTexel(tc);\n"                                                    \
 	"		vec2 uv = (tc * vec2(0.25, 1.0) + v_page_clut.xy) * c_VRAMTexel;\n"       \
 	"		vec2 comp = VRAM(uv);\n"                                                  \
 	"		int index = int(fract(tc.x / 4.0 + 0.0001) * 4.0);\n"                     \
@@ -967,6 +968,7 @@ GLint u_psxTextureOutputStpLoc;
 #define GPU_SAMPLE_TEXTURE_8BIT_FUNC                                      \
 	"	// returns 16 bit colour\n"                                         \
 	"	vec2 samplePSX(vec2 tc) {\n"                                        \
+	"		tc = ownTexel(tc);\n"                                             \
 	"		vec2 uv = (tc * vec2(0.5, 1.0) + v_page_clut.xy) * c_VRAMTexel;\n" \
 	"		vec2 comp = VRAM(uv);\n"                                           \
 	"		vec2 clut_pos = v_page_clut.zw;\n"                                 \
@@ -977,14 +979,18 @@ GLint u_psxTextureOutputStpLoc;
 
 #define GPU_SAMPLE_TEXTURE_16BIT_FUNC                    \
 	"	vec2 samplePSX(vec2 tc) {\n"                       \
+	"		tc = ownTexel(tc);\n"                            \
 	"		vec2 uv = (tc + v_page_clut.xy) * c_VRAMTexel;\n" \
 	"		return VRAM(uv);\n"                               \
 	"	}\n"
 
+// A grown polygon (platform/native_gpu.c) reads only its own texels: the strip it covers past its edges shows its
+// edge texels, not the texture next to it in VRAM (also bilinear's neighbours at the edge).
 #define GPU_FETCH_VRAM_FUNC                                        \
 	"	const vec2 c_VRAMTexel = vec2(1.0 / 1024.0, 1.0 / 512.0);\n" \
 	"	uniform sampler2D s_texture;\n"                              \
-	"	vec2 VRAM(vec2 uv) { return texture2D(s_texture, uv).rg; }\n"
+	"	vec2 VRAM(vec2 uv) { return texture2D(s_texture, uv).rg; }\n" \
+	"	vec2 ownTexel(vec2 tc) { return clamp(tc, v_uvLimits.xy, v_uvLimits.zw + 0.999); }\n"
 
 #define GPU_STP_PASS_FUNC                                                                     \
 	"	float texelVisible(vec2 rg) { return float(rg.x + rg.y > 0.0); }\n"                     \
@@ -1082,7 +1088,8 @@ global_variable const char *gpu_shader_common = "	varying vec4 v_texcoord;\n"
                                                 "	varying vec4 v_color;\n"
                                                 "	noperspective varying vec4 v_page_clut;\n"
                                                 "	noperspective varying vec2 v_ditherCoord;\n"
-                                                "	noperspective varying float v_z;\n";
+                                                "	noperspective varying float v_z;\n"
+                                                "	flat varying vec4 v_uvLimits;\n";
 
 const char *gte_shader_4 = GPU_FRAGMENT_SAMPLE_SHADER(4);
 const char *gte_shader_8 = GPU_FRAGMENT_SAMPLE_SHADER(8);
@@ -1161,14 +1168,17 @@ const char *gte_shader_hd = "#ifdef VERTEX\n"
 	"	attribute vec4 a_position;\n"                                                                                \
 	"	attribute vec4 a_texcoord; // uv, color multiplier, dither\n"                                                \
 	"	attribute vec4 a_color;\n"                                                                                   \
-	"	attribute vec4 a_extra; // texcoord.xy ofs, unused.xy\n"                                                     \
+	"	attribute vec4 a_extra; // texcoord.xy ofs, uvClamp, unused\n"                                                    \
 	"	attribute vec3 a_precise; // xy before the GTE rounded them, depth\n"                                       \
+	"	attribute vec2 a_uvshift; // a grown corner's texcoord move\n"                                              \
+	"	attribute vec4 a_uvlimits; // a grown polygon's own texels, min.xy max.xy\n"                                \
 	"	uniform mat4 Projection;\n"                                                                                  \
 	"	const vec2 c_UVFudge = vec2(0.00025, 0.00025);\n"                                                            \
 	"	void main() {\n"                                                                                             \
 	"		v_ditherCoord = a_position.xy;\n"                                                                           \
 	"		v_texcoord = a_texcoord;\n"                                                                                 \
-	"		v_texcoord.xy += a_extra.xy * 0.5;\n"                                                                       \
+	"		v_texcoord.xy += a_extra.xy * 0.5 + a_uvshift;\n"                                                           \
+	"		v_uvLimits = (a_extra.z != 0.0) ? a_uvlimits : vec4(-1.0e4, -1.0e4, 1.0e4, 1.0e4);\n"                      \
 	"		v_color = a_color;\n"                                                                                       \
 	"		v_color.xyz *= a_texcoord.z;\n"                                                                             \
 	"		v_page_clut.x = fract(a_position.z / 16.0) * 1024.0;\n"                                                     \
@@ -1300,6 +1310,8 @@ internal ShaderID NativeRenderer_Shader_Compile(const char *source, bool isPsxSh
 	glBindAttribLocation(program, a_color, "a_color");
 	glBindAttribLocation(program, a_extra, "a_extra");
 	glBindAttribLocation(program, a_precise, "a_precise");
+	glBindAttribLocation(program, a_uvshift, "a_uvshift");
+	glBindAttribLocation(program, a_uvlimits, "a_uvlimits");
 
 	glLinkProgram(program);
 	if (NativeRenderer_Shader_CheckProgramStatus(program) == 0)
@@ -1627,12 +1639,16 @@ int NativeRenderer_InitialisePSX(void)
 			glEnableVertexAttribArray(a_color);
 			glEnableVertexAttribArray(a_extra);
 			glEnableVertexAttribArray(a_precise);
+			glEnableVertexAttribArray(a_uvshift);
+			glEnableVertexAttribArray(a_uvlimits);
 
 			glVertexAttribPointer(a_position, 4, GL_SHORT, GL_FALSE, sizeof(GrVertex), &((GrVertex *)NULL)->x);
 			glVertexAttribPointer(a_texcoord, 4, GL_UNSIGNED_BYTE, GL_FALSE, sizeof(GrVertex), &((GrVertex *)NULL)->u);
 			glVertexAttribPointer(a_color, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(GrVertex), &((GrVertex *)NULL)->r);
 			glVertexAttribPointer(a_extra, 4, GL_BYTE, GL_FALSE, sizeof(GrVertex), &((GrVertex *)NULL)->tcx);
 			glVertexAttribPointer(a_precise, 3, GL_FLOAT, GL_FALSE, sizeof(GrVertex), &((GrVertex *)NULL)->fx);
+			glVertexAttribPointer(a_uvshift, 2, GL_FLOAT, GL_FALSE, sizeof(GrVertex), &((GrVertex *)NULL)->du);
+			glVertexAttribPointer(a_uvlimits, 4, GL_UNSIGNED_BYTE, GL_FALSE, sizeof(GrVertex), &((GrVertex *)NULL)->uvMin);
 		}
 
 		glBindVertexArray(0);

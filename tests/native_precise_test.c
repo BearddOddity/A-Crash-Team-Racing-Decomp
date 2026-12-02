@@ -281,6 +281,41 @@ int main(void)
 		EXPECT(gx[1] > 10.0f && gy[2] > 10.0f);
 		EXPECT(gx[0] < 0.0f && gy[0] < 0.0f);
 	}
+	// A grown road piece keeps its texture where it was: each moved corner gets the texture coordinates and depth of
+	// the spot it moved to on the same 3D floor (x = -40 + u * 80/31, y = 50, z = 200 + v * 300/31, seen at 256).
+	{
+		const float cu[4] = {0, 31, 31, 0}, cv[4] = {0, 0, 31, 31};
+		float ox[4], oy[4], gx[4], gy[4], u[4], v[4], w[4];
+		for (int i = 0; i < 4; i++)
+		{
+			const float fx = -40.0f + cu[i] * 80.0f / 31.0f, fz = 200.0f + cv[i] * 300.0f / 31.0f;
+			ox[i] = gx[i] = 160.0f + 256.0f * fx / fz;
+			oy[i] = gy[i] = 120.0f + 256.0f * 50.0f / fz;
+			u[i] = cu[i];
+			v[i] = cv[i];
+			w[i] = fz;
+		}
+		NativePrecise_Grow(gx, gy, 4, 0.5f);
+		EXPECT(NativePrecise_GrowTexture(ox, oy, gx, gy, u, v, w, 4));
+		for (int i = 0; i < 4; i++)
+		{
+			const float fx = -40.0f + u[i] * 80.0f / 31.0f, fz = 200.0f + v[i] * 300.0f / 31.0f;
+			EXPECT(fabsf(160.0f + 256.0f * fx / fz - gx[i]) < 0.01f && fabsf(120.0f + 256.0f * 50.0f / fz - gy[i]) < 0.01f);
+			EXPECT(fabsf(w[i] - fz) < 0.05f);
+			EXPECT((u[i] < 0.0f || u[i] > 31.0f) && (v[i] < 0.0f || v[i] > 31.0f)); // past its texels: the shader clamps
+		}
+	}
+	// Flat on the screen (depth 0): the texture runs on straight across the screen; a quad drawn as a triangle too.
+	{
+		float ox[4] = {0, 20, 0, 0}, oy[4] = {0, 0, 10, 10}, gx[4] = {0, 20, 0, 0}, gy[4] = {0, 0, 10, 10};
+		float u[4] = {0, 40, 0, 0}, v[4] = {0, 0, 30, 30}, w[4] = {0, 0, 0, 0};
+		NativePrecise_Grow(gx, gy, 4, 0.5f);
+		EXPECT(NativePrecise_GrowTexture(ox, oy, gx, gy, u, v, w, 4));
+		for (int i = 0; i < 4; i++)
+		{
+			EXPECT(fabsf(u[i] - 2.0f * gx[i]) < 0.001f && fabsf(v[i] - 3.0f * gy[i]) < 0.001f && w[i] == 0.0f);
+		}
+	}
 
 	if (s_failures == 0)
 	{
