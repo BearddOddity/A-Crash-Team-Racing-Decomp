@@ -584,6 +584,10 @@ void NativeConfig_ApplyArgs(struct NativeConfig *config, int argc, char **argv)
 			config->demo = 1;
 			config->demoLoop = 1;
 		}
+		else if (strcmp(arg, "--hidden") == 0)
+		{
+			config->hidden = 1;
+		}
 		else if ((strcmp(arg, "--demo-track") == 0) && (next != NULL))
 		{
 			config->demo = 1;

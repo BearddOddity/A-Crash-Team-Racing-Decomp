@@ -224,7 +224,11 @@ internal int NativeRenderer_InitialiseGLContext(char *windowName, int fullscreen
 {
 	SDL_WindowFlags windowFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE;
 
-	if (fullscreen)
+	if (g_nativeConfig.hidden)
+	{
+		windowFlags |= SDL_WINDOW_HIDDEN;
+	}
+	else if (fullscreen)
 	{
 		windowFlags |= SDL_WINDOW_FULLSCREEN;
 	}

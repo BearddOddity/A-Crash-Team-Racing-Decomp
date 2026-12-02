@@ -75,6 +75,9 @@ struct NativeConfig
 	// first; -1 keeps the game's own pick. Command line only, never saved.
 	int demoLoop;
 	int demoTrack;
+	// --hidden: no window on the screen and no sound (SDL's dummy audio driver), for tools that run the game and
+	// read its frames (RenderDoc captures, frame dumps). Command line only, never saved.
+	int hidden;
 
 	// Camera (Display tab). The race camera's horizontal field of view in degrees for one player, the PS1's
 	// 90 by default (split screen views scale with it), and its distance behind the kart in percent.
