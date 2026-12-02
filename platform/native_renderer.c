@@ -1028,6 +1028,9 @@ GLint u_psxTextureOutputStpLoc;
 // semi-transparent rim. A wheel's edge is a ring of semi-transparent texels (the PS1's own soft edge), drawn as grey
 // blobs one texel big when blown up to HD; now its inside and outside edges are curves. Straight edges stay where
 // they are. Never half visible where all 4 around are transparent, so the colour always has a texel to come from.
+// 3D polygons only (v_threeD: corners from the GTE, a_precise): the HUD's track map, icons and menus keep their
+// pixel-art edges (beard 2026-12-02, "i don't like the smoothing of the track maps").
+// ponytail: tells 3D from 2D by a_precise, so with no-wobble's precise corners off nothing is smoothed.
 #define GPU_SMOOTH_EDGE_FUNC \
 	"	vec2 smoothEdge(vec2 P) {\n" \
 	"		vec2 c = floor(P + 0.5);\n" \
@@ -1072,7 +1075,7 @@ GLint u_psxTextureOutputStpLoc;
 	    "		vec4 s = v * vec4(stpWeight(C11), stpWeight(C21), stpWeight(C12), stpWeight(C22));\n" \
 	    "		vec4 n = v - s;\n" \
 	    "		vec4 k = v;\n" \
-	    "		if((bilinearFilter > 1) && (any(notEqual(v, v.xxxx)) || any(notEqual(s, s.xxxx)))) {\n" \
+	    "		if((bilinearFilter > 1) && (v_threeD > 0.5) && (any(notEqual(v, v.xxxx)) || any(notEqual(s, s.xxxx)))) {\n" \
 	    "			vec2 sm = smoothEdge(P);\n" \
 	    "			bool core = sm.y >= 0.5;\n" \
 	    "			bool ring = !core && (sm.x >= 0.5);\n" \
@@ -1110,7 +1113,8 @@ global_variable const char *gpu_shader_common = "	varying vec4 v_texcoord;\n"
                                                 "	noperspective varying vec4 v_page_clut;\n"
                                                 "	noperspective varying vec2 v_ditherCoord;\n"
                                                 "	noperspective varying float v_z;\n"
-                                                "	flat varying vec4 v_uvLimits;\n";
+                                                "	flat varying vec4 v_uvLimits;\n"
+                                                "	flat varying float v_threeD;\n";
 
 const char *gte_shader_4 = GPU_FRAGMENT_SAMPLE_SHADER(4);
 const char *gte_shader_8 = GPU_FRAGMENT_SAMPLE_SHADER(8);
@@ -1200,6 +1204,7 @@ const char *gte_shader_hd = "#ifdef VERTEX\n"
 	"		v_texcoord = a_texcoord;\n"                                                                                 \
 	"		v_texcoord.xy += a_extra.xy * 0.5 + a_uvshift;\n"                                                           \
 	"		v_uvLimits = (a_extra.z != 0.0) ? a_uvlimits : vec4(-1.0e4, -1.0e4, 1.0e4, 1.0e4);\n"                      \
+	"		v_threeD = (a_precise.z != 0.0) ? 1.0 : 0.0;\n"                                                            \
 	"		v_color = a_color;\n"                                                                                       \
 	"		v_color.xyz *= a_texcoord.z;\n"                                                                             \
 	"		v_page_clut.x = fract(a_position.z / 16.0) * 1024.0;\n"                                                     \
