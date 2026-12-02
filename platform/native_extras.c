@@ -389,6 +389,17 @@ int NativeExtras_FrustumWidth(const struct PushBuffer *pb, int width)
 	return (int)(((s64)width << 16) / scale);
 }
 
+int NativeExtras_NearWindow(int extent)
+{
+	double scale = 65536.0 / (double)g_nativeGteWideX;
+
+	if (g_nativeConfig.fov != NATIVE_CONFIG_FOV_DEFAULT)
+	{
+		scale *= tan((double)g_nativeConfig.fov * 0.5 * 3.14159265358979323846 / 180.0);
+	}
+	return (scale > 1.0) ? (int)((double)extent * scale + 0.5) : extent;
+}
+
 void NativeExtras_PreciseFrameEnd(void)
 {
 	NativeGte_PreciseFrameEnd();

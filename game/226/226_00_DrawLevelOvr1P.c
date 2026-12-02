@@ -2357,7 +2357,12 @@ static int DrawLevelOvr1P_SourceInsideClipRecordWindow(const struct DrawLevelOvr
 
 	// NOTE(aalhendi): Retail 0x800a4f38/0x800a3640 use the sign bit of these
 	// extent checks ANDed together; negative means the source point is inside.
+#ifdef CTR_NATIVE
+	// PC only: a box as much bigger as the view is wider than the PS1's (platform/native_extras.h).
+	u32 insideBits = (u32)(x - NativeExtras_NearWindow(0x100)) & (u32)(y - NativeExtras_NearWindow(0x180)) & (u32)(z - NativeExtras_NearWindow(0x100));
+#else
 	u32 insideBits = (u32)(x - 0x100) & (u32)(y - 0x180) & (u32)(z - 0x100);
+#endif
 	return (s32)insideBits < 0;
 }
 
