@@ -245,6 +245,10 @@ void Platform_Init(const char *title, int width, int height)
 
 	Platform_Log("[CTR Native] Initialising platform\n");
 
+	if (g_nativeConfig.hidden)
+	{
+		SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
+	}
 	if (SDL_Init(SDL_INIT_VIDEO) == 0)
 	{
 		Platform_LogError("[CTR Native] Failed to initialise SDL\n");

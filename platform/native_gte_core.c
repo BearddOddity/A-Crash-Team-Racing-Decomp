@@ -9,6 +9,7 @@
 #include <psx/libgte.h>
 #include "platform/native_precise.h"
 
+#include <math.h>
 #include <string.h>
 
 GTERegisters gteRegs;
@@ -347,8 +348,10 @@ internal u32 NativeGte_PreciseFirst(u32 key)
 	return (s_nativeGtePreciseHeadFrame[slot] == s_nativeGtePreciseFrame) ? s_nativeGtePreciseHead[slot] : 0;
 }
 
-// viewX/Y/Z: the point in view space as the GTE's 44-bit sums hold it (4096 = one unit).
-internal void NativeGte_PreciseKeep(s64 viewX, s64 viewY, s64 viewZ)
+// viewX/Y/Z: the point in view space as the GTE's 44-bit sums hold it (4096 = one unit). exact: the view-space
+// point came from NativeGte_PreciseView, finer than the whole units the game handed the GTE, so its screen spot may
+// sit a pixel or two from the rounded one.
+internal void NativeGte_PreciseKeep(s64 viewX, s64 viewY, s64 viewZ, int exact)
 {
 	const float h = (float)(u16)C2_H;
 	const float z = (float)viewZ / 4096.0f;
@@ -362,10 +365,24 @@ internal void NativeGte_PreciseKeep(s64 viewX, s64 viewY, s64 viewZ)
 	}
 	x = (float)C2_OFX / 65536.0f + ((float)viewX / 4096.0f) * h / z * ((float)g_nativeGteWideX / 65536.0f);
 	y = (float)C2_OFY / 65536.0f + ((float)viewY / 4096.0f) * h / z;
-	// A point the GTE clamped to the screen's limits keeps the clamp.
-	if ((x < (float)C2_SX2 - 1.0f) || (x > (float)C2_SX2 + 2.0f) || (y < (float)C2_SY2 - 1.0f) || (y > (float)C2_SY2 + 2.0f))
+	// A point the GTE clamped to the screen's limits (a near track piece's corner far off the side) is kept where
+	// the 3D puts it: left clamped, its polygon was drawn as the PS1 draws it, wobbling and apart from its
+	// neighbours. Too far out for a float to place well, or off its pixel otherwise: not kept.
 	{
-		return;
+		const int clamped = (C2_SX2 == -0x400) || (C2_SX2 == 0x3ff) || (C2_SY2 == -0x400) || (C2_SY2 == 0x3ff);
+		const float slack = exact ? 4.0f : 0.0f;
+		if (clamped)
+		{
+			if ((fabsf(x) > 16384.0f) || (fabsf(y) > 16384.0f))
+			{
+				return;
+			}
+		}
+		else if ((x < (float)C2_SX2 - 1.0f - slack) || (x > (float)C2_SX2 + 2.0f + slack) || (y < (float)C2_SY2 - 1.0f - slack) ||
+		         (y > (float)C2_SY2 + 2.0f + slack))
+		{
+			return;
+		}
 	}
 	if (s_nativeGtePreciseCount >= NATIVE_GTE_PRECISE_POINTS)
 	{
@@ -534,12 +551,67 @@ u32 NativeGte_PreciseOverflow(void)
 	return s_nativeGtePreciseOverflow;
 }
 
+// Near track pieces (DrawLevelOvr's clip records) go to view space through MVMVA (LLV0BK: the view matrix loaded
+// as the light matrix), are stored in whole units, then put on the screen by RTPS with no rotation and no
+// translation. The whole units cost up to a unit: near the eye over a pixel, so those pieces still wobbled and
+// stood apart from the same corner drawn by its far neighbour. While points are kept, each MVMVA (sf 1) result is
+// remembered under its whole-unit value with the 44-bit sums it came from; such an RTPS of that same value keeps
+// the sums instead. Newest wins a slot.
+#define NATIVE_GTE_VIEW_SLOTS 4096u
+
+typedef struct
+{
+	s16 ir[3];
+	u32 frame;
+	s64 sum[3];
+} NativeGteViewPoint;
+
+static NativeGteViewPoint s_nativeGteView[NATIVE_GTE_VIEW_SLOTS];
+
+internal u32 NativeGte_ViewSlot(s16 a, s16 b, s16 c)
+{
+	return (((u32)(u16)a * 0x9E3779B1u) ^ ((u32)(u16)b * 0x85EBCA77u) ^ ((u32)(u16)c * 0xC2B2AE3Du)) >> 20;
+}
+
+internal void NativeGte_ViewRemember(s64 sumX, s64 sumY, s64 sumZ)
+{
+	NativeGteViewPoint *p = &s_nativeGteView[NativeGte_ViewSlot((s16)C2_IR1, (s16)C2_IR2, (s16)C2_IR3)];
+	p->ir[0] = (s16)C2_IR1;
+	p->ir[1] = (s16)C2_IR2;
+	p->ir[2] = (s16)C2_IR3;
+	p->frame = s_nativeGtePreciseFrame;
+	p->sum[0] = sumX;
+	p->sum[1] = sumY;
+	p->sum[2] = sumZ;
+}
+
+// RTPS/RTPT of corner idx with no rotation and no translation, of a value an MVMVA made this frame: its sums.
+internal int NativeGte_PreciseView(int idx, s64 *viewX, s64 *viewY, s64 *viewZ)
+{
+	const s16 vx = (s16)VX(idx), vy = (s16)VY(idx), vz = (s16)VZ(idx);
+	if ((C2_R11 != 4096) || (C2_R22 != 4096) || (C2_R33 != 4096) || (C2_R12 != 0) || (C2_R13 != 0) || (C2_R21 != 0) || (C2_R23 != 0) ||
+	    (C2_R31 != 0) || (C2_R32 != 0) || (C2_TRX != 0) || (C2_TRY != 0) || (C2_TRZ != 0))
+	{
+		return 0;
+	}
+	const NativeGteViewPoint *p = &s_nativeGteView[NativeGte_ViewSlot(vx, vy, vz)];
+	if ((p->frame != s_nativeGtePreciseFrame) || (p->ir[0] != vx) || (p->ir[1] != vy) || (p->ir[2] != vz))
+	{
+		return 0;
+	}
+	*viewX = p->sum[0];
+	*viewY = p->sum[1];
+	*viewZ = p->sum[2];
+	return 1;
+}
+
 void NativeGte_PreciseFrameEnd(void)
 {
 	s_nativeGtePreciseCount = 0;
 	if (++s_nativeGtePreciseFrame == 0)
 	{
 		memset(s_nativeGtePreciseHeadFrame, 0, sizeof(s_nativeGtePreciseHeadFrame));
+		memset(s_nativeGteView, 0, sizeof(s_nativeGteView));
 		s_nativeGtePreciseFrame = 1;
 	}
 }
@@ -568,7 +640,15 @@ internal int GTE_RotTransPers(int idx, int lm)
 	C2_SY2 = Lm_G2(F((s64)C2_OFY + ((s64)C2_IR2 * h_over_sz3)) >> 16);
 	if (g_nativeGtePrecise)
 	{
-		NativeGte_PreciseKeep(viewX, viewY, viewZ);
+		s64 exactX, exactY, exactZ;
+		if (NativeGte_PreciseView(idx, &exactX, &exactY, &exactZ))
+		{
+			NativeGte_PreciseKeep(exactX, exactY, exactZ, 1);
+		}
+		else
+		{
+			NativeGte_PreciseKeep(viewX, viewY, viewZ, 0);
+		}
 	}
 
 	return h_over_sz3;
@@ -676,10 +756,22 @@ int GTE_operator(int op)
 			break;
 
 		default:
-			C2_MAC1 = A1(/*int44*/ (s64)((s64)CV1(cv) * 4096) + (MX11(mx) * VX(v)) + (MX12(mx) * VY(v)) + (MX13(mx) * VZ(v)));
-			C2_MAC2 = A2(/*int44*/ (s64)((s64)CV2(cv) * 4096) + (MX21(mx) * VX(v)) + (MX22(mx) * VY(v)) + (MX23(mx) * VZ(v)));
-			C2_MAC3 = A3(/*int44*/ (s64)((s64)CV3(cv) * 4096) + (MX31(mx) * VX(v)) + (MX32(mx) * VY(v)) + (MX33(mx) * VZ(v)));
-			break;
+		{
+			const s64 sumX = (s64)((s64)CV1(cv) * 4096) + (MX11(mx) * VX(v)) + (MX12(mx) * VY(v)) + (MX13(mx) * VZ(v));
+			const s64 sumY = (s64)((s64)CV2(cv) * 4096) + (MX21(mx) * VX(v)) + (MX22(mx) * VY(v)) + (MX23(mx) * VZ(v));
+			const s64 sumZ = (s64)((s64)CV3(cv) * 4096) + (MX31(mx) * VX(v)) + (MX32(mx) * VY(v)) + (MX33(mx) * VZ(v));
+			C2_MAC1 = A1(/*int44*/ sumX);
+			C2_MAC2 = A2(/*int44*/ sumY);
+			C2_MAC3 = A3(/*int44*/ sumZ);
+			C2_IR1 = Lm_B1(C2_MAC1, lm);
+			C2_IR2 = Lm_B2(C2_MAC2, lm);
+			C2_IR3 = Lm_B3(C2_MAC3, lm);
+			if (g_nativeGtePrecise && m_sf)
+			{
+				NativeGte_ViewRemember(sumX, sumY, sumZ);
+			}
+			return 1;
+		}
 		}
 
 		C2_IR1 = Lm_B1(C2_MAC1, lm);

@@ -41,6 +41,15 @@ static void Point(int x, int y, int z)
 	GTE_operator(RTPS);
 }
 
+// Inside or on the triangle (a, b, c), either winding.
+static int Inside(const float *x, const float *y, int a, int b, int c, float px, float py)
+{
+	const float d1 = (px - x[b]) * (y[a] - y[b]) - (x[a] - x[b]) * (py - y[b]);
+	const float d2 = (px - x[c]) * (y[b] - y[c]) - (x[b] - x[c]) * (py - y[c]);
+	const float d3 = (px - x[a]) * (y[c] - y[a]) - (x[c] - x[a]) * (py - y[a]);
+	return !(((d1 < 0) || (d2 < 0) || (d3 < 0)) && ((d1 > 0) || (d2 > 0) || (d3 > 0)));
+}
+
 int main(void)
 {
 	float x, y, z;
@@ -182,6 +191,81 @@ int main(void)
 	Point(-100, -50, 0); // -25.6, -12.8
 	EXPECT(NativeGte_PreciseLookup(C2_SX2, C2_SY2, &x, &y, &z));
 	EXPECT(fabsf(x + 25.6f) < 0.01f && fabsf(y + 12.8f) < 0.01f);
+
+	// A near track piece: MVMVA (LLV0BK) puts it in view space, the game keeps whole units, RTPS with no rotation
+	// or translation puts it on the screen. The kept point is where the MVMVA's sums put it, not the whole units.
+	NativeGte_PreciseFrameEnd();
+	Camera(0);
+	C2_R11 = C2_R22 = C2_R33 = 4096;
+	C2_L11 = 4096 + 2048; // x * 1.5
+	C2_L22 = 4096;
+	C2_L33 = 4096;
+	C2_RBK = 0;
+	C2_GBK = 0;
+	C2_BBK = 1000;
+	C2_VX0 = 101; // 151.5 in view space: 151 in whole units
+	C2_VY0 = 50;
+	C2_VZ0 = 0;
+	GTE_operator(0x04A2012); // LLV0BK
+	EXPECT(C2_IR1 == 151 && C2_IR2 == 50 && C2_IR3 == 1000);
+	C2_VX0 = (s16)C2_IR1;
+	C2_VY0 = (s16)C2_IR2;
+	C2_VZ0 = (s16)C2_IR3;
+	GTE_operator(RTPS); // 160 + 151 * 0.256 = 198.656 rounded 198; exact 160 + 151.5 * 0.256 = 198.784
+	EXPECT(C2_SX2 == 198);
+	EXPECT(NativeGte_PreciseLookup(198, 132, &x, &y, &z));
+	EXPECT(fabsf(x - 198.784f) < 0.01f && fabsf(y - 132.8f) < 0.01f);
+	NativeGte_PreciseFrameEnd();
+
+	// A corner the GTE clamped to the screen's edge (a near piece's corner far off the side) is kept where the 3D
+	// puts it.
+	Camera(300);
+	Point(2000, 0, 0); // 160 + 2000 * 256 / 300 = 1866.7: clamped to 1023
+	EXPECT(C2_SX2 == 1023);
+	EXPECT(NativeGte_PreciseLookup(1023, 120, &x, &y, &z));
+	EXPECT(fabsf(x - 1866.67f) < 0.5f);
+	NativeGte_PreciseFrameEnd();
+
+	// Growing: a square grows d past each side.
+	{
+		float gx[4] = {0, 10, 0, 10}, gy[4] = {0, 0, 10, 10};
+		NativePrecise_Grow(gx, gy, 4, 0.5f);
+		EXPECT(fabsf(gx[0] + 0.5f) < 0.001f && fabsf(gy[0] + 0.5f) < 0.001f);
+		EXPECT(fabsf(gx[3] - 10.5f) < 0.001f && fabsf(gy[3] - 10.5f) < 0.001f);
+	}
+	// Two triangles sharing a slanted edge both cover a strip past it, so they overlap all along it.
+	{
+		float ax[3] = {0, 10, 2}, ay[3] = {0, 3, -8};  // below the edge (0,0)-(10,3)
+		float bx[3] = {10, 0, 3}, by[3] = {3, 0, 9};   // above it
+		NativePrecise_Grow(ax, ay, 3, 0.5f);
+		NativePrecise_Grow(bx, by, 3, 0.5f);
+		for (int k = 0; k <= 10; k++)
+		{
+			const float t = (float)k / 10.0f, ex = 10.0f * t, ey = 3.0f * t;
+			const float nx = -3.0f / 10.44f * 0.3f, ny = 10.0f / 10.44f * 0.3f; // 0.3 toward the upper side
+			EXPECT(Inside(ax, ay, 0, 1, 2, ex + nx, ey + ny));
+			EXPECT(Inside(bx, by, 0, 1, 2, ex - nx, ey - ny));
+		}
+	}
+	// Grown along x and y on their own (the old way), these two left their shared corner (0, 0) uncovered.
+	{
+		float ax[3] = {0, 5, -9}, ay[3] = {0, -3, -17};
+		float bx[3] = {5, 0, 7.5f}, by[3] = {-3, 0, -0.25f};
+		NativePrecise_Grow(ax, ay, 3, 0.5f);
+		NativePrecise_Grow(bx, by, 3, 0.5f);
+		for (int k = 0; k <= 10; k++)
+		{
+			const float ex = 0.5f * (float)k, ey = -0.3f * (float)k;
+			EXPECT(Inside(ax, ay, 0, 1, 2, ex, ey) && Inside(bx, by, 0, 1, 2, ex, ey));
+		}
+	}
+	// A quad drawn as a triangle (two corners on one spot): those two move together.
+	{
+		float gx[4] = {0, 10, 0, 0}, gy[4] = {0, 0, 10, 10};
+		NativePrecise_Grow(gx, gy, 4, 0.5f);
+		EXPECT(gx[2] == gx[3] && gy[2] == gy[3]);
+		EXPECT(gx[0] < 0.0f && gy[0] < 0.0f);
+	}
 
 	if (s_failures == 0)
 	{

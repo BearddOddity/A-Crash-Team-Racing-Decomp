@@ -133,6 +133,9 @@ Crash Cove, Tiger Temple, Papu's Pyramid, Roo's Tubes, Hot Air Skyway, Sewer Spe
 Castle, N. Gin Labs, Polar Pass, Oxide Station, Coco Park, Tiny Arena, Slide Coliseum, Turbo Track) races there
 first. Replays do not record the keys: record the plain `--demo` for a replay to check against.
 
+`--hidden` runs the game with no window and no sound, for tools that only read its frames, e.g. a RenderDoc
+pass over every track: `renderdoccmd capture -w ctr_native.exe --hidden --demo --demo-track N`.
+
 Results land in `debug/visual-check`: `report.txt`, and `frame-NNNNNN-marked.png` with the differing blocks in
 magenta. `F12` in a game dumps the next frame the same way (`debug/frames`). To see what was drawn at a marked spot:
 
