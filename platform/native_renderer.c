@@ -1020,27 +1020,31 @@ GLint u_psxTextureOutputStpLoc;
 	"		return color;\n"                                           \
 	"	}\n"
 
-// Bilinear (texture_filter) on a cut-out (a wheel, a leaf, a fence: its transparent texels): the colour is the visible
+// Bilinear (texture_filter) on a cut-out (a wheel, a leaf, a fence: its transparent texels): the colour is the drawn
 // texels' only, so the edge isn't darkened by the transparent black beside it. At more pixels than the PS1's
-// (bilinearFilter 2) the outline is smoothed too (beard 2026-12-02, "smooth the bumpy wheel edges in HD"): where
-// the 4 texels around disagree, a texel is drawn where the 3 x 3 texels around it, weighed by a quadratic B-spline,
-// are half visible or more. Straight edges stay where they are; the texels' steps round off into curves. Never
-// half visible where all 4 around are transparent, so the colour always has a visible texel.
-#define GPU_SMOOTH_EDGE_FUNC                                                              \
-	"	float smoothEdge(vec2 P) {\n"                                                       \
-	"		vec2 c = floor(P + 0.5);\n"                                                      \
-	"		vec2 t = P - c;\n"                                                               \
-	"		vec2 w[3];\n"                                                                    \
-	"		w[0] = 0.5 * (0.5 - t) * (0.5 - t);\n"                                           \
-	"		w[1] = 0.75 - t * t;\n"                                                          \
-	"		w[2] = 0.5 * (0.5 + t) * (0.5 + t);\n"                                           \
-	"		float m = 0.0;\n"                                                                \
-	"		for(int j = 0; j < 3; j++) {\n"                                                  \
-	"			for(int i = 0; i < 3; i++) {\n"                                                \
-	"				m += w[i].x * w[j].y * texelVisible(samplePSX(c + vec2(float(i - 1), float(j - 1))));\n" \
-	"			}\n"                                                                           \
-	"		}\n"                                                                             \
-	"		return m;\n"                                                                     \
+// (bilinearFilter 2) the outline is smoothed too (beard 2026-12-02, "smooth the bumpy wheel edges in HD"). Where
+// the 4 texels around disagree, the 3 x 3 texels around, weighed by a quadratic B-spline, decide: x = how visible,
+// y = how visible and not semi-transparent (STP). y half or more: the solid part; else x half or more: the
+// semi-transparent rim. A wheel's edge is a ring of semi-transparent texels (the PS1's own soft edge), drawn as grey
+// blobs one texel big when blown up to HD; now its inside and outside edges are curves. Straight edges stay where
+// they are. Never half visible where all 4 around are transparent, so the colour always has a texel to come from.
+#define GPU_SMOOTH_EDGE_FUNC \
+	"	vec2 smoothEdge(vec2 P) {\n" \
+	"		vec2 c = floor(P + 0.5);\n" \
+	"		vec2 t = P - c;\n" \
+	"		vec2 w[3];\n" \
+	"		w[0] = 0.5 * (0.5 - t) * (0.5 - t);\n" \
+	"		w[1] = 0.75 - t * t;\n" \
+	"		w[2] = 0.5 * (0.5 + t) * (0.5 + t);\n" \
+	"		vec2 m = vec2(0.0);\n" \
+	"		for(int j = 0; j < 3; j++) {\n" \
+	"			for(int i = 0; i < 3; i++) {\n" \
+	"				vec2 rg = samplePSX(c + vec2(float(i - 1), float(j - 1)));\n" \
+	"				float v = texelVisible(rg);\n" \
+	"				m += w[i].x * w[j].y * vec2(v, v - v * stpWeight(rg));\n" \
+	"			}\n" \
+	"		}\n" \
+	"		return m;\n" \
 	"	}\n"
 
 #define GPU_ARRAY_FUNC "	float _idx2(vec2 array, int idx) { return array[idx]; }\n"
@@ -1057,44 +1061,33 @@ GLint u_psxTextureOutputStpLoc;
 	    "	float sampledStp = 0.0;\n"                                                                                                                  \
 	    "	const vec2 c_LUTTexel = vec2(1.0 / 256.0, 1.0 / 256.0);\n"                                                                                  \
 	    "	vec4 lut(vec2 rg) { return texture2D(s_rgLut, rg - c_LUTTexel * 0.0001); }\n" GPU_STP_PASS_FUNC GPU_SMOOTH_EDGE_FUNC "	vec4 bilinearTextureSample(vec2 P) {\n" \
-	    "		vec2 frac = fract(P);\n"                                                                                                                   \
-	    "		vec2 pixel = floor(P);\n"                                                                                                                  \
-	    "		vec2 C11 = samplePSX(pixel);\n"                                                                                                            \
-	    "		vec2 C21 = samplePSX(pixel + vec2(1.0, 0.0));\n"                                                                                           \
-	    "		vec2 C12 = samplePSX(pixel + vec2(0.0, 1.0));\n"                                                                                           \
-	    "		vec2 C22 = samplePSX(pixel + vec2(1.0, 1.0));\n"                                                                                           \
-	    "		float v11 = texelVisible(C11);\n"                                                                                                          \
-	    "		float v21 = texelVisible(C21);\n"                                                                                                          \
-	    "		float v12 = texelVisible(C12);\n"                                                                                                          \
-	    "		float v22 = texelVisible(C22);\n"                                                                                                          \
-	    "		float s11 = v11 * stpWeight(C11);\n"                                                                                                       \
-	    "		float s21 = v21 * stpWeight(C21);\n"                                                                                                       \
-	    "		float s12 = v12 * stpWeight(C12);\n"                                                                                                       \
-	    "		float s22 = v22 * stpWeight(C22);\n"                                                                                                       \
-	    "		float n11 = v11 - s11;\n"                                                                                                                  \
-	    "		float n21 = v21 - s21;\n"                                                                                                                  \
-	    "		float n12 = v12 - s12;\n"                                                                                                                  \
-	    "		float n22 = v22 - s22;\n"                                                                                                                  \
-	    "		float ax1 = mix(v11, v21, frac.x);\n"                                                                                                      \
-	    "		float ax2 = mix(v12, v22, frac.x);\n"                                                                                                      \
-	    "		float axm = mix(ax1, ax2, frac.y);\n"                                                                                                      \
-	    "		float cover = axm;\n"                                                                                                                      \
-	    "		if((bilinearFilter > 1) && (axm > 0.0) && (axm < 1.0)) { axm = smoothEdge(P); }\n"                                                         \
-	    "		float sx1 = mix(s11, s21, frac.x);\n"                                                                                                      \
-	    "		float sx2 = mix(s12, s22, frac.x);\n"                                                                                                      \
-	    "		float stp = mix(sx1, sx2, frac.y);\n"                                                                                                      \
-	    "		float nx1 = mix(n11, n21, frac.x);\n"                                                                                                      \
-	    "		float nx2 = mix(n12, n22, frac.x);\n"                                                                                                      \
-	    "		float nonStp = mix(nx1, nx2, frac.y);\n"                                                                                                   \
-	    "		vec2 rg = mix(mix(C11, C21, frac.x), mix(C12, C22, frac.x), frac.y);\n"                                                                    \
-	    "		sampledStp = stp;\n"                                                                                                                       \
-	    "		if(discardForSemiTransPass(axm, stp, nonStp)) { discard; }\n"                                                                              \
-	    "		vec4 x1 = mix(lut(C11) * v11, lut(C21) * v21, frac.x);\n"                                                                                  \
-	    "		vec4 x2 = mix(lut(C12) * v12, lut(C22) * v22, frac.x);\n"                                                                                  \
-	    "		vec4 t = mix(x1, x2, frac.y) / max(cover, 0.0001);\n"                                                                                                     \
-	    "		t.w = 1.0 - t.w;\n"                                                                                                                        \
-	    "		return t;\n"                                                                                                                               \
-	    "	}\n"                                                                                                                                        \
+	    "		vec2 frac = fract(P);\n" \
+	    "		vec2 pixel = floor(P);\n" \
+	    "		vec2 C11 = samplePSX(pixel);\n" \
+	    "		vec2 C21 = samplePSX(pixel + vec2(1.0, 0.0));\n" \
+	    "		vec2 C12 = samplePSX(pixel + vec2(0.0, 1.0));\n" \
+	    "		vec2 C22 = samplePSX(pixel + vec2(1.0, 1.0));\n" \
+	    "		vec4 b = vec4((1.0 - frac.x) * (1.0 - frac.y), frac.x * (1.0 - frac.y), (1.0 - frac.x) * frac.y, frac.x * frac.y);\n" \
+	    "		vec4 v = vec4(texelVisible(C11), texelVisible(C21), texelVisible(C12), texelVisible(C22));\n" \
+	    "		vec4 s = v * vec4(stpWeight(C11), stpWeight(C21), stpWeight(C12), stpWeight(C22));\n" \
+	    "		vec4 n = v - s;\n" \
+	    "		vec4 k = v;\n" \
+	    "		if((bilinearFilter > 1) && (any(notEqual(v, v.xxxx)) || any(notEqual(s, s.xxxx)))) {\n" \
+	    "			vec2 sm = smoothEdge(P);\n" \
+	    "			bool core = sm.y >= 0.5;\n" \
+	    "			bool ring = !core && (sm.x >= 0.5);\n" \
+	    "			if(!(core || ring) || ((psxSemiTransPass == 1) && !core) || ((psxSemiTransPass == 2) && !ring)) { discard; }\n" \
+	    "			sampledStp = ring ? 1.0 : 0.0;\n" \
+	    "			if(psxSemiTransPass != 0) { k = ring ? s : n; }\n" \
+	    "		} else {\n" \
+	    "			sampledStp = dot(b, s);\n" \
+	    "			if(discardForSemiTransPass(dot(b, v), sampledStp, dot(b, n))) { discard; }\n" \
+	    "		}\n" \
+	    "		if(dot(b, k) <= 0.0) { k = v; }\n" \
+	    "		vec4 t = (lut(C11) * (b.x * k.x) + lut(C21) * (b.y * k.y) + lut(C12) * (b.z * k.z) + lut(C22) * (b.w * k.w)) / max(dot(b, k), 0.0001);\n" \
+	    "		t.w = 1.0 - t.w;\n" \
+	    "		return t;\n" \
+	    "	}\n" \
 	    "	vec4 nearestTextureSample(vec2 P) {\n"                                                                                                      \
 	    "		vec2 rg = samplePSX(P);\n"                                                                                                                 \
 	    "		float visible = texelVisible(rg);\n"                                                                                                       \
