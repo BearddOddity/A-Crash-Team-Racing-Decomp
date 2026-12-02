@@ -301,36 +301,85 @@ internal void NativeGpu_HudSquash(GrVertex *vertex, int count)
 // Gaps in the track (beard 2026-12-01): a far track piece is one quad, its nearer neighbour four, so the
 // neighbour's edge has a point midway that the far one's hasn't; the edges don't quite meet. Under a pixel on the
 // PS1, so hidden; drawn at a higher internal resolution the sky shows through as a thin line. With more pixels
-// than the PS1's, each opaque 3D polygon (every corner from the GTE) grows this much (PS1 pixels) from its middle,
-// so neighbours overlap. Its texture coordinates stay, so nothing is sampled from beyond its texture.
+// than the PS1's, each opaque 3D polygon grows this much (PS1 pixels) out from each edge, so neighbours overlap.
+// Also a polygon with a corner the GTE table lost (two points on one pixel): that corner grows from where it is. Its texture coordinates stay, so nothing is sampled from beyond its texture.
 #define NATIVE_GPU_GROW 0.5f
 static bool s_nativeGpuOpaque;
 
+// Each edge moves out along its own normal (not each corner away from the middle): a long thin polygon, as the track
+// is seen low and far, grows across its width too. A very sharp corner's push is capped at 2x so it can't spike.
 internal void NativeGpu_Grow(GrVertex *vertex, int count)
 {
+	// Corners in order round the edge: MakeVertexQuad's callers already hand a PS1 quad's 0 1 2 3 over as 0 1 3 2.
+	float px[4], py[4], nx[4], ny[4];
+	float area = 0.0f;
+
+	for (int i = 0; i < count; i++)
+	{
+		GrVertex *v = &vertex[i];
+		if (v->fw == 0.0f)
+		{
+			v->fx = (float)v->x;
+			v->fy = (float)v->y;
+			v->fw = -1.0f;
+		}
+		px[i] = v->fx;
+		py[i] = v->fy;
+	}
+	for (int i = 0; i < count; i++)
+	{
+		const int j = (i + 1) % count;
+		area += px[i] * py[j] - px[j] * py[i];
+	}
+	if (fabsf(area) < 0.0001f)
+	{
+		return;
+	}
+	// nx/ny[i]: the outward normal of the edge from corner i to the next.
+	for (int i = 0; i < count; i++)
+	{
+		const int j = (i + 1) % count;
+		const float dx = px[j] - px[i], dy = py[j] - py[i];
+		const float length = sqrtf(dx * dx + dy * dy);
+		if (length < 0.0001f)
+		{
+			nx[i] = ny[i] = 0.0f;
+			continue;
+		}
+		nx[i] = ((area > 0.0f) ? dy : -dy) / length;
+		ny[i] = ((area > 0.0f) ? -dx : dx) / length;
+	}
 	float cx = 0.0f, cy = 0.0f;
 	for (int i = 0; i < count; i++)
 	{
-		if (vertex[i].fw == 0.0f)
-		{
-			vertex[i].fx = (float)vertex[i].x;
-			vertex[i].fy = (float)vertex[i].y;
-			vertex[i].fw = -1.0f;
-		}
-		cx += vertex[i].fx;
-		cy += vertex[i].fy;
+		cx += px[i] / (float)count;
+		cy += py[i] / (float)count;
 	}
-	cx /= (float)count;
-	cy /= (float)count;
 	for (int i = 0; i < count; i++)
 	{
-		const float dx = vertex[i].fx - cx, dy = vertex[i].fy - cy;
-		const float length = sqrtf(dx * dx + dy * dy);
-		if (length > 0.001f)
+		const int prev = (i + count - 1) % count;
+		float mx = nx[prev] + nx[i], my = ny[prev] + ny[i];
+		const float dot = nx[prev] * nx[i] + ny[prev] * ny[i];
+		// Where both edges, each moved out NATIVE_GPU_GROW, meet: m / (1 + dot). A sharp corner (a sliver's tip)
+		// goes out 2x along its bisector instead, so it still grows and can't spike.
+		float push = sqrtf(mx * mx + my * my) / (1.0f + dot) * NATIVE_GPU_GROW;
+		if ((dot <= -0.75f) || (push > 2.0f * NATIVE_GPU_GROW))
 		{
-			vertex[i].fx += dx * (NATIVE_GPU_GROW / length);
-			vertex[i].fy += dy * (NATIVE_GPU_GROW / length);
+			if ((mx * mx + my * my) < 0.01f)
+			{
+				mx = px[i] - cx;
+				my = py[i] - cy;
+			}
+			const float length = sqrtf(mx * mx + my * my);
+			push = (length > 0.0001f) ? 2.0f * NATIVE_GPU_GROW / length : 0.0f;
 		}
+		else
+		{
+			push = NATIVE_GPU_GROW / (1.0f + dot);
+		}
+		GrVertex *v = &vertex[i];
+		v->fx += mx * push;
+		v->fy += my * push;
 	}
 }
 
@@ -366,7 +415,7 @@ internal void NativeGpu_Precise(GrVertex *vertex, VERTTYPE **p, int count)
 			vertex[i].fw = z[i];
 		}
 	}
-	if (grow && all)
+	if (grow)
 	{
 		NativeGpu_Grow(vertex, count);
 	}
