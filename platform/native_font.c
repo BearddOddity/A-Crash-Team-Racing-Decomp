@@ -75,7 +75,7 @@ static int s_nativeFontLastGuided;
 #define NATIVE_FONT_RIM 0.08f // the guide font's black rim, at most this share of the font's height (its icons')
 #endif
 #ifndef NATIVE_FONT_WIDEST
-#define NATIVE_FONT_WIDEST 1.6f // how much wider than the guide font draws a letter it may be stretched
+#define NATIVE_FONT_WIDEST 2.0f // how much wider than the guide font draws a letter it may be stretched
 #endif
 static float s_nativeFontKept = 1.0f; // the share of the fill's width the guide's glyph took (narrower to keep its shape)
 
@@ -1185,12 +1185,8 @@ static int NativeFont_TracedLine(int c, float fx0, float fy0, float fx1, float f
 		return 0;
 	}
 	// The disc's '<' is a left arrow (Crash-a-Like's points right: mirrored) and its '>' a flat bar (Crash-a-Like's
-	// is an arrow: the disc's own shape instead).
-	if (c == '>')
-	{
-		return 0;
-	}
-	t = &s_nativeFontTraced[c - NATIVE_FONT_FIRST];
+	// is an arrow: its '-' instead, a rounded bar).
+	t = &s_nativeFontTraced[(c == '>' ? '-' : c) - NATIVE_FONT_FIRST];
 	if ((t->contours == 0) || (t->x1 <= t->x0) || (t->y1 <= t->y0))
 	{
 		return 0;
