@@ -3,6 +3,7 @@
 #include "platform/native_config.h"
 #include "platform/native_precise.h"
 #include "platform/native_renderer.h"
+#include "platform/native_track_vis.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -393,4 +394,17 @@ void NativeExtras_PreciseFrameEnd(void)
 	NativeGte_PreciseFrameEnd();
 	// The GTE's points are kept for the GPU also when they close the track's gaps (native_gpu.c's NativeGpu_Grow).
 	g_nativeGtePrecise = g_nativeConfig.preciseVertices || g_nativeConfig.perspectiveTextures || NativeRenderer_UsesMainTarget();
+}
+
+int NativeExtras_TrackPieceFills(const struct mesh_info *mesh, const struct QuadBlock *block, const int *visFaceList)
+{
+	static NativeTrackVis vis;
+
+	// Only at more pixels than the PS1's: the PS1's picture keeps the level's own holes.
+	if ((mesh == NULL) || (visFaceList == NULL) || !NativeRenderer_UsesMainTarget() ||
+	    !NativeTrackVis_For(&vis, mesh->ptrQuadBlockArray, mesh->ptrVertexArray, mesh->numQuadBlock))
+	{
+		return 0;
+	}
+	return NativeTrackVis_Fills(&vis, (int)(block - mesh->ptrQuadBlockArray), visFaceList);
 }

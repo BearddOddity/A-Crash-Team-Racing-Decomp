@@ -1,5 +1,9 @@
 #include <common.h>
 
+#ifdef CTR_NATIVE
+#include <platform/native_extras.h>
+#endif
+
 struct DrawLevelOvr1PFaceSelector
 {
 	u32 selector;
@@ -8020,6 +8024,21 @@ static int Ovr226_800a0f34_ConsumeFullDynamicVisibilityBit(void)
 	return (s32)shifted < 0;
 }
 
+// The piece's visibility bit, read in the loop's order. Native: a piece hidden between shown pieces shows too
+// (platform/native_extras.h, beard 2026-12-02).
+static int DrawLevelOvr1P_PieceShown(struct mesh_info *mesh, struct QuadBlock *block, const int *visFaceList)
+{
+	int shown = Ovr226_800a0f34_ConsumeFullDynamicVisibilityBit();
+#ifdef CTR_NATIVE
+	shown = shown || NativeExtras_TrackPieceFills(mesh, block, visFaceList);
+#else
+	(void)mesh;
+	(void)block;
+	(void)visFaceList;
+#endif
+	return shown;
+}
+
 static int Ovr226_800a0ef4_DrawFullDynamicBspList(struct VisMemBspListNode *slot, struct PushBuffer *pb, struct mesh_info *mesh, struct PrimMem *primMem,
                                                   const int *visFaceList)
 {
@@ -8044,7 +8063,7 @@ static int Ovr226_800a0ef4_DrawFullDynamicBspList(struct VisMemBspListNode *slot
 				return 0;
 			}
 
-			if (Ovr226_800a0f34_ConsumeFullDynamicVisibilityBit())
+			if (DrawLevelOvr1P_PieceShown(mesh, block, visFaceList))
 			{
 				if (!Ovr226_800a0f78_EmitFullDynamicQuadBlock(pb, primMem, block, vertices))
 				{
@@ -8148,7 +8167,7 @@ static int DrawLevelOvr1P_DrawSplitGroundListABspList(struct VisMemBspListNode *
 				return 0;
 			}
 
-			if (Ovr226_800a0f34_ConsumeFullDynamicVisibilityBit())
+			if (DrawLevelOvr1P_PieceShown(mesh, block, visFaceList))
 			{
 				if (!DrawLevelOvr1P_EmitSplitGroundListAQuadBlock(pb, primMem, mesh, block))
 				{
@@ -8404,7 +8423,7 @@ static int DrawLevelOvr1P_DrawBspListQuadBlocks(struct VisMemBspListNode *slot, 
 				return 0;
 			}
 
-			if (Ovr226_800a0f34_ConsumeFullDynamicVisibilityBit())
+			if (DrawLevelOvr1P_PieceShown(mesh, block, visFaceList))
 			{
 				if (!DrawLevelOvr1P_EmitBspListQuadBlock(pb, primMem, mesh, block, role))
 				{

@@ -274,6 +274,17 @@ if(BUILD_TESTING)
     ctr_native_sanitize(ctr_native_precise_test)
     add_test(NAME ctr_native_precise COMMAND $<TARGET_FILE:ctr_native_precise_test>)
 
+    add_executable(ctr_native_track_vis_test tests/native_track_vis_test.c)
+    set_target_properties(ctr_native_track_vis_test PROPERTIES
+        C_STANDARD 17
+        C_STANDARD_REQUIRED ON
+        C_EXTENSIONS OFF
+    )
+    target_include_directories(ctr_native_track_vis_test PRIVATE ${CMAKE_SOURCE_DIR}/include)
+    target_compile_definitions(ctr_native_track_vis_test PRIVATE CTR_NATIVE)
+    ctr_native_sanitize(ctr_native_track_vis_test)
+    add_test(NAME ctr_native_track_vis COMMAND $<TARGET_FILE:ctr_native_track_vis_test>)
+
     add_executable(ctr_prim_arena_test tests/prim_arena_test.c)
     set_target_properties(ctr_prim_arena_test PROPERTIES
         C_STANDARD 17

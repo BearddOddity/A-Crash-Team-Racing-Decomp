@@ -54,6 +54,12 @@ int NativeExtras_FrustumWidth(const struct PushBuffer *pb, int width);
 // again, kept only while the launcher's precise_vertices or perspective_textures is on.
 void NativeExtras_PreciseFrameEnd(void);
 
+// Track pieces the level's visibility data hides between pieces it shows (native_track_vis.h): 1 when the draw
+// loops (game/226/226_00_DrawLevelOvr1P.c) draw this hidden piece too, a crack up Tiny Arena's banked wall closed.
+struct mesh_info;
+struct QuadBlock;
+int NativeExtras_TrackPieceFills(const struct mesh_info *mesh, const struct QuadBlock *block, const int *visFaceList);
+
 // The HUD laid out for the screen's shape. With true widescreen each HUD element the game draws between
 // NativeHud_Begin(x) and NativeHud_End() is drawn narrower by the 4:3 picture's stretch about its own x (its
 // place on the HUD), so it keeps its shape and its corner. Nested calls count as the outer one.
