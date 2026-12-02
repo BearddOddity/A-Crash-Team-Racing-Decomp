@@ -226,12 +226,26 @@ int main(void)
 	EXPECT(fabsf(x - 1866.67f) < 0.5f);
 	NativeGte_PreciseFrameEnd();
 
-	// Growing: a square grows d past each side.
+	// Growing: a square grows d past each side. A quad's corners come around its outline, as MakeVertexQuad lays
+	// them out (the PS1's 0, 1, 3, 2).
 	{
-		float gx[4] = {0, 10, 0, 10}, gy[4] = {0, 0, 10, 10};
+		float gx[4] = {0, 10, 10, 0}, gy[4] = {0, 0, 10, 10};
 		NativePrecise_Grow(gx, gy, 4, 0.5f);
 		EXPECT(fabsf(gx[0] + 0.5f) < 0.001f && fabsf(gy[0] + 0.5f) < 0.001f);
-		EXPECT(fabsf(gx[3] - 10.5f) < 0.001f && fabsf(gy[3] - 10.5f) < 0.001f);
+		EXPECT(fabsf(gx[2] - 10.5f) < 0.001f && fabsf(gy[2] - 10.5f) < 0.001f);
+	}
+	// A road piece seen in perspective (narrow far edge): every corner moves out, none in. Laid out the PS1's way
+	// round, its top corners went 1.4 in and opened a gap along the top edge.
+	{
+		const float qx[4] = {0, 10, 12, -2}, qy[4] = {0, 0, 10, 10};
+		float gx[4] = {0, 10, 12, -2}, gy[4] = {0, 0, 10, 10};
+		NativePrecise_Grow(gx, gy, 4, 0.5f);
+		for (int i = 0; i < 4; i++)
+		{
+			EXPECT(Inside(gx, gy, 0, 1, 2, qx[i], qy[i]) || Inside(gx, gy, 0, 2, 3, qx[i], qy[i]));
+			EXPECT(!Inside(qx, qy, 0, 1, 2, gx[i], gy[i]) && !Inside(qx, qy, 0, 2, 3, gx[i], gy[i]));
+		}
+		EXPECT(gy[0] < 0.0f && gy[1] < 0.0f);
 	}
 	// Two triangles sharing a slanted edge both cover a strip past it, so they overlap all along it.
 	{
@@ -264,6 +278,7 @@ int main(void)
 		float gx[4] = {0, 10, 0, 0}, gy[4] = {0, 0, 10, 10};
 		NativePrecise_Grow(gx, gy, 4, 0.5f);
 		EXPECT(gx[2] == gx[3] && gy[2] == gy[3]);
+		EXPECT(gx[1] > 10.0f && gy[2] > 10.0f);
 		EXPECT(gx[0] < 0.0f && gy[0] < 0.0f);
 	}
 

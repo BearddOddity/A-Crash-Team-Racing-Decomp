@@ -31,19 +31,18 @@ void NativeGte_PreciseFrameEnd(void);
 // Closing the track's cracks at more pixels than the PS1's (platform/native_gpu.c): a polygon's outline pushed out
 // by d (PS1 pixels) along each edge's outward normal, each corner where its two pushed edges meet (no further out
 // than 4 d at a sharp corner). Grown that way the polygon covers all of itself and d beyond every edge, so two
-// polygons sharing an edge overlap however it slants. A quad's corners are 0, 1, 3, 2 around (the GPU's two
-// triangles 0 1 2 and 1 2 3); two corners on one spot (a quad drawn as a triangle) move together. With no area
-// to speak of (a sliver on one line) each corner moves d along x and y away from the middle.
+// polygons sharing an edge overlap however it slants. Corners come in order around the outline: a quad as
+// MakeVertexQuad lays it out (the PS1's 0, 1, 3, 2), not in the PS1's own order. Two corners on one spot (a quad
+// drawn as a triangle) move together. With no area to speak of (a sliver on one line) each corner moves d along
+// x and y away from the middle.
 static inline void NativePrecise_Grow(float *x, float *y, int count, float d)
 {
-	static const int quadOrder[4] = {0, 1, 3, 2};
 	float ox[4], oy[4], mx[4], my[4];
 	int map[4], n = 0;
 	float area = 0.0f;
 
-	for (int k = 0; k < count; k++)
+	for (int i = 0; i < count; i++)
 	{
-		const int i = (count == 4) ? quadOrder[k] : k;
 		int same = -1;
 		for (int j = 0; j < n; j++)
 		{
