@@ -1020,6 +1020,29 @@ GLint u_psxTextureOutputStpLoc;
 	"		return color;\n"                                           \
 	"	}\n"
 
+// Bilinear (texture_filter) on a cut-out (a wheel, a leaf, a fence: its transparent texels): the colour is the visible
+// texels' only, so the edge isn't darkened by the transparent black beside it. At more pixels than the PS1's
+// (bilinearFilter 2) the outline is smoothed too (beard 2026-12-02, "smooth the bumpy wheel edges in HD"): where
+// the 4 texels around disagree, a texel is drawn where the 3 x 3 texels around it, weighed by a quadratic B-spline,
+// are half visible or more. Straight edges stay where they are; the texels' steps round off into curves. Never
+// half visible where all 4 around are transparent, so the colour always has a visible texel.
+#define GPU_SMOOTH_EDGE_FUNC                                                              \
+	"	float smoothEdge(vec2 P) {\n"                                                       \
+	"		vec2 c = floor(P + 0.5);\n"                                                      \
+	"		vec2 t = P - c;\n"                                                               \
+	"		vec2 w[3];\n"                                                                    \
+	"		w[0] = 0.5 * (0.5 - t) * (0.5 - t);\n"                                           \
+	"		w[1] = 0.75 - t * t;\n"                                                          \
+	"		w[2] = 0.5 * (0.5 + t) * (0.5 + t);\n"                                           \
+	"		float m = 0.0;\n"                                                                \
+	"		for(int j = 0; j < 3; j++) {\n"                                                  \
+	"			for(int i = 0; i < 3; i++) {\n"                                                \
+	"				m += w[i].x * w[j].y * texelVisible(samplePSX(c + vec2(float(i - 1), float(j - 1))));\n" \
+	"			}\n"                                                                           \
+	"		}\n"                                                                             \
+	"		return m;\n"                                                                     \
+	"	}\n"
+
 #define GPU_ARRAY_FUNC "	float _idx2(vec2 array, int idx) { return array[idx]; }\n"
 
 #define GPU_FRAGMENT_SAMPLE_SHADER(bit)                                                                                                               \
@@ -1033,7 +1056,7 @@ GLint u_psxTextureOutputStpLoc;
 	    "	uniform int psxTextureOutputStp;\n"                                                                                                         \
 	    "	float sampledStp = 0.0;\n"                                                                                                                  \
 	    "	const vec2 c_LUTTexel = vec2(1.0 / 256.0, 1.0 / 256.0);\n"                                                                                  \
-	    "	vec4 lut(vec2 rg) { return texture2D(s_rgLut, rg - c_LUTTexel * 0.0001); }\n" GPU_STP_PASS_FUNC "	vec4 bilinearTextureSample(vec2 P) {\n" \
+	    "	vec4 lut(vec2 rg) { return texture2D(s_rgLut, rg - c_LUTTexel * 0.0001); }\n" GPU_STP_PASS_FUNC GPU_SMOOTH_EDGE_FUNC "	vec4 bilinearTextureSample(vec2 P) {\n" \
 	    "		vec2 frac = fract(P);\n"                                                                                                                   \
 	    "		vec2 pixel = floor(P);\n"                                                                                                                  \
 	    "		vec2 C11 = samplePSX(pixel);\n"                                                                                                            \
@@ -1055,6 +1078,8 @@ GLint u_psxTextureOutputStpLoc;
 	    "		float ax1 = mix(v11, v21, frac.x);\n"                                                                                                      \
 	    "		float ax2 = mix(v12, v22, frac.x);\n"                                                                                                      \
 	    "		float axm = mix(ax1, ax2, frac.y);\n"                                                                                                      \
+	    "		float cover = axm;\n"                                                                                                                      \
+	    "		if((bilinearFilter > 1) && (axm > 0.0) && (axm < 1.0)) { axm = smoothEdge(P); }\n"                                                         \
 	    "		float sx1 = mix(s11, s21, frac.x);\n"                                                                                                      \
 	    "		float sx2 = mix(s12, s22, frac.x);\n"                                                                                                      \
 	    "		float stp = mix(sx1, sx2, frac.y);\n"                                                                                                      \
@@ -1064,9 +1089,9 @@ GLint u_psxTextureOutputStpLoc;
 	    "		vec2 rg = mix(mix(C11, C21, frac.x), mix(C12, C22, frac.x), frac.y);\n"                                                                    \
 	    "		sampledStp = stp;\n"                                                                                                                       \
 	    "		if(discardForSemiTransPass(axm, stp, nonStp)) { discard; }\n"                                                                              \
-	    "		vec4 x1 = mix(lut(C11), lut(C21), frac.x);\n"                                                                                              \
-	    "		vec4 x2 = mix(lut(C12), lut(C22), frac.x);\n"                                                                                              \
-	    "		vec4 t = mix(x1, x2, frac.y);\n"                                                                                                           \
+	    "		vec4 x1 = mix(lut(C11) * v11, lut(C21) * v21, frac.x);\n"                                                                                  \
+	    "		vec4 x2 = mix(lut(C12) * v12, lut(C22) * v22, frac.x);\n"                                                                                  \
+	    "		vec4 t = mix(x1, x2, frac.y) / max(cover, 0.0001);\n"                                                                                                     \
 	    "		t.w = 1.0 - t.w;\n"                                                                                                                        \
 	    "		return t;\n"                                                                                                                               \
 	    "	}\n"                                                                                                                                        \
@@ -1828,7 +1853,8 @@ void NativeRenderer_SetTexture(TextureID texture, TexFormat texFormat)
 	// churn. bilinearFilter stays here because it toggles at runtime (debug key).
 	if (u_bilinearFilterLoc >= 0)
 	{
-		glUniform1i(u_bilinearFilterLoc, g_cfg_bilinearFiltering);
+		// 2: cut-out edges smoothed too, at more pixels than the PS1's (GPU_SMOOTH_EDGE_FUNC).
+		glUniform1i(u_bilinearFilterLoc, g_cfg_bilinearFiltering ? (NativeRenderer_UsesMainTarget() ? 2 : 1) : 0);
 	}
 	NativeRenderer_SetPSXTextureSemiTransPass(0);
 
