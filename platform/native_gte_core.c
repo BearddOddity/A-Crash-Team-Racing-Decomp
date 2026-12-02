@@ -681,16 +681,29 @@ int GTE_operator(int op)
 		C2_FLAG = 0;
 		// A polygon thinner than a pixel rounds to no area at all and the game drops it (the road far ahead,
 		// one row of the screen deep). Drawn where the 3D puts it, it covers part of a pixel: without it a
-		// crack shows there. Its side then comes from the points as the 3D put them.
-		if ((C2_MAC0 == 0) && g_nativeGtePrecise)
+		// crack shows there. Its side then comes from the points as the 3D put them. So does a thin polygon's
+		// whose rounding turned it over (Slide Coliseum's far road, beard 2026-12-02: specks of sky where the
+		// game dropped a sliver as facing away). Only a polygon small or thin enough for rounding to change its
+		// side is looked at (its area under a few pixels per pixel of outline).
+		if (g_nativeGtePrecise)
 		{
-			const s16 sx[3] = {(s16)C2_SX0, (s16)C2_SX1, (s16)C2_SX2};
-			const s16 sy[3] = {(s16)C2_SY0, (s16)C2_SY1, (s16)C2_SY2};
-			float x[3], y[3], z[3];
-			if (NativeGte_PreciseCorners(3, sx, sy, x, y, z) == 7)
+			const s32 mac0 = C2_MAC0;
+			const s32 outline = abs((s16)C2_SX1 - (s16)C2_SX0) + abs((s16)C2_SY1 - (s16)C2_SY0) + abs((s16)C2_SX2 - (s16)C2_SX1) +
+			                    abs((s16)C2_SY2 - (s16)C2_SY1) + abs((s16)C2_SX0 - (s16)C2_SX2) + abs((s16)C2_SY0 - (s16)C2_SY2);
+			if (abs(mac0) <= 8 * outline)
 			{
-				const float area = (x[0] * y[1]) + (x[1] * y[2]) + (x[2] * y[0]) - (x[0] * y[2]) - (x[1] * y[0]) - (x[2] * y[1]);
-				C2_MAC0 = (area > 0.0f) ? 1 : (area < 0.0f) ? -1 : 0;
+				const s16 sx[3] = {(s16)C2_SX0, (s16)C2_SX1, (s16)C2_SX2};
+				const s16 sy[3] = {(s16)C2_SY0, (s16)C2_SY1, (s16)C2_SY2};
+				float x[3], y[3], z[3];
+				if (NativeGte_PreciseCorners(3, sx, sy, x, y, z) == 7)
+				{
+					const float area = (x[0] * y[1]) + (x[1] * y[2]) + (x[2] * y[0]) - (x[0] * y[2]) - (x[1] * y[0]) - (x[2] * y[1]);
+					const s32 side = (area > 0.0f) ? 1 : (area < 0.0f) ? -1 : 0;
+					if ((side != 0) && ((mac0 == 0) || ((mac0 > 0) != (side > 0))))
+					{
+						C2_MAC0 = side;
+					}
+				}
 			}
 		}
 		return 1;

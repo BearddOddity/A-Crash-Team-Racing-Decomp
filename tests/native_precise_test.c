@@ -126,6 +126,35 @@ int main(void)
 	g_nativeGtePrecise = 1;
 	NativeGte_PreciseFrameEnd();
 
+	// A thin polygon its rounding turned over: rounded it faces the other way (the game drops it as facing
+	// away), so NCLIP takes its side from the points as the 3D put them. A polygon rounding can't turn over
+	// keeps the PS1's value.
+	Camera(1000);
+	C2_VX0 = 0;
+	C2_VY0 = 0;
+	C2_VZ0 = 0; // 160, 120
+	C2_VX1 = 100;
+	C2_VY1 = 2;
+	C2_VZ1 = 0; // 185.6, 120.512
+	C2_VX2 = 273;
+	C2_VY2 = 5;
+	C2_VZ2 = 0; // 229.888, 121.28: under the line from the first to the second, rounded above it
+	GTE_operator(0x0280030); // RTPT
+	EXPECT(C2_SX1 == 185 && C2_SY1 == 120 && C2_SX2 == 229 && C2_SY2 == 121);
+	GTE_operator(0x1400006); // NCLIP
+	EXPECT(C2_MAC0 < 0);
+	g_nativeGtePrecise = 0;
+	GTE_operator(0x1400006);
+	EXPECT(C2_MAC0 == 25);
+	g_nativeGtePrecise = 1;
+	C2_VX2 = 0;
+	C2_VY2 = 100;
+	C2_VZ2 = 0; // 160, 145.6
+	GTE_operator(0x0280030); // RTPT
+	GTE_operator(0x1400006); // NCLIP: 25 * 25 - 0 * 0 = 625
+	EXPECT(C2_MAC0 == 625);
+	NativeGte_PreciseFrameEnd();
+
 	// A 2D polygon (made without the GTE) with one corner on a kept point's pixel: not all of its corners are
 	// found, so the GPU leaves it as the PS1 draws it.
 	Camera(1000);
