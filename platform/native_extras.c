@@ -388,11 +388,6 @@ int NativeExtras_FrustumWidth(const struct PushBuffer *pb, int width)
 	return (int)(((s64)width << 16) / scale);
 }
 
-int NativeExtras_TrackTrueShape(void)
-{
-	return NativeRenderer_UsesMainTarget();
-}
-
 void NativeExtras_PreciseFrameEnd(void)
 {
 	NativeGte_PreciseFrameEnd();

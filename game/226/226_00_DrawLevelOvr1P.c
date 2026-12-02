@@ -1,9 +1,5 @@
 #include <common.h>
 
-#ifdef CTR_NATIVE
-#include <platform/native_extras.h>
-#endif
-
 struct DrawLevelOvr1PFaceSelector
 {
 	u32 selector;
@@ -2293,16 +2289,6 @@ static void Ovr226_800a1408_AdjustFullDynamicMidVertex(struct DrawLevelOvr1PScra
 		midpoint[1] = (s16)MFC2_S(26);
 		midpoint[2] = (s16)MFC2_S(27);
 	}
-
-#ifdef CTR_NATIVE
-	// The piece keeps its true shape (DrawLevelOvr1P_NativeEmitFullDynamicTrueShape): the far colour, not the
-	// straight edge's middle.
-	if (NativeExtras_TrackTrueShape())
-	{
-		DrawLevelOvr1P_WritePackedWord(mid->color_hi, color);
-		return;
-	}
-#endif
 
 	mid->pos[0] = midpoint[0];
 	mid->pos[1] = midpoint[1];
@@ -7984,40 +7970,6 @@ static int Ovr226_800a1128_DispatchFullDynamicTransitionGrid(struct PushBuffer *
 	    pb, primMem, block, projected, DrawLevelOvr1P_GetNearSubdivisionHandlerAddress(nearMask, DRAW_LEVEL_OVR1P_CLIP_BYTES_LIST), texture, 0);
 }
 
-#ifdef CTR_NATIVE
-// Far track that meets its neighbours (Beardd 2026-12-02: seams "invisible", tracks "original and clean"). The far
-// list draws a piece the PS1 way: on its four corners, its edges straight, or nearer on all nine points with the
-// middle ones eased onto those straight edges, joined to a near corner's quarters by straight-edged faces. The
-// near lists draw its neighbours on all nine points. Where the track bends the two edges don't meet: under a
-// pixel on the PS1, specks of sky with more pixels (Slide Coliseum's far road, Coco Park's distant pieces). With
-// more pixels every far piece is drawn on its own nine points, as its four quarters, with the same texture and
-// colours (the middle points take the far colour the easing gives them, and the texture's middle).
-static int DrawLevelOvr1P_NativeEmitFullDynamicTrueShape(struct PushBuffer *pb, struct PrimMem *primMem, struct QuadBlock *block,
-                                                         struct LevVertex *vertices, struct DrawLevelOvr1PScratchVertex *projected, u32 nearMask,
-                                                         struct TextureLayout *texture)
-{
-	const DrawLevelOvrRetailLabel handler = (nearMask != 0) ? DrawLevelOvr1P_GetNearSubdivisionHandlerAddress(nearMask, DRAW_LEVEL_OVR1P_CLIP_BYTES_LIST) : 0;
-
-	Ovr226_800a1128_ProjectFullDynamicHighGrid(vertices, block, projected);
-	DrawLevelOvr1P_AdjustFullDynamicMidVertices(projected, vertices, block);
-	DrawLevelOvr1P_AdjustFullDynamicMidUvs(projected);
-
-	switch (handler)
-	{
-	case DRAW_LEVEL_OVR_RETAIL_LABEL_FULL_DYNAMIC_HELPER_DEFAULT_226:
-	case DRAW_LEVEL_OVR_RETAIL_LABEL_FULL_DYNAMIC_HELPER_DEFAULT_228:
-	case DRAW_LEVEL_OVR_RETAIL_LABEL_FULL_DYNAMIC_HELPER_DEFAULT_229:
-		// Mostly near: its four quarters with their own textures, as the PS1 draws it.
-		return DrawLevelOvr1P_DispatchFullDynamicHelperSequence(pb, primMem, block, projected, handler, texture, 0);
-	default:
-		return Ovr226_800a1534_EmitFullDynamicFace0(pb, primMem, block, projected, texture, 0, DRAW_LEVEL_OVR1P_DIRECT_QUAD) &&
-		       Ovr226_800a1548_EmitFullDynamicFace1(pb, primMem, block, projected, texture, 0, DRAW_LEVEL_OVR1P_DIRECT_QUAD) &&
-		       Ovr226_800a155c_EmitFullDynamicFace2(pb, primMem, block, projected, texture, 0, DRAW_LEVEL_OVR1P_DIRECT_QUAD) &&
-		       Ovr226_800a1570_EmitFullDynamicFace3(pb, primMem, block, projected, texture, 0, DRAW_LEVEL_OVR1P_DIRECT_QUAD);
-	}
-}
-#endif
-
 static int Ovr226_800a0f78_EmitFullDynamicQuadBlock(struct PushBuffer *pb, struct PrimMem *primMem, struct QuadBlock *block, struct LevVertex *vertices)
 {
 	struct DrawLevelOvr1PScratchVertex *projected = DrawLevelOvr1P_GetScratchVertices();
@@ -8028,12 +7980,6 @@ static int Ovr226_800a0f78_EmitFullDynamicQuadBlock(struct PushBuffer *pb, struc
 	DrawLevelOvr1P_SetFullDynamicInheritedOtIndex(block, projected, maxDepth, -1);
 	u32 nearMask = Ovr226_800a10dc_SelectFullDynamicTopNearMask(projected);
 
-#ifdef CTR_NATIVE
-	if (NativeExtras_TrackTrueShape())
-	{
-		return DrawLevelOvr1P_NativeEmitFullDynamicTrueShape(pb, primMem, block, vertices, projected, nearMask, texture);
-	}
-#endif
 	if (nearMask == 0)
 	{
 		return Ovr226_800a1338_DispatchFullDynamicLowDirect(pb, primMem, block, projected, texture);

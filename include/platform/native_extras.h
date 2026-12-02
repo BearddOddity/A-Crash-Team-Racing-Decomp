@@ -54,10 +54,6 @@ int NativeExtras_FrustumWidth(const struct PushBuffer *pb, int width);
 // again, kept only while the launcher's precise_vertices or perspective_textures is on.
 void NativeExtras_PreciseFrameEnd(void);
 
-// 1 while the far track is drawn on each piece's true shape so it meets its neighbours (DrawLevelOvr1P): when
-// drawing with more pixels than the PS1's.
-int NativeExtras_TrackTrueShape(void);
-
 // The HUD laid out for the screen's shape. With true widescreen each HUD element the game draws between
 // NativeHud_Begin(x) and NativeHud_End() is drawn narrower by the 4:3 picture's stretch about its own x (its
 // place on the HUD), so it keeps its shape and its corner. Nested calls count as the outer one.
