@@ -1195,8 +1195,17 @@ GLint u_psxTextureOutputStpLoc;
 	    "		t.w = 1.0 - t.w;\n"                                                                                                                        \
 	    "		return t;\n"                                                                                                                               \
 	    "	}\n"                                                                                                                                        \
+	    "	// The slit mask's mark: a track piece's pixel a texel from a see-through one (leaves, a hedge, a fence) is no\n" \
+	    "	// solid edge (255): the sky between two leaves is not a slit.\n" \
+	    "	float slitMark() {\n" \
+	    "		if ((v_mark < 2.0) || (v_mark > 254.0)) { return v_mark; }\n" \
+	    "		vec2 c = floor(v_texcoord.xy);\n" \
+	    "		float solid = texelVisible(samplePSX(c + vec2(-1.0, 0.0))) * texelVisible(samplePSX(c + vec2(1.0, 0.0))) *\n" \
+	    "		              texelVisible(samplePSX(c + vec2(0.0, -1.0))) * texelVisible(samplePSX(c + vec2(0.0, 1.0)));\n" \
+	    "		return (solid > 0.5) ? v_mark : 255.0;\n" \
+	    "	}\n" \
 	    "	void main() {\n"                                                                                                                            \
-	    "		fragMask = vec4(v_mark / 255.0);\n"                                                                                                       \
+	    "		fragMask = vec4(slitMark() / 255.0);\n"                                                                                                  \
 	    "		vec4 color = (bilinearFilter > 0) ? bilinearTextureSample(v_texcoord.xy) : nearestTextureSample(v_texcoord.xy);\n"                         \
 	    "		fragColor = dither(color * v_color);\n"                                                                                                    \
 	    "		fragColor.a = (psxDrawMaskSet != 0 || (psxTextureOutputStp != 0 && sampledStp >= 0.5)) ? 1.0 : 0.0;\n"                                     \
@@ -3123,40 +3132,71 @@ internal void NativeRenderer_DestroyPostFx(void)
 
 // Slits of sky (beard 2026-12-02, "fill thin slits in HD"): a level's pieces don't always meet. N. Sanity Beach's
 // canyon wall stops short of the sand below it and the sky shows between them, on the PS1 too: a pixel or two
-// there, a line at more pixels. At more pixels than the PS1's, a sky pixel with a track piece above it and a
-// different one below (or left and right), at most 1.5 PS1 pixels apart, takes the nearer piece's colour. Two
-// different pieces: the sky through a fence's or leaves' holes (in one piece's texture) stays. Only the picture
-// shown changes; the game's VRAM copy keeps the PS1's.
-// ponytail: a real gap that thin between two pieces (a far crack between two rocks) closes too; 1.5 PS1 pixels is
-// the cap. A level whose background is a plain clear (no sky polygons) keeps its slits (the clear marks nothing).
+// there, a line at more pixels. At more pixels than the PS1's a sky pixel is filled, from the pieces on its two
+// sides, when it is in a slit: a run of sky at most 1.5 PS1 pixels across, between two different track pieces, that
+// stays that thin along its length and ends in track pieces at both ends (a crack, closed all round). Kept: the sky
+// between leaves or through a fence (see-through texels, slitMark), a notch in an outline against the sky (it opens
+// into the sky), anything next to a kart, an effect or the HUD. Only the picture shown changes; the game's VRAM copy
+// keeps the PS1's.
+// ponytail: followed 96 pixels along at most: a longer thin run counts as closed. A level whose background is a
+// plain clear (no sky polygons) keeps its slits (the clear marks nothing).
 global_variable const char *ctr_fill_slits_shader = NATIVE_POST_VERTEX
 	"#ifdef FRAGMENT\n"
 	"varying vec2 v_uv;\n"
 	"uniform sampler2D s_texture;\n"
 	"uniform sampler2D s_mask;\n"
 	"uniform vec2 texel;\n"
-	"uniform vec2 reach; // 1.5 PS1 pixels across and down, in this picture's pixels\n"
+	"uniform vec2 reach; // 1.5 PS1 pixels across and down, in this picture's pixels (16 at most)\n"
 	"float markAt(vec2 uv) { return floor(texture2D(s_mask, uv).r * 255.0 + 0.5); }\n"
 	"bool trackPiece(float mark) { return (mark >= 2.0) && (mark <= 254.0); }\n"
 	"// The first pixel that isn't sky going step by step, within limit: its mark and how many steps; none: 0, 0.\n"
-	"vec2 edge(vec2 step, float limit) {\n"
+	"vec2 edge(vec2 uv, vec2 step, float limit) {\n"
 	"\tfor (int i = 1; i <= 32; i++) {\n"
 	"\t\tif (float(i) > limit) { break; }\n"
-	"\t\tfloat mark = markAt(v_uv + step * float(i));\n"
+	"\t\tfloat mark = markAt(uv + step * float(i));\n"
 	"\t\tif (mark != 1.0) { return vec2(mark, float(i)); }\n"
 	"\t}\n"
 	"\treturn vec2(0.0);\n"
+	"}\n"
+	"// The sky through uv across step, when thin: track pieces both sides at most limit apart: the steps to each side.\n"
+	"vec2 thinRun(vec2 uv, vec2 step, float limit) {\n"
+	"\tvec2 a = edge(uv, step, limit);\n"
+	"\tvec2 b = edge(uv, -step, limit);\n"
+	"\treturn (trackPiece(a.x) && trackPiece(b.x) && (a.y + b.y - 1.0 <= limit)) ? vec2(a.y, b.y) : vec2(0.0);\n"
+	"}\n"
+	"// Following the thin run along `along`: true when it ends in a track piece (or the picture's edge), false when it\n"
+	"// widens into the sky or meets anything else.\n"
+	"bool closedEnd(vec2 uv, vec2 across, vec2 along, float limit) {\n"
+	"\tvec2 p = uv;\n"
+	"\tfor (int i = 0; i < 96; i++) {\n"
+	"\t\tp += along;\n"
+	"\t\tif (any(lessThan(p, vec2(0.0))) || any(greaterThan(p, vec2(1.0)))) { return true; }\n"
+	"\t\tfloat mark = markAt(p);\n"
+	"\t\tif (mark != 1.0) {\n"
+	"\t\t\tif (markAt(p + across) == 1.0) { p += across; }\n"
+	"\t\t\telse if (markAt(p - across) == 1.0) { p -= across; }\n"
+	"\t\t\telse { return trackPiece(mark); }\n"
+	"\t\t}\n"
+	"\t\tvec2 r = thinRun(p, across, limit * 2.0);\n"
+	"\t\tif (r.x == 0.0) { return false; }\n"
+	"\t\tp += across * floor((r.x - r.y) * 0.5);\n"
+	"\t}\n"
+	"\treturn true;\n"
 	"}\n"
 	"void main() {\n"
 	"\tvec4 color = texture2D(s_texture, v_uv);\n"
 	"\tif (markAt(v_uv) == 1.0) {\n"
 	"\t\tfor (int axis = 0; axis < 2; axis++) {\n"
 	"\t\t\tvec2 d = (axis == 0) ? vec2(0.0, texel.y) : vec2(texel.x, 0.0);\n"
+	"\t\t\tvec2 along = (axis == 0) ? vec2(texel.x, 0.0) : vec2(0.0, texel.y);\n"
 	"\t\t\tfloat limit = (axis == 0) ? reach.y : reach.x;\n"
-	"\t\t\tvec2 a = edge(d, limit);\n"
-	"\t\t\tvec2 b = edge(-d, limit);\n"
-	"\t\t\tif (trackPiece(a.x) && trackPiece(b.x) && (a.x != b.x) && (a.y + b.y - 1.0 <= limit)) {\n"
-	"\t\t\t\tcolor = texture2D(s_texture, v_uv + ((a.y <= b.y) ? d * a.y : -d * b.y));\n"
+	"\t\t\tvec2 a = edge(v_uv, d, limit);\n"
+	"\t\t\tvec2 b = edge(v_uv, -d, limit);\n"
+	"\t\t\tif (trackPiece(a.x) && trackPiece(b.x) && (a.x != b.x) && (a.y + b.y - 1.0 <= limit) &&\n"
+	"\t\t\t    closedEnd(v_uv, d, along, limit) && closedEnd(v_uv, d, -along, limit)) {\n"
+	"\t\t\t\tvec4 ca = texture2D(s_texture, v_uv + d * a.y);\n"
+	"\t\t\t\tvec4 cb = texture2D(s_texture, v_uv - d * b.y);\n"
+	"\t\t\t\tcolor = (ca * b.y + cb * a.y) / (a.y + b.y);\n"
 	"\t\t\t\tbreak;\n"
 	"\t\t\t}\n"
 	"\t\t}\n"
@@ -3204,7 +3244,9 @@ internal const struct NativeRenderTarget *NativeRenderer_FillSlits(const struct 
 	NativeRenderer_SetScissorState(0);
 	glUseProgram(s_slitFillShader);
 	glUniform2f(s_slitFillTexelLoc, 1.0f / (float)shown->width, 1.0f / (float)shown->height);
-	glUniform2f(s_slitFillReachLoc, SDL_ceilf(1.5f * (float)shown->width / (float)psxW), SDL_ceilf(1.5f * (float)shown->height / (float)psxH));
+	// 16 at most: followed at twice that across, within edge()'s 32 steps
+	glUniform2f(s_slitFillReachLoc, SDL_min(16.0f, SDL_ceilf(1.5f * (float)shown->width / (float)psxW)),
+	            SDL_min(16.0f, SDL_ceilf(1.5f * (float)shown->height / (float)psxH)));
 	glActiveTexture(GL_TEXTURE2);
 	glBindTexture(GL_TEXTURE_2D, s_slitMaskTexture);
 	NativeRenderer_PostPass(s_slitFillShader, shown->texture, s_slitFilledTarget.framebuffer, 0, 0, shown->width, shown->height);
