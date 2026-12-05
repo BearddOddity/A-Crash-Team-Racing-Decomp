@@ -369,7 +369,13 @@ export function settingsRows(v: View, tab: number): Row[] {
     if (v.crashes.length === 0)
       rows.push({ id: "nocrashes", kind: "action", label: "NO CRASHES YET", enabled: false, hint: "" });
     for (const c of v.crashes)
-      rows.push({ id: CRASH + c.file, kind: "action", label: c.when.toUpperCase(), enabled: true, hint: `${c.summary}. ${c.version}. Enter opens the report.` });
+      rows.push({
+        id: CRASH + c.file,
+        kind: "action",
+        label: c.code ? `${c.when}  ${c.code}`.toUpperCase() : c.when.toUpperCase(),
+        enabled: true,
+        hint: `${c.summary.replace(/\.$/, "")}. ${c.fix ? c.fix + " " : ""}${c.version}. Enter opens the report.`,
+      });
   } else if (tab === 2) {
     rows.push(
       toggle("keyboard", "KEYBOARD & MOUSE", s, "Arrows steer · C gas · X brake · V item · Shift hop · Enter start · Space select, unless you bind them otherwise below."),

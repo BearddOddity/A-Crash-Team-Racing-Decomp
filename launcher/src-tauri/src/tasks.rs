@@ -759,19 +759,17 @@ impl Worker {
             // The crash log: the game's own report (its console output added), else one of the launcher's.
             let dir = crate::crashes::dir(&paths.data_root);
             let ran = start.elapsed().as_secs();
-            let crash = match crate::crashes::reported_since(&dir, started_at) {
+            let (crash, game_wrote) = match crate::crashes::reported_since(&dir, started_at) {
                 Some(c) => {
                     crate::crashes::attach_console(&dir, &c, &paths.game_log);
-                    Some(c)
+                    (Some(c), true)
                 }
-                None => crate::crashes::record_exit(&dir, code, ran, &paths.game_log, crate::crashes::now()),
+                None => (crate::crashes::record_exit(&dir, code, ran, &paths.game_log, crate::crashes::now()), false),
             };
-            self.status(format!("The game crashed ({})", crate::crashes::exit_text(code)));
-            self.detail(match &crash {
-                Some(c) => format!("{}. Settings > Crashes has the full report.", c.summary),
-                None if ran < 15 => "It closed right away. Show log has what it said.".to_string(),
-                None => "Show log has what it said.".to_string(),
-            });
+            // An error code to quote, what happened and what to try (crashes::after_exit).
+            let (status, detail) = crate::crashes::after_exit(code, ran, crash.as_ref(), game_wrote);
+            self.status(status);
+            self.detail(detail);
             return false;
         }
         self.status("Thanks for playing");

@@ -260,6 +260,16 @@ if(BUILD_TESTING)
     ctr_native_sanitize(ctr_native_hd_skins_test)
     add_test(NAME ctr_native_hd_skins COMMAND $<TARGET_FILE:ctr_native_hd_skins_test> ${CMAKE_CURRENT_BINARY_DIR})
 
+    add_executable(ctr_native_crash_words_test tests/native_crash_words_test.c platform/native_crash_words.c)
+    set_target_properties(ctr_native_crash_words_test PROPERTIES
+        C_STANDARD 17
+        C_STANDARD_REQUIRED ON
+        C_EXTENSIONS OFF
+    )
+    target_include_directories(ctr_native_crash_words_test PRIVATE ${CMAKE_SOURCE_DIR}/include)
+    ctr_native_sanitize(ctr_native_crash_words_test)
+    add_test(NAME ctr_native_crash_words COMMAND $<TARGET_FILE:ctr_native_crash_words_test>)
+
     add_executable(ctr_native_precise_test tests/native_precise_test.c platform/native_gte_core.c)
     set_target_properties(ctr_native_precise_test PROPERTIES
         C_STANDARD 17

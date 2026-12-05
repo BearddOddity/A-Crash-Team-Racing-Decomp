@@ -236,7 +236,7 @@ internal void Platform_HandleKey(int key, char down)
 #endif
 }
 
-void Platform_Init(const char *title, int width, int height)
+int Platform_Init(const char *title, int width, int height)
 {
 	char windowName[128];
 
@@ -251,9 +251,9 @@ void Platform_Init(const char *title, int width, int height)
 	}
 	if (SDL_Init(SDL_INIT_VIDEO) == 0)
 	{
-		Platform_LogError("[CTR Native] Failed to initialise SDL\n");
+		Platform_LogError("[CTR Native] Failed to initialise SDL: %s\n", SDL_GetError());
 		Platform_LogShutdown();
-		return;
+		return 0;
 	}
 
 	s_platformInitialized = 1;
@@ -264,7 +264,7 @@ void Platform_Init(const char *title, int width, int height)
 	{
 		Platform_LogError("[CTR Native] Failed to initialise window\n");
 		Platform_Shutdown();
-		return;
+		return 0;
 	}
 
 	if (g_nativeConfig.widescreen == 0)
@@ -278,12 +278,13 @@ void Platform_Init(const char *title, int width, int height)
 	{
 		Platform_LogError("[CTR Native] Failed to initialise PSX renderer state\n");
 		Platform_Shutdown();
-		return;
+		return 0;
 	}
 
 	atexit(Platform_Shutdown);
 	Platform_UpdateCursorVisibility();
 	Platform_InputInit();
+	return 1;
 }
 
 void Platform_Shutdown(void)
