@@ -3111,12 +3111,12 @@ internal void NativeRenderer_DestroyPostFx(void)
 // into the sky), anything next to a kart, an effect or the HUD. Only the picture shown changes; the game's VRAM copy
 // keeps the PS1's.
 // Black lines (beard 2026-12-05, "fill in the black lines too"): where no sky polygon is drawn the clear colour
-// shows through a crack (nothing marked, 0); such a pixel is filled by the same rules as sky. Where that colour is
-// black, up to 3 PS1 pixels across: Sewer Speedway's pillars and walls leave black seams 2-3 pixels wide, on the PS1
-// too. Any other clear colour keeps 1.5, as the sky does: Turbo Track's grass is its clear colour (lime green), and
-// the green between its far road and the stadium wall is the PS1's own picture, not a crack. A wider run of sky
-// between two pieces can be the real sky between two far ones. Open sky and a wide stretch of clear stay as they
-// are, and so do split screen's dividers (4 and 6 PS1 pixels).
+// shows through a crack (nothing marked, 0). Where it shows black, such a pixel is filled by the same rules as sky,
+// up to 3 PS1 pixels across: Sewer Speedway's pillars and walls leave black seams 2-3 pixels wide, on the PS1 too.
+// Any other clear colour is never filled: Turbo Track's grass is its clear colour (lime green), and the green strip
+// under its far fence is the PS1's own picture, not a crack (filled, it turned purple with green slivers left in
+// it). A wider run of sky between two pieces can be the real sky between two far ones. Open sky and a wide stretch
+// of black stay as they are, and so do split screen's dividers (4 and 6 PS1 pixels).
 // ponytail: followed 96 pixels along at most: a longer thin run counts as closed.
 global_variable const char *ctr_fill_slits_shader = NATIVE_POST_VERTEX
 	"#ifdef FRAGMENT\n"
@@ -3128,14 +3128,22 @@ global_variable const char *ctr_fill_slits_shader = NATIVE_POST_VERTEX
 	"uniform vec2 reachBlack; // 3 PS1 pixels, rounded down (32 at most): nothing drawn and black, a black line\n"
 	"float markAt(vec2 uv) { return floor(texture2D(s_mask, uv).r * 255.0 + 0.5); }\n"
 	"bool trackPiece(float mark) { return (mark >= 2.0) && (mark <= 254.0); }\n"
-	"// Behind everything: sky (1) or nothing drawn at all (0, the clear colour: a black line).\n"
-	"bool behind(float mark) { return mark <= 1.0; }\n"
-	"// The first pixel that isn't sky or nothing going step by step, within limit: its mark and how many steps; none: 0, 0.\n"
+	"// Behind everything: sky (1), or nothing drawn (0) where that shows black, a black line. Nothing drawn in any\n"
+	"// other colour is the level's own ground (Turbo Track's lime-green grass): never filled, never filled across.\n"
+	"bool behindAt(vec2 uv) {\n"
+	"\tfloat mark = markAt(uv);\n"
+	"\tif (mark == 1.0) { return true; }\n"
+	"\tif (mark != 0.0) { return false; }\n"
+	"\tvec3 c = texture2D(s_texture, uv).rgb;\n"
+	"\treturn max(c.r, max(c.g, c.b)) < 0.2;\n"
+	"}\n"
+	"// The first pixel that isn't sky or a black line going step by step, within limit: its mark and how many steps;\n"
+	"// none: 0, 0.\n"
 	"vec2 edge(vec2 uv, vec2 step, float limit) {\n"
 	"\tfor (int i = 1; i <= 64; i++) {\n"
 	"\t\tif (float(i) > limit) { break; }\n"
-	"\t\tfloat mark = markAt(uv + step * float(i));\n"
-	"\t\tif (!behind(mark)) { return vec2(mark, float(i)); }\n"
+	"\t\tvec2 p = uv + step * float(i);\n"
+	"\t\tif (!behindAt(p)) { return vec2(markAt(p), float(i)); }\n"
 	"\t}\n"
 	"\treturn vec2(0.0);\n"
 	"}\n"
@@ -3152,11 +3160,10 @@ global_variable const char *ctr_fill_slits_shader = NATIVE_POST_VERTEX
 	"\tfor (int i = 0; i < 96; i++) {\n"
 	"\t\tp += along;\n"
 	"\t\tif (any(lessThan(p, vec2(0.0))) || any(greaterThan(p, vec2(1.0)))) { return true; }\n"
-	"\t\tfloat mark = markAt(p);\n"
-	"\t\tif (!behind(mark)) {\n"
-	"\t\t\tif (behind(markAt(p + across))) { p += across; }\n"
-	"\t\t\telse if (behind(markAt(p - across))) { p -= across; }\n"
-	"\t\t\telse { return trackPiece(mark); }\n"
+	"\t\tif (!behindAt(p)) {\n"
+	"\t\t\tif (behindAt(p + across)) { p += across; }\n"
+	"\t\t\telse if (behindAt(p - across)) { p -= across; }\n"
+	"\t\t\telse { return trackPiece(markAt(p)); }\n"
 	"\t\t}\n"
 	"\t\tvec2 r = thinRun(p, across, limit * 2.0);\n"
 	"\t\tif (r.x == 0.0) { return false; }\n"
@@ -3166,9 +3173,8 @@ global_variable const char *ctr_fill_slits_shader = NATIVE_POST_VERTEX
 	"}\n"
 	"void main() {\n"
 	"\tvec4 color = texture2D(s_texture, v_uv);\n"
-	"\tfloat own = markAt(v_uv);\n"
-	"\tif (behind(own)) {\n"
-	"\t\tvec2 across = ((own == 0.0) && (max(color.r, max(color.g, color.b)) < 0.2)) ? reachBlack : reach;\n"
+	"\tif (behindAt(v_uv)) {\n"
+	"\t\tvec2 across = (markAt(v_uv) == 0.0) ? reachBlack : reach;\n"
 	"\t\tfor (int axis = 0; axis < 2; axis++) {\n"
 	"\t\t\tvec2 d = (axis == 0) ? vec2(0.0, texel.y) : vec2(texel.x, 0.0);\n"
 	"\t\t\tvec2 along = (axis == 0) ? vec2(texel.x, 0.0) : vec2(0.0, texel.y);\n"
