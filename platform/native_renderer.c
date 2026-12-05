@@ -138,6 +138,7 @@ global_variable struct NativeRenderTarget s_slitFilledTarget;
 global_variable GLuint s_slitFillShader;
 global_variable GLint s_slitFillTexelLoc = -1;
 global_variable GLint s_slitFillReachLoc = -1;
+global_variable GLint s_slitFillReachBlackLoc = -1;
 // The picture being presented: the main target (s_hudWorldTarget with the HUD overlay), slits filled.
 global_variable const struct NativeRenderTarget *s_shownTarget;
 global_variable GLuint s_hudCompositeShader;
@@ -3110,8 +3111,11 @@ internal void NativeRenderer_DestroyPostFx(void)
 // into the sky), anything next to a kart, an effect or the HUD. Only the picture shown changes; the game's VRAM copy
 // keeps the PS1's.
 // Black lines (beard 2026-12-05, "fill in the black lines too"): where no sky polygon is drawn the clear colour
-// shows through a crack (nothing marked, 0); such a pixel is filled by the same rules as sky. The open sky and a
-// wide stretch of clear stay as they are: only a thin run closed at both ends is filled.
+// shows through a crack (nothing marked, 0); such a pixel is filled by the same rules as sky, up to 3 PS1 pixels
+// across (Turbo Track's far road and Sewer Speedway's walls leave lines 2-3 pixels wide, on the PS1 too). The sky
+// keeps 1.5: a wider run of sky between two pieces can be the real sky between two far ones, never mistaken for a
+// crack. Open sky and a wide stretch of clear stay as they are, and so do split screen's dividers (4 and 6 PS1
+// pixels).
 // ponytail: followed 96 pixels along at most: a longer thin run counts as closed.
 global_variable const char *ctr_fill_slits_shader = NATIVE_POST_VERTEX
 	"#ifdef FRAGMENT\n"
@@ -3119,14 +3123,15 @@ global_variable const char *ctr_fill_slits_shader = NATIVE_POST_VERTEX
 	"uniform sampler2D s_texture;\n"
 	"uniform sampler2D s_mask;\n"
 	"uniform vec2 texel;\n"
-	"uniform vec2 reach; // 1.5 PS1 pixels across and down, in this picture's pixels (16 at most)\n"
+	"uniform vec2 reach; // 1.5 PS1 pixels across and down, in this picture's pixels (16 at most): sky\n"
+	"uniform vec2 reachBlack; // 3 PS1 pixels, rounded down (32 at most): nothing drawn, a black line\n"
 	"float markAt(vec2 uv) { return floor(texture2D(s_mask, uv).r * 255.0 + 0.5); }\n"
 	"bool trackPiece(float mark) { return (mark >= 2.0) && (mark <= 254.0); }\n"
 	"// Behind everything: sky (1) or nothing drawn at all (0, the clear colour: a black line).\n"
 	"bool behind(float mark) { return mark <= 1.0; }\n"
 	"// The first pixel that isn't sky or nothing going step by step, within limit: its mark and how many steps; none: 0, 0.\n"
 	"vec2 edge(vec2 uv, vec2 step, float limit) {\n"
-	"\tfor (int i = 1; i <= 32; i++) {\n"
+	"\tfor (int i = 1; i <= 64; i++) {\n"
 	"\t\tif (float(i) > limit) { break; }\n"
 	"\t\tfloat mark = markAt(uv + step * float(i));\n"
 	"\t\tif (!behind(mark)) { return vec2(mark, float(i)); }\n"
@@ -3160,11 +3165,13 @@ global_variable const char *ctr_fill_slits_shader = NATIVE_POST_VERTEX
 	"}\n"
 	"void main() {\n"
 	"\tvec4 color = texture2D(s_texture, v_uv);\n"
-	"\tif (behind(markAt(v_uv))) {\n"
+	"\tfloat own = markAt(v_uv);\n"
+	"\tif (behind(own)) {\n"
+	"\t\tvec2 across = (own == 0.0) ? reachBlack : reach;\n"
 	"\t\tfor (int axis = 0; axis < 2; axis++) {\n"
 	"\t\t\tvec2 d = (axis == 0) ? vec2(0.0, texel.y) : vec2(texel.x, 0.0);\n"
 	"\t\t\tvec2 along = (axis == 0) ? vec2(texel.x, 0.0) : vec2(0.0, texel.y);\n"
-	"\t\t\tfloat limit = (axis == 0) ? reach.y : reach.x;\n"
+	"\t\t\tfloat limit = (axis == 0) ? across.y : across.x;\n"
 	"\t\t\tvec2 a = edge(v_uv, d, limit);\n"
 	"\t\t\tvec2 b = edge(v_uv, -d, limit);\n"
 	"\t\t\tif (trackPiece(a.x) && trackPiece(b.x) && (a.x != b.x) && (a.y + b.y - 1.0 <= limit) &&\n"
@@ -3202,6 +3209,7 @@ internal const struct NativeRenderTarget *NativeRenderer_FillSlits(const struct 
 		glUniform1i(glGetUniformLocation(s_slitFillShader, "s_mask"), 2);
 		s_slitFillTexelLoc = glGetUniformLocation(s_slitFillShader, "texel");
 		s_slitFillReachLoc = glGetUniformLocation(s_slitFillShader, "reach");
+		s_slitFillReachBlackLoc = glGetUniformLocation(s_slitFillShader, "reachBlack");
 	}
 	if (s_slitFilledTarget.framebuffer == 0)
 	{
@@ -3219,9 +3227,12 @@ internal const struct NativeRenderTarget *NativeRenderer_FillSlits(const struct 
 	NativeRenderer_SetScissorState(0);
 	glUseProgram(s_slitFillShader);
 	glUniform2f(s_slitFillTexelLoc, 1.0f / (float)shown->width, 1.0f / (float)shown->height);
-	// 16 at most: followed at twice that across, within edge()'s 32 steps
+	// Followed at twice the reach across, within edge()'s 64 steps: 16 and 32 at most. The black lines' reach is
+	// rounded down, so split screen's 4 PS1 pixel divider stays wider than it at any scale.
 	glUniform2f(s_slitFillReachLoc, SDL_min(16.0f, SDL_ceilf(1.5f * (float)shown->width / (float)psxW)),
 	            SDL_min(16.0f, SDL_ceilf(1.5f * (float)shown->height / (float)psxH)));
+	glUniform2f(s_slitFillReachBlackLoc, SDL_min(32.0f, SDL_floorf(3.0f * (float)shown->width / (float)psxW)),
+	            SDL_min(32.0f, SDL_floorf(3.0f * (float)shown->height / (float)psxH)));
 	glActiveTexture(GL_TEXTURE2);
 	glBindTexture(GL_TEXTURE_2D, s_slitMaskTexture);
 	NativeRenderer_PostPass(s_slitFillShader, shown->texture, s_slitFilledTarget.framebuffer, 0, 0, shown->width, shown->height);
