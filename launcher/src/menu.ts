@@ -55,7 +55,8 @@ export const CHEATS = [
   "cheat_hard_adventure",
 ] as const;
 
-export const UPSCALE = ["SHARP PIXELS", "SMOOTH", "FSR 1"];
+/** UPSCALING's choices: the scaler, with pixel-perfect (integer scale) and FSR's sharpness folded in. */
+export const UPSCALE = ["SHARP PIXELS", "PIXEL-PERFECT", "SMOOTH", "FSR 1 SOFT", "FSR 1", "FSR 1 SHARP"];
 export const SHARPNESS = ["LOW", "MEDIUM", "HIGH"];
 export const ANTIALIASING = ["OFF", "FXAA"];
 export const CRT = ["OFF", "SCANLINES", "CURVED CRT", "TUBE TV"];
@@ -67,11 +68,11 @@ const DITHER_HINT = [
 ];
 export const BRIGHTNESS = ["DARKER", "DARK", "NORMAL", "BRIGHT", "BRIGHTER"];
 export const MAX_RENDER_SCALE = 8;
-export const WIDESCREEN = ["OFF  4:3", "STRETCHED", "TRUE WIDESCREEN"];
+/** WIDESCREEN is ON (true widescreen, the HUD keeping its shape) or OFF (4:3) (beard 2026-12-05: stretched and the
+ *  widescreen HUD left the menu). */
 const WIDESCREEN_HINT = [
   "The original 4:3 picture, with bars at the sides of a wider screen.",
-  "The 4:3 picture stretched to fill the screen, as before.",
-  "Fills the screen without stretching: the race shows more to the left and right.",
+  "Fills the screen without stretching: the race shows more to the left and right. The lap count, map and the rest keep their PlayStation shape in their corners.",
 ];
 
 /** The guide font built into the game (Crash-a-Like's traced letters). */
@@ -83,8 +84,15 @@ export function fontLabel(font: string): string {
   return font === "" ? "NONE" : font.replace(/\.(ttf|otf|ttc)$/i, "").toUpperCase();
 }
 
-export function widescreenIndex(s: Settings): number {
-  return !s.widescreen ? 0 : s.true_widescreen ? 2 : 1;
+export function upscaleIndex(s: Settings): number {
+  if (s.upscale === 2) return 3 + Math.min(2, Math.max(0, s.sharpness));
+  if (s.upscale === 1) return 2;
+  return s.intscale ? 1 : 0;
+}
+
+/** PS1 WOBBLE EFFECT: ON when the fix (precise vertices, perspective textures) is off. */
+export function wobbleOn(s: Settings): boolean {
+  return !s.precise_vertices && !s.perspective_textures;
 }
 export const FOV = { min: 60, max: 120, step: 5, ps1: 90 };
 export const CAMERA_DISTANCE = { min: 50, max: 200, step: 10, ps1: 100 };
@@ -107,8 +115,11 @@ export function renderScaleLabel(n: number): string {
 
 const UPSCALE_HINT = [
   "Sharp pixels: the original PlayStation picture, every pixel kept square and crisp.",
+  "Sharp pixels, every scanline the same height where your screen size allows it exactly. It never zooms, shrinks or cuts the picture.",
   "Smooth: the picture is scaled up with bilinear filtering. Softer edges, no blocky pixels.",
+  "AMD FSR 1: edge-aware upscaling to your resolution, sharpened lightly.",
   "AMD FSR 1: edge-aware upscaling to your resolution, then contrast-adaptive sharpening. The crispest picture at 1440p.",
+  "AMD FSR 1, sharpened hard.",
 ];
 
 export function playLabel(v: View): string {
@@ -124,7 +135,6 @@ export function homeRows(v: View): Row[] {
   const updateAvailable = v.update?.available === true;
   return [
     { id: "play", kind: "action", label: playLabel(v), enabled: !racing, hint: "" },
-    { id: "demo", kind: "action", label: "DEMO MODE", enabled: !v.busy, hint: "Start the game straight into its own demo race: it drives itself. In it, Page Up / Page Down change track, Home new racers, Tab follow another racer, End change camera." },
     { id: "disc", kind: "action", label: "CHOOSE DISC", enabled: !v.busy, hint: "" },
     { id: "settings", kind: "action", label: "SETTINGS", enabled: true, hint: "" },
     { id: "rebuild", kind: "action", label: "REBUILD FROM SCRATCH", enabled: !v.busy && v.has_source, hint: "" },
@@ -188,7 +198,8 @@ function toggle(id: keyof Settings, label: string, s: Settings, hint: string, en
   return { id, kind: "toggle", label, value: onOff(Boolean(s[id])), enabled, hint };
 }
 
-function fontRow(v: View): Row {
+/** GUIDE FONT: hidden for now (beard 2026-12-05), with HD assets, HD skins and the fonts folder; their settings still work. */
+export function fontRow(v: View): Row {
   const s = v.settings;
   const font = s.font;
   const missing = font !== "" && font !== BUILT_IN_FONT && !v.fonts_found.some((f) => same(f, font));
@@ -216,23 +227,8 @@ export function settingsRows(v: View, tab: number): Row[] {
         hint: "The game's window: 16:9, 16:10, 4:3 or 21:9. A size set by hand in ctr_native.ini stays until you pick another.",
       },
       toggle("fullscreen", "FULLSCREEN", s, "The whole screen, no window border. Alt + Enter switches while you play."),
-      {
-        id: "widescreen",
-        kind: "choice",
-        label: "WIDESCREEN",
-        value: WIDESCREEN[widescreenIndex(s)],
-        enabled: true,
-        hint: WIDESCREEN_HINT[widescreenIndex(s)],
-      },
-      toggle(
-        "hud_widescreen",
-        "WIDESCREEN HUD",
-        s,
-        "With true widescreen, the lap count, map, speedometer and the rest keep their PlayStation shape in their corners. Off, they stretch with the picture.",
-        s.widescreen && s.true_widescreen,
-      ),
+      toggle("widescreen", "WIDESCREEN", s, WIDESCREEN_HINT[s.widescreen ? 1 : 0]),
       toggle("vsync", "VSYNC", s, "No tearing: every frame waits for the screen's refresh."),
-      toggle("intscale", "PIXEL-PERFECT", s, "Every scanline the same height where your screen size allows it exactly. It never zooms, shrinks or cuts the picture."),
       {
         id: "fov",
         kind: "choice",
@@ -260,15 +256,7 @@ export function settingsRows(v: View, tab: number): Row[] {
         enabled: true,
         hint: "Clarity only: the 3D is drawn with this much more detail. The picture and HUD stay the same size. 2X and up are sharper and cost more. Native uses every pixel of your screen.",
       },
-      { id: "upscale", kind: "choice", label: "UPSCALING", value: UPSCALE[s.upscale], enabled: true, hint: UPSCALE_HINT[s.upscale] },
-      {
-        id: "sharpness",
-        kind: "choice",
-        label: "FSR SHARPNESS",
-        value: SHARPNESS[s.sharpness],
-        enabled: s.upscale === 2,
-        hint: "How strongly FSR sharpens after it upscales. Pick FSR 1 under Upscaling to use it.",
-      },
+      { id: "upscale", kind: "choice", label: "UPSCALING", value: UPSCALE[upscaleIndex(s)], enabled: true, hint: UPSCALE_HINT[upscaleIndex(s)] },
       { id: "aa", kind: "choice", label: "ANTI-ALIASING", value: ANTIALIASING[s.aa], enabled: true, hint: "FXAA smooths jagged polygon edges." },
       {
         id: "crt",
@@ -281,20 +269,16 @@ export function settingsRows(v: View, tab: number): Row[] {
       { id: "brightness", kind: "choice", label: "BRIGHTNESS", value: BRIGHTNESS[s.brightness + 2], enabled: true, hint: "Lifts or lowers the whole picture." },
       toggle("texfilter", "TEXTURE FILTER", s, "Smooths the 3D textures (the PlayStation drew them unfiltered)."),
       { id: "dither", kind: "choice", label: "DITHERING", value: DITHER[s.dither], enabled: true, hint: DITHER_HINT[s.dither] },
-      toggle("precise_vertices", "NO VERTEX WOBBLE", s, "Keeps every 3D point where it really is. The PlayStation rounded each one to a whole pixel, so walls and karts shook as they moved."),
-      toggle("perspective_textures", "NO TEXTURE WARPING", s, "Lays textures on in perspective. The PlayStation laid them flat on the screen, so the road and walls bent as you drove past."),
-      toggle("hd_skins", "HD SKINS", s, "Skins that come with a high-detail model (model_hd.glb) are drawn with it: more polygons and full-size textures. Off draws every skin as the PlayStation model it has."),
-      toggle("hd_text", "HD TEXT", s, "The game's own letters rebuilt smooth and drawn at your screen's full size (the 3D too, unless HUD overlay is on): the same shapes, colours and outline as the PlayStation's, without the square pixels. Separate from HD assets. The launcher's menus use them too once the game has run."),
-      fontRow(v),
-      toggle("hd_assets", "HD ASSETS", s, "The HUD's art (racer portraits, place numbers, icons) rebuilt smooth from your disc's own pixels. Separate from HD text. Off draws them as the PlayStation did."),
-      toggle("hud_overlay", "HUD OVERLAY", s, "The HUD drawn on its own at your screen's full size, laid over the 3D: sharp at any internal resolution, and the 3D keeps the resolution you picked. The same HUD, only crisper. Off draws it into the picture as the PlayStation did. Not with the CRT look."),
       {
-        id: "openfonts",
-        kind: "action",
-        label: "OPEN FONTS FOLDER",
+        id: "wobble",
+        kind: "toggle",
+        label: "PS1 WOBBLE EFFECT",
+        value: onOff(wobbleOn(s)),
         enabled: true,
-        hint: "Put a .ttf or .otf font in here, then pick it under Guide font.",
+        hint: "The PlayStation's shaky 3D: every point rounded to a whole pixel (walls and karts shake as they move) and textures laid flat on the screen (the road bends as you drive past). Off keeps them steady.",
       },
+      toggle("hd_text", "HD TEXT", s, "The game's own letters rebuilt smooth and drawn at your screen's full size (the 3D too, unless HUD overlay is on): the same shapes, colours and outline as the PlayStation's, without the square pixels. The launcher's menus use them too once the game has run."),
+      toggle("hud_overlay", "HUD OVERLAY", s, "The HUD drawn on its own at your screen's full size, laid over the 3D: sharp at any internal resolution, and the 3D keeps the resolution you picked. The same HUD, only crisper. Off draws it into the picture as the PlayStation did. Not with the CRT look."),
     );
   } else if (tab === 3) {
     rows.push(
@@ -378,10 +362,7 @@ export function settingsRows(v: View, tab: number): Row[] {
   } else if (tab === 2) {
     rows.push(
       toggle("keyboard", "KEYBOARD & MOUSE", s, "Arrows steer · C gas · X brake · V item · Shift hop · Enter start · Space select, unless you bind them otherwise below."),
-      toggle("controller", "CONTROLLERS", s, "Gamepads, up to four players. Plug one in any time."),
-      toggle("xbox", "XBOX PADS", s, "Xbox 360, One and Series pads (XInput).", s.controller),
-      toggle("playstation", "PLAYSTATION PADS", s, "DualShock 3 and 4, DualSense. ✕ accelerate, □ brake, ○ item, R1 hop.", s.controller),
-      toggle("other", "OTHER PADS", s, "Switch, 8BitDo, Steam Controller (no Steam needed), sticks, wheels and generic USB pads.", s.controller),
+      toggle("controller", "CONTROLLERS", s, "Any gamepad, up to four players: Xbox, PlayStation, Switch, 8BitDo, the Steam Controller (no Steam needed), sticks, wheels and USB pads. Plug one in any time."),
       toggle("vibration", "VIBRATION", s, "Rumble on pads that have it.", s.controller),
       { id: "bindkeys", kind: "action", label: "BIND KEYBOARD & MOUSE", enabled: s.keyboard, hint: "Pick the key or mouse button for each PlayStation button." },
       { id: "bindpad", kind: "action", label: "BIND CONTROLLER", enabled: s.controller, hint: "Pick the pad button for each PlayStation button: any pad, the Steam Controller's back grips and stick directions too. Every pad plugged in uses the same." },
@@ -422,9 +403,19 @@ export function change(s: Settings, id: string, dir: 1 | -1, list: Resolution[],
       n.height = list[next].h;
       break;
     }
-    case "upscale":
-      n.upscale = wrap(s.upscale + dir, UPSCALE.length);
+    case "upscale": {
+      const at = wrap(upscaleIndex(s) + dir, UPSCALE.length);
+      n.upscale = at <= 1 ? 0 : at === 2 ? 1 : 2;
+      n.intscale = at === 1;
+      if (at >= 3) n.sharpness = at - 3;
       break;
+    }
+    case "wobble": {
+      const on = !wobbleOn(s);
+      n.precise_vertices = !on;
+      n.perspective_textures = !on;
+      break;
+    }
     case "sharpness":
       n.sharpness = wrap(s.sharpness + dir, SHARPNESS.length);
       break;
@@ -440,12 +431,12 @@ export function change(s: Settings, id: string, dir: 1 | -1, list: Resolution[],
     case "brightness":
       n.brightness = Math.min(2, Math.max(-2, s.brightness + dir));
       break;
-    case "widescreen": {
-      const at = wrap(widescreenIndex(s) + dir, WIDESCREEN.length);
-      n.widescreen = at > 0;
-      n.true_widescreen = at === 2 || (at === 0 && s.true_widescreen);
+    case "widescreen":
+      // ON is true widescreen with the HUD in shape, always
+      n.widescreen = !s.widescreen;
+      n.true_widescreen = true;
+      n.hud_widescreen = true;
       break;
-    }
     case "fov":
       n.fov = Math.min(FOV.max, Math.max(FOV.min, s.fov + dir * FOV.step));
       break;
