@@ -29,7 +29,12 @@ union NativeScratchpadStorage
 
 CTR_STATIC_ASSERT(sizeof(union NativeScratchpadStorage) == CTR_SCRATCHPAD_SIZE);
 
-global_variable char s_mempackMemory[CTR_NATIVE_MEMPACK_BUFFER_SIZE];
+// Extended clip memory (NativeClipMem below) sits after the 2 MiB window, so it is checkpointed with it and its
+// pointers relocate like any MEMPACK pointer; the window itself, and every MEMPACK address, stay retail's.
+#define NATIVE_CLIP_ARENA_OFFSET CTR_NATIVE_MEMPACK_BUFFER_SIZE
+#define NATIVE_CLIP_ARENA_BYTES  0x40000u
+
+global_variable char s_mempackMemory[CTR_NATIVE_MEMPACK_BUFFER_SIZE + NATIVE_CLIP_ARENA_BYTES];
 global_variable struct PlatformMempackArena s_mempackArena;
 global_variable union NativeScratchpadStorage s_scratchpadMemory;
 u8 *gCTRNativeScratchpadBase;
@@ -251,4 +256,95 @@ void NativePrimMem_Report(void)
 	             (f64)s_primStats.peakBytes / 1024.0, s_primStats.peakLevel, (f64)s_primStats.peakRetailBytes / 1024.0,
 	             s_primStats.overRetailFrames, (f64)s_primStats.worstOverRetailBytes / 1024.0, s_primStats.fullFrames);
 	memset(&s_primStats, 0, sizeof(s_primStats));
+}
+
+// Extended clip memory. The track drawer writes each near piece it has to clip into the level's clip buffer
+// (MainDB_GetClipSize: 12 KiB on most tracks) and draws it from there later in the frame. Retail's view never fills
+// it, but a wider one (fov over 90, true widescreen) keeps more near pieces and does: the attract intro's scenes
+// overflowed it (a crash, PR 69), and with the room checks it dropped the pieces instead (holes in the scenery).
+// Native keeps retail's MEMPACK allocation, so every later allocation lands where retail puts it, but points the
+// buffers at 256 KiB after the window, split between the players. `--ps1-prim-limit` keeps retail's buffers.
+struct NativeClipStats
+{
+	u32 frames;
+	u32 peakBytes;
+	u32 peakRetailBytes;
+	s32 peakLevel;
+	u32 overRetailFrames;
+	u32 dropped;
+};
+
+global_variable u32 s_clipPerPlayerBytes;
+global_variable struct NativeClipStats s_clipStats;
+
+internal u8 *NativeClipMem_Arena(void)
+{
+	return (u8 *)&s_mempackMemory[NATIVE_CLIP_ARENA_OFFSET];
+}
+
+u8 *NativeClipMem_Bind(s32 player, s32 numPlayers, u8 *retailBuffer, u32 retailBytes)
+{
+	if (s_primRetailLimit || (player < 0) || (numPlayers <= 0) || (player >= numPlayers))
+	{
+		return retailBuffer;
+	}
+
+	const u32 perPlayer = (NATIVE_CLIP_ARENA_BYTES / (u32)numPlayers) & ~0xfu;
+	if (perPlayer <= retailBytes)
+	{
+		return retailBuffer;
+	}
+
+	s_clipPerPlayerBytes = perPlayer;
+	return NativeClipMem_Arena() + (u32)player * perPlayer;
+}
+
+u32 NativeClipMem_Bytes(const u8 *start, u32 retailBytes)
+{
+	const u8 *arena = NativeClipMem_Arena();
+
+	if ((start >= arena) && (start < arena + NATIVE_CLIP_ARENA_BYTES) && (s_clipPerPlayerBytes > retailBytes))
+	{
+		return s_clipPerPlayerBytes;
+	}
+
+	return retailBytes;
+}
+
+void NativeClipMem_NoteUse(u32 usedBytes, u32 retailBytes)
+{
+	s_clipStats.frames++;
+	if (usedBytes > retailBytes)
+	{
+		s_clipStats.overRetailFrames++;
+	}
+	if (usedBytes > s_clipStats.peakBytes)
+	{
+		s_clipStats.peakBytes = usedBytes;
+		s_clipStats.peakRetailBytes = retailBytes;
+		s_clipStats.peakLevel = sdata_static.gameTracker.levelID;
+	}
+}
+
+void NativeClipMem_NoteDropped(void)
+{
+	if (s_clipStats.dropped == 0)
+	{
+		Platform_Log("[CTR Clip] the clip buffer is full (level %d): clipped pieces past it are dropped\n", sdata_static.gameTracker.levelID);
+	}
+	s_clipStats.dropped++;
+}
+
+void NativeClipMem_Report(void)
+{
+	if (s_clipStats.frames == 0)
+	{
+		return;
+	}
+
+	Platform_Log("[CTR Clip] %u draws%s: peak %.1f KiB (level %d, where the PS1 buffer holds %.1f KiB); %u drew more than the PS1 "
+	             "buffer would hold, %u piece(s) dropped\n",
+	             s_clipStats.frames, s_primRetailLimit ? " at the PS1 limit (--ps1-prim-limit)" : "", (f64)s_clipStats.peakBytes / 1024.0,
+	             s_clipStats.peakLevel, (f64)s_clipStats.peakRetailBytes / 1024.0, s_clipStats.overRetailFrames, s_clipStats.dropped);
+	memset(&s_clipStats, 0, sizeof(s_clipStats));
 }

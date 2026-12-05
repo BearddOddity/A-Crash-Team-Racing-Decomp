@@ -300,6 +300,7 @@ void Platform_Shutdown(void)
 	NativeReplayScheduler_Shutdown();
 #endif
 	NativePrimMem_Report();
+	NativeClipMem_Report();
 	Platform_InputShutdown();
 	NativeAudio_Shutdown();
 	NativeRenderer_Shutdown();

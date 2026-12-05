@@ -964,7 +964,12 @@ static u8 *DrawLevelOvr1P_GetClipRecordEnd(void)
 		return start;
 	}
 
-	return start + ((u32)MainDB_GetClipSize(gGT->levelID, gGT->numPlyrCurrGame) << 2);
+	u32 bytes = (u32)MainDB_GetClipSize(gGT->levelID, gGT->numPlyrCurrGame) << 2;
+#ifdef CTR_NATIVE
+	// Native's larger buffer (MainInit_JitPoolsNew binds it) ends further on.
+	bytes = NativeClipMem_Bytes(start, bytes);
+#endif
+	return start + bytes;
 }
 
 static u32 DrawLevelOvr1P_GetClipRecordSize(int count)
@@ -978,7 +983,15 @@ static int DrawLevelOvr1P_HasClipRecordSpace(u32 size)
 	u8 *cursor = DrawLevelOvr1P_GetClipRecordCursor();
 	u8 *end = DrawLevelOvr1P_GetClipRecordEnd();
 
-	return start != NULL && cursor != NULL && end != NULL && cursor >= start && cursor <= end && size <= (u32)(end - cursor);
+	int hasSpace = start != NULL && cursor != NULL && end != NULL && cursor >= start && cursor <= end && size <= (u32)(end - cursor);
+
+#ifdef CTR_NATIVE
+	if (!hasSpace)
+	{
+		NativeClipMem_NoteDropped();
+	}
+#endif
+	return hasSpace;
 }
 
 static u8 DrawLevelOvr1P_MipsSubuSignBit(u32 lhs, u32 rhs)
@@ -3260,6 +3273,16 @@ static int DrawLevelOvr1P_ConsumeClipRecords(struct PushBuffer *pb, struct PrimM
 		DrawLevelOvr1P_SetClipRecordCursor(start);
 		return 1;
 	}
+
+#ifdef CTR_NATIVE
+	{
+		struct GameTracker *gGT = sdata->gGT;
+		if (gGT != NULL)
+		{
+			NativeClipMem_NoteUse((u32)(end - start), (u32)MainDB_GetClipSize(gGT->levelID, gGT->numPlyrCurrGame) << 2);
+		}
+	}
+#endif
 
 	if (!Ovr226_800aa790_TerminalPreamble(pb, cursor, end))
 	{

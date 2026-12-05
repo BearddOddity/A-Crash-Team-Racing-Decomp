@@ -16,4 +16,11 @@ u32 NativePrimMem_LinkBytes(const struct PrimMem *primMem);
 void NativePrimMem_NoteFrame(const struct PrimMem *primMem);
 void NativePrimMem_Report(void);
 
+// Extended clip memory (native only; platform/native_memory.c says how it works).
+u8 *NativeClipMem_Bind(s32 player, s32 numPlayers, u8 *retailBuffer, u32 retailBytes);
+u32 NativeClipMem_Bytes(const u8 *start, u32 retailBytes);
+void NativeClipMem_NoteUse(u32 usedBytes, u32 retailBytes);
+void NativeClipMem_NoteDropped(void);
+void NativeClipMem_Report(void);
+
 #endif
