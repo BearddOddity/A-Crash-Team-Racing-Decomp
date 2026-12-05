@@ -643,14 +643,16 @@ static __inline__ void RenderAllLevelGeometry(struct GameTracker *gGT, struct Le
 			scratch->fullDynamicFadeDepthStart = CTR_MipsAddLo(scratch->bspLodDistanceThreshold, MAIN_RENDER_LEVEL_GEOMETRY_FULL_DYNAMIC_FADE_OFFSET);
 #ifdef CTR_NATIVE
 			// Texture distance (opt-in): the sharp textures and the pieces that carry them reach twice or four
-			// times as far before the level changes to its far pieces and blurrier textures.
+			// times as far before the level changes to its far pieces and blurrier textures. The near depths, where
+			// close polygons are cut into smaller ones, stay the PS1's: cutting far ones too broke Crash Cove's palm
+			// leaves into loose pieces at 4x on beard's PC (2026-12-05). All of them are H times a number, as the
+			// PS1's are, so a wider field of view (a smaller H) brings them nearer as objects get smaller on screen.
 			if (g_nativeConfig.textureDistance != NATIVE_TEXTURE_DISTANCE_PS1)
 			{
 				const s32 further = 1 << g_nativeConfig.textureDistance;
 				scratch->bspLodDistanceThreshold *= further;
 				scratch->textureLodDepthThreshold0 *= further;
 				scratch->textureLodDepthThreshold1 *= further;
-				scratch->topLevelNearDepthThreshold *= further;
 				scratch->fullDynamicFadeDepthStart = scratch->bspLodDistanceThreshold + MAIN_RENDER_LEVEL_GEOMETRY_FULL_DYNAMIC_FADE_OFFSET;
 			}
 #endif
