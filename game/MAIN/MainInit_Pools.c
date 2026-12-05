@@ -92,6 +92,11 @@ void MainInit_JitPoolsNew(struct GameTracker *gGT)
 	for (i = 0; i < GAME_TRACKER->numPlyrCurrGame; i++)
 	{
 		GAME_CLIP_BUFFERS[i] = MEMPACK_AllocMem(MainDB_GetClipSize(GAME_TRACKER->levelID, GAME_TRACKER->numPlyrCurrGame) << 2, GAME_RDATA_NAME(s_Clip_Buffer));
+#ifdef CTR_NATIVE
+		// Retail's allocation stays (the MEMPACK layout is retail's); the drawer writes into native's larger buffer.
+		GAME_CLIP_BUFFERS[i] = NativeClipMem_Bind(i, GAME_TRACKER->numPlyrCurrGame, GAME_CLIP_BUFFERS[i],
+		                                          (u32)MainDB_GetClipSize(GAME_TRACKER->levelID, GAME_TRACKER->numPlyrCurrGame) << 2);
+#endif
 	}
 	// NOTE(aalhendi): Retain the selected render scale through the final clip allocation.
 	CTR_PSX_OBSERVE_VALUE(renderBucketSize);
