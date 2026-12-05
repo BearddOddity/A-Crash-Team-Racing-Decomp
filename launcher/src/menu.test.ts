@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Settings, View } from "./api";
-import { BIND, CHEATS, CHEATS_TAB, CRASH, DEFAULT_KEYS, DEFAULT_PAD, bind, bindRows, keyName, mouseName, padAxisName, padButtonName, PAD_NAMES, resetBinds, stepPad, change, fixRow, fixTab, homeRows, newProgress, onPhase, onStage, onStep, playLabel, settingsRows, shownTabs, stepRow, stepTab, targetPct, tick } from "./menu";
+import { BIND, CHEATS, fontRow, CHEATS_TAB, CRASH, DEFAULT_KEYS, DEFAULT_PAD, bind, bindRows, keyName, mouseName, padAxisName, padButtonName, PAD_NAMES, resetBinds, stepPad, change, fixRow, fixTab, homeRows, newProgress, onPhase, onStage, onStep, playLabel, settingsRows, shownTabs, stepRow, stepTab, targetPct, tick } from "./menu";
 
 const RES = [
   { w: 1280, h: 800, aspect: "16:10" },
@@ -110,13 +110,17 @@ describe("home menu", () => {
 });
 
 describe("moving through a menu", () => {
-  const rows = homeRows(view()); // play, demo, disc, settings, rebuild, log (off), update, quit
+  const rows = homeRows(view()); // play, disc, settings, rebuild, log (off), update, quit
 
   test("skips a row that can't be picked and wraps at both ends", () => {
-    expect(stepRow(rows, 4, 1)).toBe(6);
-    expect(stepRow(rows, 7, 1)).toBe(0);
-    expect(stepRow(rows, 0, -1)).toBe(7);
-    expect(stepRow(rows, 6, -1)).toBe(4);
+    expect(stepRow(rows, 3, 1)).toBe(5);
+    expect(stepRow(rows, 6, 1)).toBe(0);
+    expect(stepRow(rows, 0, -1)).toBe(6);
+    expect(stepRow(rows, 5, -1)).toBe(3);
+  });
+
+  test("Demo Mode is off the home menu (the game's --demo stays)", () => {
+    expect(rows.some((r) => r.id === "demo")).toBe(false);
   });
 
   test("the update row checks when nothing is known, and says so when one is waiting", () => {
@@ -125,8 +129,8 @@ describe("moving through a menu", () => {
   });
 
   test("a selection that went out of range or onto a greyed row is moved", () => {
-    expect(fixRow(rows, 99)).toBe(7);
-    expect(fixRow(rows, 5)).toBe(6);
+    expect(fixRow(rows, 99)).toBe(6);
+    expect(fixRow(rows, 4)).toBe(5);
     expect(fixRow(rows, -3)).toBe(0);
     expect(fixRow([], 2)).toBe(0);
   });
@@ -144,11 +148,12 @@ describe("settings", () => {
 
   test("HD text is off, its guide font none, until picked", () => {
     const fonts = ["Crash-a-like.ttf", "Other.otf"];
-    const row = (v: View) => settingsRows(v, 1).find((r) => r.id === "font")!;
+    const row = (v: View) => fontRow(v);
     expect(settingsRows(view(), 1).find((r) => r.id === "hd_text")!.value).toBe("OFF");
     expect(row(view()).value).toBe("NONE");
     expect(row(view()).enabled).toBe(false);
-    expect(settingsRows(view(), 1).some((r) => r.id === "openfonts")).toBe(true);
+    // hidden for now (beard 2026-12-05): guide font, HD assets, HD skins, the fonts folder; their settings still work
+    for (const id of ["font", "openfonts", "hd_assets", "hd_skins"]) expect(settingsRows(view({ settings: settings({ hd_text: true }) }), 1).some((r) => r.id === id)).toBe(false);
     const hd = change(settings(), "hd_text", 1, RES);
     expect(hd.hd_text).toBe(true);
     expect(row(view({ settings: hd })).enabled).toBe(true);
@@ -165,7 +170,6 @@ describe("settings", () => {
     expect(row(view({ settings: on })).value).toBe("MISSING");
     expect(change(hd, "font", 1, RES).font).toBe("crash-a-like");
     // HD assets: their own switch, off by default
-    expect(settingsRows(view(), 1).find((r) => r.id === "hd_assets")!.value).toBe("OFF");
     expect(change(settings(), "hd_assets", 1, RES).hd_assets).toBe(true);
   });
 
@@ -175,20 +179,17 @@ describe("settings", () => {
     expect(change(settings(), "dither", -1, RES).dither).toBe(0);
   });
 
-  test("widescreen goes 4:3, stretched, true", () => {
+  test("widescreen goes 4:3, stretched, true, true with a wide HUD", () => {
     expect(settingsRows(view(), 0).find((r) => r.id === "widescreen")!.value).toBe("TRUE WIDESCREEN");
-    const off = change(settings(), "widescreen", 1, RES);
+    expect(settingsRows(view(), 0).some((r) => r.id === "hud_widescreen")).toBe(false);
+    const wide = change(settings(), "widescreen", 1, RES);
+    expect([wide.widescreen, wide.true_widescreen, wide.hud_widescreen]).toEqual([true, true, false]);
+    const off = change(wide, "widescreen", 1, RES);
     expect([off.widescreen, off.true_widescreen]).toEqual([false, true]);
     const stretched = change(off, "widescreen", 1, RES);
     expect([stretched.widescreen, stretched.true_widescreen]).toEqual([true, false]);
     const back = change(stretched, "widescreen", 1, RES);
-    expect([back.widescreen, back.true_widescreen]).toEqual([true, true]);
-  });
-
-  test("the widescreen HUD is offered with true widescreen only, and flips", () => {
-    expect(settingsRows(view(), 0).find((r) => r.id === "hud_widescreen")!.enabled).toBe(true);
-    expect(settingsRows(view({ settings: settings({ true_widescreen: false }) }), 0).find((r) => r.id === "hud_widescreen")!.enabled).toBe(false);
-    expect(change(settings(), "hud_widescreen", 1, RES).hud_widescreen).toBe(false);
+    expect([back.widescreen, back.true_widescreen, back.hud_widescreen]).toEqual([true, true, true]);
   });
 
   test("field of view and camera distance step and stop at their ends", () => {
@@ -294,11 +295,35 @@ describe("settings", () => {
     expect(change(v.settings, "skingone:gone", 1, RES, found).skins).toEqual(["Pink"]);
   });
 
-  test("FSR sharpness is offered only with FSR, pad types only with controllers", () => {
-    expect(settingsRows(view(), 1).find((r) => r.id === "sharpness")!.enabled).toBe(false);
-    expect(settingsRows(view({ settings: settings({ upscale: 2 }) }), 1).find((r) => r.id === "sharpness")!.enabled).toBe(true);
+  test("upscaling holds pixel-perfect and FSR's sharpness; vibration only with controllers", () => {
+    const row = (s: Settings) => settingsRows(view({ settings: s }), 1).find((r) => r.id === "upscale")!.value;
+    expect(row(settings())).toBe("SHARP PIXELS");
+    const pp = change(settings(), "upscale", 1, RES);
+    expect([pp.upscale, pp.intscale, row(pp)]).toEqual([0, true, "PIXEL-PERFECT"]);
+    const smooth = change(pp, "upscale", 1, RES);
+    expect([smooth.upscale, smooth.intscale]).toEqual([1, false]);
+    const soft = change(smooth, "upscale", 1, RES);
+    expect([soft.upscale, soft.sharpness, row(soft)]).toEqual([2, 0, "FSR 1 SOFT"]);
+    expect(row(settings({ upscale: 2, sharpness: 1 }))).toBe("FSR 1");
+    const sharp = change(settings({ upscale: 2, sharpness: 1 }), "upscale", 1, RES);
+    expect([sharp.sharpness, row(sharp)]).toEqual([2, "FSR 1 SHARP"]);
+    expect(change(sharp, "upscale", 1, RES).upscale).toBe(0);
+    expect(settingsRows(view(), 0).some((r) => r.id === "intscale")).toBe(false);
+    expect(settingsRows(view(), 1).some((r) => r.id === "sharpness")).toBe(false);
     const off = settingsRows(view({ settings: settings({ controller: false }) }), 2);
-    for (const id of ["xbox", "playstation", "other", "vibration"]) expect(off.find((r) => r.id === id)!.enabled).toBe(false);
+    expect(off.find((r) => r.id === "vibration")!.enabled).toBe(false);
+    for (const id of ["xbox", "playstation", "other"]) expect(off.some((r) => r.id === id)).toBe(false);
+  });
+
+  test("PS1 wobble effect: off keeps the fix on, on brings the wobble and warping back", () => {
+    const fixed = settings({ precise_vertices: true, perspective_textures: true });
+    const row = (s: Settings) => settingsRows(view({ settings: s }), 1).find((r) => r.id === "wobble")!.value;
+    expect(row(fixed)).toBe("OFF");
+    const wobble = change(fixed, "wobble", 1, RES);
+    expect([wobble.precise_vertices, wobble.perspective_textures, row(wobble)]).toEqual([false, false, "ON"]);
+    const back = change(wobble, "wobble", -1, RES);
+    expect([back.precise_vertices, back.perspective_textures]).toEqual([true, true]);
+    for (const id of ["precise_vertices", "perspective_textures"]) expect(settingsRows(view(), 1).some((r) => r.id === id)).toBe(false);
   });
 
   test("the resolution shows its aspect and steps through the list, wrapping", () => {
@@ -317,7 +342,7 @@ describe("settings", () => {
   });
 
   test("choices wrap, brightness stops at its ends, toggles flip", () => {
-    expect(change(settings({ upscale: 2 }), "upscale", 1, RES).upscale).toBe(0);
+    expect(change(settings({ upscale: 2, sharpness: 2 }), "upscale", 1, RES).upscale).toBe(0);
     expect(change(settings({ crt: 0 }), "crt", -1, RES).crt).toBe(3);
     expect(change(settings({ brightness: 2 }), "brightness", 1, RES).brightness).toBe(2);
     expect(change(settings({ brightness: -2 }), "brightness", -1, RES).brightness).toBe(-2);

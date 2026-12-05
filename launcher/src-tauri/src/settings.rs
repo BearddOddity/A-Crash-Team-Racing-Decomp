@@ -439,6 +439,10 @@ impl Settings {
         if !self.keyboard && !self.controller {
             self.keyboard = true;
         }
+        // The pad-family switches left the menu (beard 2026-12-05): every pad is opened, so none stays off unseen.
+        self.xbox = true;
+        self.playstation = true;
+        self.other = true;
         self.keys.resize(BINDS.len(), String::new());
         for (i, k) in self.keys.iter_mut().enumerate() {
             if !is_key_bind(k) {
@@ -678,6 +682,12 @@ mod tests {
         assert_eq!(out.get("input", "pad_l1").as_deref(), Some("leftpaddle1"));
         assert_eq!(out.get("input", "pad_right").as_deref(), Some("dpright"));
         assert_eq!(Settings::load(&out, (1920, 1080)), s);
+    }
+
+    #[test]
+    fn pad_families_are_always_on() {
+        let s = Settings::load(&Ini::parse("[input]\nxbox = 0\nother = 0\n"), (1920, 1080));
+        assert!(s.xbox && s.playstation && s.other);
     }
 
     #[test]
