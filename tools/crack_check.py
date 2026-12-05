@@ -14,7 +14,7 @@ A crack pixel is sky or nothing with track pieces on both sides, across, down or
 PS1 pixels apart. It is "closed" when the filler changed it, "open" when it still shows. Open cracks are grouped
 into spots; each spot says where on the screen it is (left edge, middle, right edge: tenths of the width), how wide
 it is in PS1 pixels, what shows through (sky or nothing), whether each side was grown, and why the filler left it
-(wider than 1.5 PS1 pixels, open into the sky, on a slant, one piece both sides).
+(wider than 1.5 PS1 pixels of sky or 3 of nothing, open into the sky, on a slant, one piece both sides).
 
 Writes <out>/report.md and, for the biggest spots, <out>/crop-<frame>-<n>.png: the shown picture zoomed, the same
 with the open crack in magenta, and the mask (green grown track, orange track at the PS1's corners, blue sky,
@@ -176,7 +176,7 @@ def label(mask: np.ndarray) -> tuple[np.ndarray, int]:
 
 def filler_edge(mark: np.ndarray, x: int, y: int, sx: int, sy: int, limit: float) -> tuple[int, int]:
     h, w = mark.shape
-    for i in range(1, 33):
+    for i in range(1, 65):
         if i > limit:
             break
         px, py = min(max(x + sx * i, 0), w - 1), min(max(y + sy * i, 0), h - 1)
@@ -220,10 +220,13 @@ def filler_closed_end(mark: np.ndarray, x: int, y: int, ax: int, ay: int, lx: in
     return True
 
 
-def filler_why(mark: np.ndarray, x: int, y: int, reach: tuple[float, float]) -> str:
-    """Why the slit filler leaves this crack pixel (or 'filled' when it would fill it)."""
+def filler_why(mark: np.ndarray, x: int, y: int, reach: tuple[float, float], reach_black: tuple[float, float]) -> str:
+    """Why the slit filler leaves this crack pixel (or 'filled' when it would fill it). Sky is filled across
+    1.5 PS1 px at most, nothing drawn (a black line) across 3."""
     if mark[y, x] > 1:
         return "not a crack"
+    wide = "wider than 1.5 PS1 px" if mark[y, x] == 1 else "wider than 3 PS1 px"
+    reach = reach if mark[y, x] == 1 else reach_black
     reasons = []
     for axis in range(2):
         ax, ay = (0, 1) if axis == 0 else (1, 0)
@@ -232,11 +235,11 @@ def filler_why(mark: np.ndarray, x: int, y: int, reach: tuple[float, float]) -> 
         a = filler_edge(mark, x, y, ax, ay, limit)
         b = filler_edge(mark, x, y, -ax, -ay, limit)
         if not (filler_track(a[0]) and filler_track(b[0])):
-            reasons.append("wider than 1.5 PS1 px" if a[0] == 0 or b[0] == 0 else "not track both sides")
+            reasons.append(wide if a[0] == 0 or b[0] == 0 else "not track both sides")
         elif a[0] == b[0]:
             reasons.append("one piece both sides")
         elif a[1] + b[1] - 1 > limit:
-            reasons.append("wider than 1.5 PS1 px")
+            reasons.append(wide)
         elif not (filler_closed_end(mark, x, y, ax, ay, lx, ly, limit) and filler_closed_end(mark, x, y, ax, ay, -lx, -ly, limit)):
             reasons.append("opens into the sky")
         else:
@@ -393,6 +396,7 @@ def check_frame(mask_path: Path, out: Path, reach: float, crops: int) -> dict:
     open_ = crack & ~changed
     labels, count = label(open_)
     filler_reach = (min(16.0, float(np.ceil(1.5 * scale[0]))), min(16.0, float(np.ceil(1.5 * scale[1]))))
+    filler_reach_black = (min(32.0, float(np.floor(3.0 * scale[0]))), min(32.0, float(np.floor(3.0 * scale[1]))))
 
     spots = []
     if count:
@@ -410,7 +414,7 @@ def check_frame(mask_path: Path, out: Path, reach: float, crops: int) -> dict:
             sample = np.linspace(0, n - 1, min(n, 9)).astype(int)
             whys: dict[str, int] = {}
             for k in sample:
-                why = filler_why(mark, int(part_x[k]), int(part_y[k]), filler_reach)
+                why = filler_why(mark, int(part_x[k]), int(part_y[k]), filler_reach, filler_reach_black)
                 whys[why] = whys.get(why, 0) + 1
             cx = (x0 + x1) / 2 / w
             spots.append({
