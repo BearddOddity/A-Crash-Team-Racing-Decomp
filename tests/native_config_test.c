@@ -52,6 +52,9 @@ int main(void)
 	// Graphics settings, as words or numbers.
 	NativeConfig_SetDefaults(&c);
 	EXPECT(c.upscale == NATIVE_UPSCALE_SHARP && c.antialias == NATIVE_AA_OFF && c.crt == NATIVE_CRT_OFF);
+	EXPECT(c.vsync == 1); // on by default: no tear line
+	NativeConfig_ParseText(&c, "[video]\nvsync=0\n");
+	EXPECT(c.vsync == 0);
 	NativeConfig_ParseText(&c,
 		"[graphics]\nupscale=fsr\nsharpness=high\nantialiasing=fxaa\ncrt=curved\nvsync=1\n"
 		"texture_filter=1\nbrightness=-1\ninteger_scale=1\n[input]\nvibration=0\n");

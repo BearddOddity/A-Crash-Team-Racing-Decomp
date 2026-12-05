@@ -397,11 +397,17 @@ internal void NativeRenderer_ResolveGpuMeasurements(b32 waitForResults)
 
 void NativeRenderer_UpdateSwapIntervalState(int swapInterval)
 {
-	// VSync on: adaptive where the driver has it (no stall on a late frame), else plain.
-	if ((swapInterval == 0) || !SDL_GL_SetSwapInterval(-1))
+	// VSync on = plain swap interval 1: every frame waits for the monitor's refresh,
+	// so no tear line ever shows. Adaptive (-1) tore on any late frame.
+	static int s_swapInterval = -2;
+	const int want = (swapInterval != 0) ? 1 : 0;
+
+	if (want == s_swapInterval)
 	{
-		SDL_GL_SetSwapInterval(swapInterval);
+		return;
 	}
+	s_swapInterval = want;
+	SDL_GL_SetSwapInterval(want);
 }
 
 void NativeRenderer_BeginScene(void)
