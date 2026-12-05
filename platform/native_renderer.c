@@ -138,6 +138,8 @@ global_variable struct NativeRenderTarget s_slitFilledTarget;
 global_variable GLuint s_slitFillShader;
 global_variable GLint s_slitFillTexelLoc = -1;
 global_variable GLint s_slitFillReachLoc = -1;
+global_variable GLint s_slitFillReachBlackLoc = -1;
+global_variable GLint s_slitFillReachGroundLoc = -1;
 // The picture being presented: the main target (s_hudWorldTarget with the HUD overlay), slits filled.
 global_variable const struct NativeRenderTarget *s_shownTarget;
 global_variable GLuint s_hudCompositeShader;
@@ -3105,50 +3107,73 @@ internal void NativeRenderer_DestroyPostFx(void)
 // canyon wall stops short of the sand below it and the sky shows between them, on the PS1 too: a pixel or two
 // there, a line at more pixels. At more pixels than the PS1's a sky pixel is filled, from the pieces on its two
 // sides, when it is in a slit: a run of sky at most 1.5 PS1 pixels across, between two different track pieces, that
-// stays that thin along its length and ends in track pieces at both ends (a crack, closed all round). Kept: the sky
-// between leaves or through a fence (see-through texels, slitMark), a notch in an outline against the sky (it opens
-// into the sky), anything next to a kart, an effect or the HUD. Only the picture shown changes; the game's VRAM copy
-// keeps the PS1's.
-// ponytail: followed 96 pixels along at most: a longer thin run counts as closed. A level whose background is a
-// plain clear (no sky polygons) keeps its slits (the clear marks nothing).
+// stays that thin all along its length and ends in track pieces at both ends (a crack, closed all round). Kept: the
+// sky between leaves or through a fence (see-through texels, slitMark), a notch in an outline against the sky (it
+// opens into the sky), anything next to a kart, an effect or the HUD. Only the picture shown changes; the game's VRAM
+// copy keeps the PS1's.
+// Whole or not at all (beard 2026-12-05, "textures getting cut off"): a gap that tapers, thin at one end and wider
+// at the other (Crash Cove's pink sky between two rock arches, the sky under its waterfall walkway), is left as it
+// is. Filled where thin, it stopped in a hard straight edge where it grew wider, like a texture cut off.
+// Black lines (beard 2026-12-05, "fill in the black lines too"): where no sky polygon is drawn the clear colour
+// shows through a crack (nothing marked, 0). Where it shows black, such a pixel is filled by the same rules as sky,
+// up to 3 PS1 pixels across: Sewer Speedway's pillars and walls leave black seams 2-3 pixels wide, on the PS1 too.
+// The ground colour (beard 2026-12-05, "it should match the rest of the area's green, blend it into the grass"):
+// Turbo Track's clear colour is lime green, close to its grass, and a flat strip of it shows under the far fence,
+// up to about 5 PS1 pixels tall. Nothing drawn in a colour other than black is filled up to 8 PS1 pixels across
+// (3 in split screen) from the side that looks like it (the grass, not the purple fence), that side's texture
+// mirrored across its edge, so the grass runs on up to the fence. When neither side looks like it (Coco Park's
+// blue clear colour between white pieces), it is left as it is. A wider run of sky between two pieces can be the
+// real sky between two far ones. Open sky and a wide stretch of black stay as they are, and so do split screen's
+// dividers (4 and 6 PS1 pixels).
+// ponytail: followed 96 pixels along at most: a longer thin run counts as closed.
 global_variable const char *ctr_fill_slits_shader = NATIVE_POST_VERTEX
 	"#ifdef FRAGMENT\n"
 	"varying vec2 v_uv;\n"
 	"uniform sampler2D s_texture;\n"
 	"uniform sampler2D s_mask;\n"
 	"uniform vec2 texel;\n"
-	"uniform vec2 reach; // 1.5 PS1 pixels across and down, in this picture's pixels (16 at most)\n"
+	"uniform vec2 reach; // 1.5 PS1 pixels across and down, in this picture's pixels (16 at most): sky\n"
+	"uniform vec2 reachBlack; // 3 PS1 pixels, rounded down (32 at most): nothing drawn and black, a black line\n"
+	"uniform vec2 reachGround; // 8 PS1 pixels, rounded down (64 at most; 3 in split screen): the ground colour\n"
 	"float markAt(vec2 uv) { return floor(texture2D(s_mask, uv).r * 255.0 + 0.5); }\n"
 	"bool trackPiece(float mark) { return (mark >= 2.0) && (mark <= 254.0); }\n"
-	"// The first pixel that isn't sky going step by step, within limit: its mark and how many steps; none: 0, 0.\n"
-	"vec2 edge(vec2 uv, vec2 step, float limit) {\n"
-	"\tfor (int i = 1; i <= 32; i++) {\n"
+	"bool blackAt(vec2 uv) { vec3 c = texture2D(s_texture, uv).rgb; return max(c.r, max(c.g, c.b)) < 0.2; }\n"
+	"// A pixel of a gap. Sky and black lines (ground false): sky (1), or nothing drawn (0) where that shows black.\n"
+	"// The ground (ground true): nothing drawn where that shows any other colour, the level's own ground colour.\n"
+	"bool gapAt(vec2 uv, bool ground) {\n"
+	"\tfloat mark = markAt(uv);\n"
+	"\tif (mark == 1.0) { return !ground; }\n"
+	"\tif (mark != 0.0) { return false; }\n"
+	"\treturn blackAt(uv) != ground;\n"
+	"}\n"
+	"// The first pixel that isn't of the gap going step by step, within limit: its mark and how many steps; none: 0, 0.\n"
+	"vec2 edge(vec2 uv, vec2 step, float limit, bool ground) {\n"
+	"\tfor (int i = 1; i <= 64; i++) {\n"
 	"\t\tif (float(i) > limit) { break; }\n"
-	"\t\tfloat mark = markAt(uv + step * float(i));\n"
-	"\t\tif (mark != 1.0) { return vec2(mark, float(i)); }\n"
+	"\t\tvec2 p = uv + step * float(i);\n"
+	"\t\tif (!gapAt(p, ground)) { return vec2(markAt(p), float(i)); }\n"
 	"\t}\n"
 	"\treturn vec2(0.0);\n"
 	"}\n"
-	"// The sky through uv across step, when thin: track pieces both sides at most limit apart: the steps to each side.\n"
-	"vec2 thinRun(vec2 uv, vec2 step, float limit) {\n"
-	"\tvec2 a = edge(uv, step, limit);\n"
-	"\tvec2 b = edge(uv, -step, limit);\n"
+	"// The gap through uv across step, when thin: track pieces both sides at most limit apart: the steps to each side.\n"
+	"vec2 thinRun(vec2 uv, vec2 step, float limit, bool ground) {\n"
+	"\tvec2 a = edge(uv, step, limit, ground);\n"
+	"\tvec2 b = edge(uv, -step, limit, ground);\n"
 	"\treturn (trackPiece(a.x) && trackPiece(b.x) && (a.y + b.y - 1.0 <= limit)) ? vec2(a.y, b.y) : vec2(0.0);\n"
 	"}\n"
 	"// Following the thin run along `along`: true when it ends in a track piece (or the picture's edge), false when it\n"
-	"// widens into the sky or meets anything else.\n"
-	"bool closedEnd(vec2 uv, vec2 across, vec2 along, float limit) {\n"
+	"// grows wider than limit anywhere (whole or not at all) or meets anything else.\n"
+	"bool closedEnd(vec2 uv, vec2 across, vec2 along, float limit, bool ground) {\n"
 	"\tvec2 p = uv;\n"
 	"\tfor (int i = 0; i < 96; i++) {\n"
 	"\t\tp += along;\n"
 	"\t\tif (any(lessThan(p, vec2(0.0))) || any(greaterThan(p, vec2(1.0)))) { return true; }\n"
-	"\t\tfloat mark = markAt(p);\n"
-	"\t\tif (mark != 1.0) {\n"
-	"\t\t\tif (markAt(p + across) == 1.0) { p += across; }\n"
-	"\t\t\telse if (markAt(p - across) == 1.0) { p -= across; }\n"
-	"\t\t\telse { return trackPiece(mark); }\n"
+	"\t\tif (!gapAt(p, ground)) {\n"
+	"\t\t\tif (gapAt(p + across, ground)) { p += across; }\n"
+	"\t\t\telse if (gapAt(p - across, ground)) { p -= across; }\n"
+	"\t\t\telse { return trackPiece(markAt(p)); }\n"
 	"\t\t}\n"
-	"\t\tvec2 r = thinRun(p, across, limit * 2.0);\n"
+	"\t\tvec2 r = thinRun(p, across, limit, ground);\n"
 	"\t\tif (r.x == 0.0) { return false; }\n"
 	"\t\tp += across * floor((r.x - r.y) * 0.5);\n"
 	"\t}\n"
@@ -3156,20 +3181,35 @@ global_variable const char *ctr_fill_slits_shader = NATIVE_POST_VERTEX
 	"}\n"
 	"void main() {\n"
 	"\tvec4 color = texture2D(s_texture, v_uv);\n"
-	"\tif (markAt(v_uv) == 1.0) {\n"
+	"\tbool ground = gapAt(v_uv, true);\n"
+	"\tif (ground || gapAt(v_uv, false)) {\n"
+	"\t\tvec2 across = ground ? reachGround : ((markAt(v_uv) == 0.0) ? reachBlack : reach);\n"
 	"\t\tfor (int axis = 0; axis < 2; axis++) {\n"
 	"\t\t\tvec2 d = (axis == 0) ? vec2(0.0, texel.y) : vec2(texel.x, 0.0);\n"
 	"\t\t\tvec2 along = (axis == 0) ? vec2(texel.x, 0.0) : vec2(0.0, texel.y);\n"
-	"\t\t\tfloat limit = (axis == 0) ? reach.y : reach.x;\n"
-	"\t\t\tvec2 a = edge(v_uv, d, limit);\n"
-	"\t\t\tvec2 b = edge(v_uv, -d, limit);\n"
-	"\t\t\tif (trackPiece(a.x) && trackPiece(b.x) && (a.x != b.x) && (a.y + b.y - 1.0 <= limit) &&\n"
-	"\t\t\t    closedEnd(v_uv, d, along, limit) && closedEnd(v_uv, d, -along, limit)) {\n"
-	"\t\t\t\tvec4 ca = texture2D(s_texture, v_uv + d * a.y);\n"
-	"\t\t\t\tvec4 cb = texture2D(s_texture, v_uv - d * b.y);\n"
+	"\t\t\tfloat limit = (axis == 0) ? across.y : across.x;\n"
+	"\t\t\tvec2 a = edge(v_uv, d, limit, ground);\n"
+	"\t\t\tvec2 b = edge(v_uv, -d, limit, ground);\n"
+	"\t\t\tif (!(trackPiece(a.x) && trackPiece(b.x) && (ground || (a.x != b.x)) && (a.y + b.y - 1.0 <= limit))) { continue; }\n"
+	"\t\t\tvec4 ca = texture2D(s_texture, v_uv + d * a.y);\n"
+	"\t\t\tvec4 cb = texture2D(s_texture, v_uv - d * b.y);\n"
+	"\t\t\t// The ground: from the side that looks like it, when one does (0.5 of 3, red, green and blue apart).\n"
+	"\t\t\tfloat da = dot(abs(ca.rgb - color.rgb), vec3(1.0));\n"
+	"\t\t\tfloat db = dot(abs(cb.rgb - color.rgb), vec3(1.0));\n"
+	"\t\t\tif (ground && (min(da, db) >= 0.5)) { continue; }\n"
+	"\t\t\tif (!(closedEnd(v_uv, d, along, limit, ground) && closedEnd(v_uv, d, -along, limit, ground))) { continue; }\n"
+	"\t\t\tif (ground) {\n"
+	"\t\t\t\t// That side's texture mirrored across its edge, into the next piece too (the grass is many pieces;\n"
+	"\t\t\t\t// its edge pixel alone streaked it); its edge pixel where the mirror meets no track piece.\n"
+	"\t\t\t\tbool useA = da <= db;\n"
+	"\t\t\t\tvec2 s = useA ? d : -d;\n"
+	"\t\t\t\tfloat k = useA ? a.y : b.y;\n"
+	"\t\t\t\tvec2 mirror = v_uv + s * (2.0 * k - 1.0);\n"
+	"\t\t\t\tcolor = trackPiece(markAt(mirror)) ? texture2D(s_texture, mirror) : (useA ? ca : cb);\n"
+	"\t\t\t} else {\n"
 	"\t\t\t\tcolor = (ca * b.y + cb * a.y) / (a.y + b.y);\n"
-	"\t\t\t\tbreak;\n"
 	"\t\t\t}\n"
+	"\t\t\tbreak;\n"
 	"\t\t}\n"
 	"\t}\n"
 	"\tfragColor = color;\n"
@@ -3198,6 +3238,8 @@ internal const struct NativeRenderTarget *NativeRenderer_FillSlits(const struct 
 		glUniform1i(glGetUniformLocation(s_slitFillShader, "s_mask"), 2);
 		s_slitFillTexelLoc = glGetUniformLocation(s_slitFillShader, "texel");
 		s_slitFillReachLoc = glGetUniformLocation(s_slitFillShader, "reach");
+		s_slitFillReachBlackLoc = glGetUniformLocation(s_slitFillShader, "reachBlack");
+		s_slitFillReachGroundLoc = glGetUniformLocation(s_slitFillShader, "reachGround");
 	}
 	if (s_slitFilledTarget.framebuffer == 0)
 	{
@@ -3215,9 +3257,17 @@ internal const struct NativeRenderTarget *NativeRenderer_FillSlits(const struct 
 	NativeRenderer_SetScissorState(0);
 	glUseProgram(s_slitFillShader);
 	glUniform2f(s_slitFillTexelLoc, 1.0f / (float)shown->width, 1.0f / (float)shown->height);
-	// 16 at most: followed at twice that across, within edge()'s 32 steps
-	glUniform2f(s_slitFillReachLoc, SDL_min(16.0f, SDL_ceilf(1.5f * (float)shown->width / (float)psxW)),
-	            SDL_min(16.0f, SDL_ceilf(1.5f * (float)shown->height / (float)psxH)));
+	// Within edge()'s 64 steps. The black lines' and the ground's reach is rounded down, so split screen's 4 PS1
+	// pixel divider stays wider than it at any scale; in split screen the ground keeps the black lines' 3.
+	{
+		const float groundPs1 = (sdata_static.gameTracker.numPlyrCurrGame > 1) ? 3.0f : 8.0f;
+		glUniform2f(s_slitFillReachLoc, SDL_min(16.0f, SDL_ceilf(1.5f * (float)shown->width / (float)psxW)),
+		            SDL_min(16.0f, SDL_ceilf(1.5f * (float)shown->height / (float)psxH)));
+		glUniform2f(s_slitFillReachBlackLoc, SDL_min(32.0f, SDL_floorf(3.0f * (float)shown->width / (float)psxW)),
+		            SDL_min(32.0f, SDL_floorf(3.0f * (float)shown->height / (float)psxH)));
+		glUniform2f(s_slitFillReachGroundLoc, SDL_min(64.0f, SDL_floorf(groundPs1 * (float)shown->width / (float)psxW)),
+		            SDL_min(64.0f, SDL_floorf(groundPs1 * (float)shown->height / (float)psxH)));
+	}
 	glActiveTexture(GL_TEXTURE2);
 	glBindTexture(GL_TEXTURE_2D, s_slitMaskTexture);
 	NativeRenderer_PostPass(s_slitFillShader, shown->texture, s_slitFilledTarget.framebuffer, 0, 0, shown->width, shown->height);
