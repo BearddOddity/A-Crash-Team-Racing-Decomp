@@ -14,7 +14,8 @@ A crack pixel is sky or nothing with track pieces on both sides, across, down or
 PS1 pixels apart. It is "closed" when the filler changed it, "open" when it still shows. Open cracks are grouped
 into spots; each spot says where on the screen it is (left edge, middle, right edge: tenths of the width), how wide
 it is in PS1 pixels, what shows through (sky or nothing), whether each side was grown, and why the filler left it
-(wider than 1.5 PS1 pixels, or 3 where the clear colour is black, open into the sky, on a slant, one piece both sides).
+(wider than 1.5 PS1 pixels, or 3 where the clear colour is black, a clear colour that isn't black, open into the sky,
+on a slant, one piece both sides).
 
 Writes <out>/report.md and, for the biggest spots, <out>/crop-<frame>-<n>.png: the shown picture zoomed, the same
 with the open crack in magenta, and the mask (green grown track, orange track at the PS1's corners, blue sky,
@@ -220,10 +221,19 @@ def filler_closed_end(mark: np.ndarray, x: int, y: int, ax: int, ay: int, lx: in
     return True
 
 
+def filler_marks(mark: np.ndarray, scene: np.ndarray) -> np.ndarray:
+    """The mask as the filler reads it: nothing drawn (0) that doesn't show black (max channel 51 or more, the
+    shader's 0.2) is the level's own ground, never filled or filled across (Turbo Track's lime green): 255 here."""
+    out = mark.copy()
+    out[(mark == 0) & (scene[..., :3].max(axis=-1) >= 51)] = 255
+    return out
+
+
 def filler_why(mark: np.ndarray, x: int, y: int, reach: tuple[float, float], reach_black: tuple[float, float],
                black: bool = False) -> str:
-    """Why the slit filler leaves this crack pixel (or 'filled' when it would fill it). Sky and any clear colour
-    are filled across 1.5 PS1 px at most, nothing drawn where the clear colour is black (a black line) across 3."""
+    """Why the slit filler leaves this crack pixel (or 'filled' when it would fill it). Sky is filled across 1.5 PS1
+    px at most, nothing drawn where the clear colour is black (a black line) across 3. `mark` is the filler's view
+    (filler_marks): nothing drawn in any other colour counts as anything else."""
     if mark[y, x] > 1:
         return "not a crack"
     wide_black = mark[y, x] == 0 and black
@@ -399,6 +409,7 @@ def check_frame(mask_path: Path, out: Path, reach: float, crops: int) -> dict:
     labels, count = label(open_)
     filler_reach = (min(16.0, float(np.ceil(1.5 * scale[0]))), min(16.0, float(np.ceil(1.5 * scale[1]))))
     filler_reach_black = (min(32.0, float(np.floor(3.0 * scale[0]))), min(32.0, float(np.floor(3.0 * scale[1]))))
+    fill_mark = filler_marks(mark, scene)
 
     spots = []
     if count:
@@ -417,7 +428,10 @@ def check_frame(mask_path: Path, out: Path, reach: float, crops: int) -> dict:
             whys: dict[str, int] = {}
             for k in sample:
                 px, py = int(part_x[k]), int(part_y[k])
-                why = filler_why(mark, px, py, filler_reach, filler_reach_black, bool(scene[py, px].max() < 51))
+                if fill_mark[py, px] == 255:
+                    why = "clear colour, not black"
+                else:
+                    why = filler_why(fill_mark, px, py, filler_reach, filler_reach_black, bool(scene[py, px].max() < 51))
                 whys[why] = whys.get(why, 0) + 1
             cx = (x0 + x1) / 2 / w
             spots.append({
