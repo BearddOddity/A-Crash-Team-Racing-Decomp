@@ -641,6 +641,19 @@ static __inline__ void RenderAllLevelGeometry(struct GameTracker *gGT, struct Le
 			scratch->topLevelNearDepthThreshold = (s32)((u32)distToScreen * 7u);
 			scratch->recursiveNearDepthThreshold = RenderAllLevelGeometry_Div256((s32)((u32)distToScreen * 0x380u));
 			scratch->fullDynamicFadeDepthStart = CTR_MipsAddLo(scratch->bspLodDistanceThreshold, MAIN_RENDER_LEVEL_GEOMETRY_FULL_DYNAMIC_FADE_OFFSET);
+#ifdef CTR_NATIVE
+			// Texture distance (opt-in): the sharp textures and the pieces that carry them reach twice or four
+			// times as far before the level changes to its far pieces and blurrier textures.
+			if (g_nativeConfig.textureDistance != NATIVE_TEXTURE_DISTANCE_PS1)
+			{
+				const s32 further = 1 << g_nativeConfig.textureDistance;
+				scratch->bspLodDistanceThreshold *= further;
+				scratch->textureLodDepthThreshold0 *= further;
+				scratch->textureLodDepthThreshold1 *= further;
+				scratch->topLevelNearDepthThreshold *= further;
+				scratch->fullDynamicFadeDepthStart = scratch->bspLodDistanceThreshold + MAIN_RENDER_LEVEL_GEOMETRY_FULL_DYNAMIC_FADE_OFFSET;
+			}
+#endif
 		}
 
 		RenderLists_PreInit();

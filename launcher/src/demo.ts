@@ -44,6 +44,7 @@ export function demoBackend(q: URLSearchParams): Backend {
     brightness: 0,
     texfilter: false,
     dither: 1,
+    texture_distance: 0,
     precise_vertices: true,
     perspective_textures: true,
     hd_skins: false,

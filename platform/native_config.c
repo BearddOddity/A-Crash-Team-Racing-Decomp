@@ -42,6 +42,7 @@ void NativeConfig_SetDefaults(struct NativeConfig *config)
 	config->brightness = 0;
 	config->integerScale = 0;
 	config->dither = NATIVE_DITHER_PS1;
+	config->textureDistance = NATIVE_TEXTURE_DISTANCE_PS1;
 	// No wobble by default (Beardd 2026-12-01); 0 in the ini brings the PS1's wobble back.
 	config->preciseVertices = 1;
 	config->perspectiveTextures = 1;
@@ -201,6 +202,7 @@ static const char *const s_aaWords[] = {"off", "fxaa"};
 static const char *const s_crtWords[] = {"off", "scanlines", "curved", "true"};
 static const char *const s_sharpWords[] = {"low", "medium", "high"};
 static const char *const s_ditherWords[] = {"off", "ps1", "fine"};
+static const char *const s_textureDistanceWords[] = {"ps1", "2x", "4x"};
 
 static int NativeConfig_ParseResolution(const char *value, int *width, int *height)
 {
@@ -367,6 +369,10 @@ static void NativeConfig_SetKey(struct NativeConfig *config, const char *key, co
 	else if (NativeConfig_EqualsNoCase(key, "dither"))
 	{
 		NativeConfig_ParseChoice(value, s_ditherWords, 3, &config->dither);
+	}
+	else if (NativeConfig_EqualsNoCase(key, "texture_distance"))
+	{
+		NativeConfig_ParseChoice(value, s_textureDistanceWords, 3, &config->textureDistance);
 	}
 	else if (NativeConfig_EqualsNoCase(key, "precise_vertices"))
 	{
@@ -806,5 +812,9 @@ void NativeConfig_Clamp(struct NativeConfig *config)
 	if (config->renderScale > NATIVE_CONFIG_MAX_RENDER_SCALE)
 	{
 		config->renderScale = NATIVE_CONFIG_MAX_RENDER_SCALE;
+	}
+	if ((config->textureDistance < NATIVE_TEXTURE_DISTANCE_PS1) || (config->textureDistance > NATIVE_TEXTURE_DISTANCE_4X))
+	{
+		config->textureDistance = NATIVE_TEXTURE_DISTANCE_PS1;
 	}
 }
