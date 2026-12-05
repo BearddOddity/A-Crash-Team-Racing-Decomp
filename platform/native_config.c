@@ -33,6 +33,7 @@ void NativeConfig_SetDefaults(struct NativeConfig *config)
 	memset(config->keyBinds, 0, sizeof(config->keyBinds));
 	memset(config->padBinds, 0, sizeof(config->padBinds));
 	config->vsync = 1;
+	config->frameRate = 30;
 	config->upscale = NATIVE_UPSCALE_SHARP;
 	config->sharpness = 1;
 	config->antialias = NATIVE_AA_OFF;
@@ -276,6 +277,10 @@ static void NativeConfig_SetKey(struct NativeConfig *config, const char *key, co
 	else if (NativeConfig_EqualsNoCase(key, "vsync"))
 	{
 		NativeConfig_ParseBool(value, &config->vsync);
+	}
+	else if (NativeConfig_EqualsNoCase(key, "frame_rate"))
+	{
+		NativeConfig_ParseInt(value, &config->frameRate);
 	}
 	else if (NativeConfig_EqualsNoCase(key, "upscale"))
 	{
@@ -607,6 +612,11 @@ void NativeConfig_ApplyArgs(struct NativeConfig *config, int argc, char **argv)
 		{
 			config->vsync = 0;
 		}
+		else if ((strcmp(arg, "--frame-rate") == 0) && (next != NULL))
+		{
+			NativeConfig_ParseInt(next, &config->frameRate);
+			i++;
+		}
 		else if ((strcmp(arg, "--upscale") == 0) && (next != NULL))
 		{
 			NativeConfig_ParseChoice(next, s_upscaleWords, 3, &config->upscale);
@@ -676,6 +686,8 @@ void NativeConfig_ApplyArgs(struct NativeConfig *config, int argc, char **argv)
 			config->costumes[0] = '\0';
 			// Recorded taps are the PS1's: Circle confirms in menus.
 			config->menuCircleBack = 0;
+			// The in-between frames change no game state, but they add VSync waits the replay's packets would hold.
+			config->frameRate = 30;
 		}
 		else if (strcmp(arg, "--hd-text") == 0)
 		{
@@ -749,6 +761,8 @@ void NativeConfig_ApplyEnv(struct NativeConfig *config)
 
 void NativeConfig_Clamp(struct NativeConfig *config)
 {
+	// Two rates: the PlayStation's 30 and 60 (one in-between picture a frame).
+	config->frameRate = (config->frameRate >= 60) ? 60 : 30;
 	if (config->width < NATIVE_CONFIG_MIN_WIDTH)
 	{
 		config->width = NATIVE_CONFIG_MIN_WIDTH;

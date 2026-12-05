@@ -30,6 +30,7 @@
 #include "platform/native_frame_dump.h"
 #include "platform/native_replay_scheduler.h"
 #include "platform/native_savestate.h"
+#include "platform/native_smooth.h"
 
 #include <platform.h>
 
@@ -55,6 +56,7 @@
 #include "platform/native_memory.c"
 #include "platform/native_checkpoint.c"
 #include "platform/native_checkpoint_file.c"
+#include "platform/native_smooth.c"
 #include "platform/native_cd.c"
 #include "platform/native_gpu_links.c"
 #include "platform/native_gpu.c"

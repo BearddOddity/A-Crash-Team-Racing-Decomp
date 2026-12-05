@@ -260,6 +260,7 @@ height = 1080
 fullscreen = 0
 widescreen = 1        ; 0 = 4:3 pillarboxed
 vsync = 1
+frame_rate = 30       ; 60 = a picture halfway between each two of the game's own; the game still runs at 30 (race speed and clock unchanged)
 [graphics]
 upscale = fsr         ; sharp | smooth | fsr
 sharpness = medium    ; low | medium | high (FSR only)
@@ -296,7 +297,7 @@ pad_right = +leftx    ; leftpaddle2 rightpaddle2 (back grips: a Steam Controller
 
 Command line: `--config FILE`, `--width N`, `--height N`, `--resolution WxH`,
 `--fullscreen`, `--windowed`, `--widescreen`, `--no-widescreen`, `--vsync`,
-`--no-vsync`, `--upscale sharp|smooth|fsr`, `--aa off|fxaa`,
+`--no-vsync`, `--frame-rate 30|60`, `--upscale sharp|smooth|fsr`, `--aa off|fxaa`,
 `--crt off|scanlines|curved|true`, `--no-keyboard`, `--no-controller`, `--no-xbox`,
 `--no-playstation`, `--no-other-pads`, `--menu-circle-back`. Environment: `CTR_NATIVE_WIDTH`, `_HEIGHT`, `_FULLSCREEN`,
 `_ASPECT` (`4:3`, `16:9`, `16:10`), `_KEYBOARD`, `_GAMEPAD`.

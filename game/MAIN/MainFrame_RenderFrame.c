@@ -2,6 +2,7 @@
 
 #ifdef CTR_NATIVE
 #include <platform/native_extras.h>
+#include <platform/native_smooth.h>
 #endif
 // Both builds: NATIVE_LAYER_MARK is nothing in the PS1 build.
 #include <platform/native_layers.h>
@@ -884,6 +885,13 @@ static __inline__ void RenderVSYNC(struct GameTracker *gGT)
 #ifdef CTR_NATIVE
 	// NOTE(aalhendi): Native VSync delivers VBlank; poll before testing readiness.
 	DrawSync(0);
+
+	// The in-between picture at 60 fps (platform/native_smooth.c) waits for its VBlank after the game is put back:
+	// a VBlank here would run the game's VBlank callback on state about to be undone.
+	if (g_nativeSmoothPass)
+	{
+		return;
+	}
 #endif
 
 	while ((GAME_TRACKER->bool_DrawOTag_InProgress != 0) || (sdata->vsyncTillFlip > 0))
@@ -1281,7 +1289,13 @@ DrawFinalLap:
 	{
 		MAINFRAME_PERF_BEGIN(NATIVE_PERF_BUCKET_MAINFRAME_REFRESHCARD);
 		NATIVE_LAYER_MARK(NATIVE_LAYER_HUD);
-		RefreshCard_Entry();
+#ifdef CTR_NATIVE
+		// The memory card is the game's own frame's to work, not the in-between picture's (native_smooth.c).
+		if (!g_nativeSmoothPass)
+#endif
+		{
+			RefreshCard_Entry();
+		}
 		MAINFRAME_PERF_END(NATIVE_PERF_BUCKET_MAINFRAME_REFRESHCARD);
 	}
 

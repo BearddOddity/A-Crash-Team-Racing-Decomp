@@ -18,6 +18,8 @@ export interface Settings {
   /** with true widescreen: the HUD keeps its shape, each piece in its corner (false: stretched with the picture) */
   hud_widescreen: boolean;
   vsync: boolean;
+  /** frames a second: 30 (the PlayStation's) or 60 (an in-between picture; the game itself still runs at 30) */
+  frame_rate: number;
   intscale: boolean;
   upscale: number;
   sharpness: number;

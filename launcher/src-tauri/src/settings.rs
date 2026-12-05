@@ -80,6 +80,8 @@ pub struct Settings {
     /// with true widescreen: the HUD keeps its shape, each piece in its corner (or stretches with the picture)
     pub hud_widescreen: bool,
     pub vsync: bool,
+    /// Frames a second, [video] frame_rate: 30 (the PlayStation's) or 60 (an in-between picture, the game still at 30).
+    pub frame_rate: u32,
     pub intscale: bool,
     pub upscale: usize,
     pub sharpness: usize,
@@ -313,6 +315,7 @@ impl Settings {
             true_widescreen: ini.get_bool("video", "true_widescreen", true),
             hud_widescreen: ini.get_bool("video", "hud_widescreen", true),
             vsync: ini.get_bool("video", "vsync", true),
+            frame_rate: if ini.get_int("video", "frame_rate", 30) >= 60 { 60 } else { 30 },
             intscale: ini.get_bool("graphics", "integer_scale", false),
             upscale: choice(ini, "graphics", "upscale", &UPSCALE, 0),
             sharpness: choice(ini, "graphics", "sharpness", &SHARPNESS, 1),
@@ -415,6 +418,7 @@ impl Settings {
         if self.crt >= CRT.len() {
             self.crt = 0;
         }
+        self.frame_rate = if self.frame_rate >= 60 { 60 } else { 30 };
         if self.dither >= DITHER.len() {
             self.dither = 1;
         }
@@ -443,6 +447,13 @@ impl Settings {
         if !self.keyboard && !self.controller {
             self.keyboard = true;
         }
+        // The pad-family switches left the menu (beard 2026-12-05): every pad is opened, so none stays off unseen.
+        self.xbox = true;
+        self.playstation = true;
+        self.other = true;
+        // Widescreen is ON or OFF (beard 2026-12-05): ON is true widescreen with the HUD in shape; stretched is gone.
+        self.true_widescreen = true;
+        self.hud_widescreen = true;
         self.keys.resize(BINDS.len(), String::new());
         for (i, k) in self.keys.iter_mut().enumerate() {
             if !is_key_bind(k) {
@@ -475,6 +486,7 @@ impl Settings {
             ini.set("input", &format!("pad_{name}"), self.pad.get(i).map_or(DEFAULT_PAD[i], |p| p.as_str()));
         }
         ini.set("video", "vsync", b(self.vsync));
+        ini.set("video", "frame_rate", if self.frame_rate >= 60 { "60" } else { "30" });
         ini.set("graphics", "upscale", UPSCALE[self.upscale]);
         ini.set("graphics", "sharpness", SHARPNESS[self.sharpness]);
         ini.set("graphics", "antialiasing", ANTIALIASING[self.aa]);
@@ -543,6 +555,10 @@ mod tests {
         assert_eq!(out.get("extras", "unlock_all").as_deref(), Some("0"));
         assert_eq!(out.get("extras", "quit_in_menu").as_deref(), Some("1"));
         assert_eq!(out.get("camera", "fov").as_deref(), Some("90"));
+        assert_eq!(out.get("video", "frame_rate").as_deref(), Some("30"));
+        s.frame_rate = 144; // a hand edit: one of the two rates
+        s.tidy();
+        assert_eq!(s.frame_rate, 60);
         s.skip_intro = true;
         s.fov = 300; // a hand edit past the end
         s.tidy();
@@ -556,6 +572,7 @@ mod tests {
         assert_eq!(out.get("graphics", "precise_vertices").as_deref(), Some("0"));
         assert_eq!(out.get("graphics", "perspective_textures").as_deref(), Some("1"));
         assert_eq!(out.get("extras", "cheat_one_lap").as_deref(), Some("1"));
+        assert_eq!(out.get("video", "frame_rate").as_deref(), Some("60"));
         assert_eq!(Settings::load(&out, (1, 1)), s);
     }
 
@@ -683,6 +700,14 @@ mod tests {
         assert_eq!(out.get("input", "pad_l1").as_deref(), Some("leftpaddle1"));
         assert_eq!(out.get("input", "pad_right").as_deref(), Some("dpright"));
         assert_eq!(Settings::load(&out, (1920, 1080)), s);
+    }
+
+    #[test]
+    fn pad_families_are_always_on() {
+        let s = Settings::load(&Ini::parse("[input]\nxbox = 0\nother = 0\n"), (1920, 1080));
+        assert!(s.xbox && s.playstation && s.other);
+        let s = Settings::load(&Ini::parse("[video]\nwidescreen = 1\ntrue_widescreen = 0\nhud_widescreen = 0\n"), (1920, 1080));
+        assert!(s.widescreen && s.true_widescreen && s.hud_widescreen);
     }
 
     #[test]
