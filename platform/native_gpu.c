@@ -155,10 +155,15 @@ void ClearSplits(void)
 
 // Slits of sky (NativeRenderer_FillSlits): each corner carries what drew it in its spare byte (_p1, the shader's
 // v_mark): 1 the sky, 2..254 a track piece (one number per polygon, round and round, so two pieces side by side
-// differ), 255 anything else (karts, effects, the HUD); 0, as made, for what the OT walk doesn't reach.
+// differ), 255 anything else (karts, effects, the HUD); 0, as made, for what the OT walk doesn't reach. A track
+// piece grown to close cracks (NativeGpu_Grow) takes an even number, one drawn at the PS1's corners an odd one, so
+// the frame dump's slit mask tells which side of a crack wasn't grown (tools/crack_check.py); the two never share
+// a number.
 global_variable u8 s_nativeGpuTrackMark = 2;
+global_variable u8 s_nativeGpuTrackMarkFlat = 3;
+global_variable u32 s_nativeGpuGrowSerial; // polygons grown so far: a packet that grew one moved it on
 
-internal void NativeGpu_MarkSlits(int from, u32 clearCount, int layer)
+internal void NativeGpu_MarkSlits(int from, u32 clearCount, int layer, int grown)
 {
 	u8 mark = 255;
 
@@ -170,10 +175,15 @@ internal void NativeGpu_MarkSlits(int from, u32 clearCount, int layer)
 	{
 		mark = 1;
 	}
-	else if (layer == NATIVE_LAYER_TRACK)
+	else if ((layer == NATIVE_LAYER_TRACK) && grown)
 	{
 		mark = s_nativeGpuTrackMark;
-		s_nativeGpuTrackMark = (s_nativeGpuTrackMark >= 254) ? 2 : (u8)(s_nativeGpuTrackMark + 1);
+		s_nativeGpuTrackMark = (s_nativeGpuTrackMark >= 254) ? 2 : (u8)(s_nativeGpuTrackMark + 2);
+	}
+	else if (layer == NATIVE_LAYER_TRACK)
+	{
+		mark = s_nativeGpuTrackMarkFlat;
+		s_nativeGpuTrackMarkFlat = (s_nativeGpuTrackMarkFlat >= 253) ? 3 : (u8)(s_nativeGpuTrackMarkFlat + 2);
 	}
 	for (int i = from; i < s_gpu.vertexIndex; i++)
 	{
@@ -344,10 +354,25 @@ static bool s_nativeGpuOpaque;
 static bool s_nativeGpuGrowLayer = true;
 static GrVertex *s_nativeGpuGrown; // the last polygon grown, until its texture coordinates are set
 static float s_nativeGpuGrownX[4], s_nativeGpuGrownY[4];
+// Opaque track and sky polygons that could grow since the last frame dump, and what became of them (the frame
+// dump writes them, tools/crack_check.py reads them): [0] tried, [1] grown, then NativePreciseMiss's reasons.
+static u32 s_nativeGpuGrowStats[2 + NATIVE_PRECISE_MISS_COUNT];
+
+#if defined(CTR_INTERNAL)
+int NativeGpu_TakeGrowStats(u32 *out, int count)
+{
+	const int n = (count < (int)len(s_nativeGpuGrowStats)) ? count : (int)len(s_nativeGpuGrowStats);
+	memcpy(out, s_nativeGpuGrowStats, sizeof(u32) * (size_t)n);
+	memset(s_nativeGpuGrowStats, 0, sizeof(s_nativeGpuGrowStats));
+	return n;
+}
+#endif
 
 internal void NativeGpu_Grow(GrVertex *vertex, int count)
 {
 	float x[4], y[4];
+	s_nativeGpuGrowSerial++;
+	s_nativeGpuGrowStats[1]++;
 	for (int i = 0; i < count; i++)
 	{
 		if (vertex[i].fw == 0.0f)
@@ -430,6 +455,11 @@ internal void NativeGpu_Precise(GrVertex *vertex, VERTTYPE **p, int count)
 	}
 	found = NativeGte_PreciseCorners(count, sx, sy, x, y, z);
 	all = (found == (1 << count) - 1);
+	if (grow)
+	{
+		s_nativeGpuGrowStats[0]++;
+		s_nativeGpuGrowStats[2 + NativeGte_PreciseLastMiss()]++;
+	}
 	// All or nothing: a polygon with a corner not found is drawn as the PS1 draws it. A 2D letter or menu box
 	// whose corner sits on a pixel a 3D point went to this frame must not be moved to that point.
 	if (!all)
@@ -1401,13 +1431,14 @@ void ParsePrimitivesLinkedList(u32 *p, int singlePrimitive)
 				int primLength = 0;
 				int markFrom = s_gpu.vertexIndex;
 				u32 markClearCount = s_gpuClearCount;
+				u32 markGrowSerial = s_nativeGpuGrowSerial;
 				if (currentPacket < endPacket)
 				{
 					primLength = ParsePrimitive((P_TAG *)currentPacket);
 					currentPacket += (primLength + P_LEN) * sizeof(u32);
 					if (fillSlits)
 					{
-						NativeGpu_MarkSlits(markFrom, markClearCount, layer);
+						NativeGpu_MarkSlits(markFrom, markClearCount, layer, markGrowSerial != s_nativeGpuGrowSerial);
 					}
 				}
 
@@ -1415,11 +1446,12 @@ void ParsePrimitivesLinkedList(u32 *p, int singlePrimitive)
 				{
 					markFrom = s_gpu.vertexIndex;
 					markClearCount = s_gpuClearCount;
+					markGrowSerial = s_nativeGpuGrowSerial;
 					primLength = ParseTaglessPrimitive((u32 *)currentPacket);
 					currentPacket += primLength * sizeof(u32);
 					if (fillSlits)
 					{
-						NativeGpu_MarkSlits(markFrom, markClearCount, layer);
+						NativeGpu_MarkSlits(markFrom, markClearCount, layer, markGrowSerial != s_nativeGpuGrowSerial);
 					}
 				}
 

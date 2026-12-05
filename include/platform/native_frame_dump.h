@@ -5,7 +5,8 @@
 
 // Frame dump (platform/native_frame_dump.c): one frame's picture as the window shows it and every GPU packet the game
 // sent for it, to find a visual bug exactly. F12 dumps the next frame; --frame-dump-at N,M,... dumps those frames
-// (counted from 0 as presented); --frame-dump-dir DIR (default debug/frames). Files: frame-NNNNNN.png and .txt.
+// (counted from 0 as presented); --frame-dump-dir DIR (default debug/frames). Files: frame-NNNNNN.png and .txt, and
+// while slits are filled frame-NNNNNN-mask.png, -scene.png, -filled.png and .json (tools/crack_check.py reads them).
 #if defined(CTR_INTERNAL)
 int NativeFrameDump_ConfigureFromArgs(int argc, char **argv);
 void NativeFrameDump_Request(void);
@@ -13,6 +14,12 @@ void NativeFrameDump_Packet(const u32 *tag);
 void NativeFrameDump_EndFrame(void);
 // native_renderer.c: the presented picture (the window's viewport, before the swap), top row first, RGBA.
 int NativeRenderer_ReadPresented(u8 **rgba, int *w, int *h);
+// native_renderer.c: the slit mask and the picture before and after filling slits, as <base>-mask.png,
+// -scene.png, -filled.png and <base>.json (with `counts`, more JSON members, appended). 1 when written.
+int NativeRenderer_DumpSlits(const char *base, const char *counts);
+// native_gpu.c: opaque track and sky polygons that could grow since the last call (tried, grown, then how each
+// lookup of their corners went, NativePreciseMiss's order), counted again from 0.
+int NativeGpu_TakeGrowStats(u32 *out, int count);
 #else
 static inline int NativeFrameDump_ConfigureFromArgs(int argc, char **argv)
 {

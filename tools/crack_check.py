@@ -1,0 +1,402 @@
+#!/usr/bin/env python3
+"""Crack check: where the sky (or nothing at all) shows through a thin gap between two track pieces in a frame dump,
+whether the slit filler closed it, and what the pieces on each side were.
+
+    ctr_native --demo --demo-track 14 --frame-dump-at 600,900 --frame-dump-dir debug/frames/t14
+    python3 tools/crack_check.py debug/frames/t14                 # every dumped frame in the folder
+    python3 tools/crack_check.py debug/frames --recursive --crops 8
+
+Reads the frame dump's slit pictures (platform/native_frame_dump.c, while fill_slits is on): frame-NNNNNN-mask.png
+(what drew each pixel: 0 nothing, 1 sky, an even 2..254 a grown track piece, an odd 3..253 a track piece drawn at
+the PS1's corners, 255 anything else), -scene.png (before the slit filler), -filled.png (after) and .json.
+
+A crack pixel is sky or nothing with track pieces on both sides, across, down or along a diagonal, at most --reach
+PS1 pixels apart. It is "closed" when the filler changed it, "open" when it still shows. Open cracks are grouped
+into spots; each spot says where on the screen it is (left edge, middle, right edge: tenths of the width), how wide
+it is in PS1 pixels, what shows through (sky or nothing), whether each side was grown, and why the filler left it
+(nothing behind, wider than 1.5 PS1 pixels, open into the sky, on a slant, one piece both sides).
+
+Writes <out>/report.md and, for the biggest spots, <out>/crop-<frame>-<n>.png: the shown picture zoomed, the same
+with the open crack in magenta, and the mask (green grown track, orange track at the PS1's corners, blue sky,
+black nothing, grey anything else). Exit 1 when any frame has open crack pixels.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import struct
+import sys
+import zlib
+from pathlib import Path
+
+import numpy as np
+
+DIRECTIONS = ((1, 0), (0, 1), (1, 1), (1, -1))  # (dx, dy): across, down and the two diagonals
+
+
+def read_png(path: Path) -> np.ndarray:
+    """An 8-bit RGB or RGBA PNG (any filter): an (h, w, channels) array."""
+    data = path.read_bytes()
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError(f"{path}: not a PNG")
+    at, idat, w, h, channels = 8, [], 0, 0, 4
+    while at < len(data):
+        size, kind = struct.unpack(">I4s", data[at:at + 8])
+        body = data[at + 8:at + 8 + size]
+        if kind == b"IHDR":
+            w, h, depth, colour = struct.unpack(">IIBB", body[:10])
+            if depth != 8 or colour not in (2, 6):
+                raise ValueError(f"{path}: only 8-bit RGB or RGBA is read")
+            channels = 4 if colour == 6 else 3
+        elif kind == b"IDAT":
+            idat.append(body)
+        at += 12 + size
+    raw = np.frombuffer(zlib.decompress(b"".join(idat)), dtype=np.uint8).reshape(h, w * channels + 1)
+    filters, rows = raw[:, 0], raw[:, 1:].astype(np.int32)
+    if np.any(filters != 0):
+        out = np.zeros_like(rows)
+        bpp = channels
+        for y in range(h):
+            line, up = rows[y], (out[y - 1] if y else np.zeros(w * channels, np.int32))
+            f = filters[y]
+            if f == 0:
+                out[y] = line
+            elif f == 2:
+                out[y] = (line + up) & 255
+            else:
+                cur = np.zeros(w * channels, np.int32)
+                for x in range(w * channels):
+                    a = cur[x - bpp] if x >= bpp else 0
+                    b = up[x]
+                    c = up[x - bpp] if x >= bpp else 0
+                    if f == 1:
+                        pred = a
+                    elif f == 3:
+                        pred = (a + b) // 2
+                    else:
+                        p = a + b - c
+                        pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                        pred = a if pa <= pb and pa <= pc else (b if pb <= pc else c)
+                    cur[x] = (line[x] + pred) & 255
+                out[y] = cur
+        rows = out
+    return rows.astype(np.uint8).reshape(h, w, channels)
+
+
+def write_png(path: Path, rgb: np.ndarray) -> None:
+    h, w = rgb.shape[:2]
+    rgba = np.dstack([rgb[:, :, :3], np.full((h, w), 255, np.uint8)])
+    raw = np.hstack([np.zeros((h, 1), np.uint8), rgba.reshape(h, w * 4)]).tobytes()
+
+    def chunk(kind: bytes, body: bytes) -> bytes:
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
+
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+                     + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b""))
+
+
+def shifted(a: np.ndarray, dx: int, dy: int, fill: int) -> np.ndarray:
+    """a moved so that out[y, x] = a[y + dy, x + dx] (fill past the edge)."""
+    h, w = a.shape
+    out = np.full_like(a, fill)
+    ys, yd = (slice(dy, h), slice(0, h - dy)) if dy >= 0 else (slice(0, h + dy), slice(-dy, h))
+    xs, xd = (slice(dx, w), slice(0, w - dx)) if dx >= 0 else (slice(0, w + dx), slice(-dx, w))
+    out[yd, xd] = a[ys, xs]
+    return out
+
+
+def is_track(mark: np.ndarray) -> np.ndarray:
+    return (mark >= 2) & (mark <= 254)
+
+
+def first_edge(mark: np.ndarray, dx: int, dy: int, limit: int) -> tuple[np.ndarray, np.ndarray]:
+    """For each pixel, the first pixel along (dx, dy) that is neither sky nor nothing, within limit steps: its mark
+    (-1 none) and the steps to it (0 none)."""
+    edge_mark = np.full(mark.shape, -1, np.int16)
+    edge_dist = np.zeros(mark.shape, np.int16)
+    for i in range(1, limit + 1):
+        m = shifted(mark, dx * i, dy * i, 1).astype(np.int16)  # past the picture's edge: as if sky
+        hit = (edge_mark < 0) & (m > 1)
+        edge_mark[hit] = m[hit]
+        edge_dist[hit] = i
+    return edge_mark, edge_dist
+
+
+def find_cracks(mark: np.ndarray, scale: tuple[float, float], reach: float) -> dict[str, np.ndarray]:
+    """Crack pixels: sky or nothing between two track pieces at most `reach` PS1 pixels apart along some direction.
+    Also each one's narrowest width (PS1 pixels) and whether that narrowest run had a grown piece on each side."""
+    bg = mark <= 1
+    crack = np.zeros(mark.shape, bool)
+    width = np.full(mark.shape, np.inf, np.float32)
+    sides = np.zeros(mark.shape, np.int8)  # grown sides of the narrowest run: 0, 1 or 2
+    same = np.zeros(mark.shape, bool)
+    for dx, dy in DIRECTIONS:
+        step_ps1 = float(np.hypot(dx / scale[0], dy / scale[1]))  # one step in PS1 pixels
+        limit = max(2, int(np.ceil(reach / step_ps1)))
+        am, ad = first_edge(mark, dx, dy, limit)
+        bm, bd = first_edge(mark, -dx, -dy, limit)
+        run = (ad + bd - 1).astype(np.float32) * step_ps1
+        hit = bg & (ad > 0) & (bd > 0) & is_track(am) & is_track(bm) & (run <= reach)
+        better = hit & (run < width)
+        width[better] = run[better]
+        sides[better] = ((am % 2 == 0).astype(np.int8) + (bm % 2 == 0).astype(np.int8))[better]
+        same[better] = (am == bm)[better]
+        crack |= hit
+    return {"crack": crack, "width": width, "sides": sides, "same": same}
+
+
+def label(mask: np.ndarray) -> tuple[np.ndarray, int]:
+    """8-connected spots: a label per pixel (0 none) and how many."""
+    try:
+        from scipy import ndimage  # type: ignore
+        labels, count = ndimage.label(mask, structure=np.ones((3, 3), int))
+        return labels, int(count)
+    except ImportError:
+        pass
+    labels = np.zeros(mask.shape, np.int32)
+    count = 0
+    h, w = mask.shape
+    for y0, x0 in zip(*np.nonzero(mask)):
+        if labels[y0, x0]:
+            continue
+        count += 1
+        stack = [(y0, x0)]
+        labels[y0, x0] = count
+        while stack:
+            y, x = stack.pop()
+            for ny in (y - 1, y, y + 1):
+                for nx in (x - 1, x, x + 1):
+                    if 0 <= ny < h and 0 <= nx < w and mask[ny, nx] and not labels[ny, nx]:
+                        labels[ny, nx] = count
+                        stack.append((ny, nx))
+    return labels, count
+
+
+# --- the slit filler (native_renderer.c ctr_fill_slits_shader), step for step, at one pixel -----------------------
+
+def filler_edge(mark: np.ndarray, x: int, y: int, sx: int, sy: int, limit: float) -> tuple[int, int]:
+    h, w = mark.shape
+    for i in range(1, 33):
+        if i > limit:
+            break
+        px, py = min(max(x + sx * i, 0), w - 1), min(max(y + sy * i, 0), h - 1)
+        m = int(mark[py, px])
+        if m != 1:
+            return m, i
+    return 0, 0
+
+
+def filler_track(m: int) -> bool:
+    return 2 <= m <= 254
+
+
+def filler_thin(mark: np.ndarray, x: int, y: int, ax: int, ay: int, limit: float) -> tuple[int, int]:
+    a = filler_edge(mark, x, y, ax, ay, limit)
+    b = filler_edge(mark, x, y, -ax, -ay, limit)
+    if filler_track(a[0]) and filler_track(b[0]) and a[1] + b[1] - 1 <= limit:
+        return a[1], b[1]
+    return 0, 0
+
+
+def filler_closed_end(mark: np.ndarray, x: int, y: int, ax: int, ay: int, lx: int, ly: int, limit: float) -> bool:
+    h, w = mark.shape
+    for _ in range(96):
+        x, y = x + lx, y + ly
+        if x < 0 or y < 0 or x >= w or y >= h:
+            return True
+        m = int(mark[y, x])
+        if m != 1:
+            if 0 <= y + ay < h and 0 <= x + ax < w and mark[y + ay, x + ax] == 1:
+                x, y = x + ax, y + ay
+            elif 0 <= y - ay < h and 0 <= x - ax < w and mark[y - ay, x - ax] == 1:
+                x, y = x - ax, y - ay
+            else:
+                return filler_track(m)
+        r = filler_thin(mark, x, y, ax, ay, limit * 2.0)
+        if r[0] == 0:
+            return False
+        step = (r[0] - r[1]) // 2
+        x, y = x + ax * step, y + ay * step
+    return True
+
+
+def filler_why(mark: np.ndarray, x: int, y: int, reach: tuple[float, float]) -> str:
+    """Why the slit filler leaves this crack pixel (or 'filled' when it would fill it)."""
+    if mark[y, x] != 1:
+        return "nothing behind"
+    reasons = []
+    for axis in range(2):
+        ax, ay = (0, 1) if axis == 0 else (1, 0)
+        lx, ly = (1, 0) if axis == 0 else (0, 1)
+        limit = reach[1] if axis == 0 else reach[0]
+        a = filler_edge(mark, x, y, ax, ay, limit)
+        b = filler_edge(mark, x, y, -ax, -ay, limit)
+        if not (filler_track(a[0]) and filler_track(b[0])):
+            reasons.append("wider than 1.5 PS1 px" if a[0] == 0 or b[0] == 0 else "not track both sides")
+        elif a[0] == b[0]:
+            reasons.append("one piece both sides")
+        elif a[1] + b[1] - 1 > limit:
+            reasons.append("wider than 1.5 PS1 px")
+        elif not (filler_closed_end(mark, x, y, ax, ay, lx, ly, limit) and filler_closed_end(mark, x, y, ax, ay, -lx, -ly, limit)):
+            reasons.append("opens into the sky")
+        else:
+            return "filled"
+    # Both axes failed: a crack on a slant fails both the same way.
+    return reasons[0] if reasons[0] == reasons[1] else f"{reasons[0]} / {reasons[1]}"
+
+
+# --- one frame ------------------------------------------------------------------------------------------------------
+
+def colour_mask(mark: np.ndarray) -> np.ndarray:
+    out = np.zeros(mark.shape + (3,), np.uint8)
+    out[mark == 1] = (40, 90, 255)
+    track = is_track(mark)
+    grown = track & (mark % 2 == 0)
+    flat = track & (mark % 2 == 1)
+    shade = (mark.astype(np.int32) * 37 % 96).astype(np.uint8)
+    out[grown] = np.stack([shade[grown] // 2, 120 + shade[grown], shade[grown] // 2], axis=-1)
+    out[flat] = np.stack([200 + shade[flat] // 2, 100 + shade[flat] // 2, np.zeros_like(shade[flat])], axis=-1)
+    out[mark == 255] = (128, 128, 128)
+    return out
+
+
+def crop(img: np.ndarray, cx: int, cy: int, half_w: int, half_h: int) -> np.ndarray:
+    h, w = img.shape[:2]
+    x0, y0 = max(0, cx - half_w), max(0, cy - half_h)
+    x1, y1 = min(w, cx + half_w), min(h, cy + half_h)
+    return img[y0:y1, x0:x1]
+
+
+def zoom(img: np.ndarray, size: int) -> np.ndarray:
+    h, w = img.shape[:2]
+    f = max(1, size // max(h, w))
+    return np.repeat(np.repeat(img, f, axis=0), f, axis=1)
+
+
+def check_frame(mask_path: Path, out: Path, reach: float, crops: int) -> dict:
+    base = str(mask_path)[:-len("-mask.png")]
+    meta_path = Path(base + ".json")
+    meta = json.loads(meta_path.read_text()) if meta_path.is_file() else {}
+    mark = read_png(mask_path)[:, :, 0]
+    h, w = mark.shape
+    psx_w = meta.get("psx_width") or 512
+    psx_h = meta.get("psx_height") or 240
+    scale = (w / psx_w, h / psx_h)
+    scene = read_png(Path(base + "-scene.png"))[:, :, :3]
+    filled_path = Path(base + "-filled.png")
+    filled = read_png(filled_path)[:, :, :3] if filled_path.is_file() else scene
+
+    found = find_cracks(mark, scale, reach)
+    crack = found["crack"]
+    changed = np.any(filled != scene, axis=-1)
+    open_ = crack & ~changed
+    labels, count = label(open_)
+    filler_reach = (min(16.0, float(np.ceil(1.5 * scale[0]))), min(16.0, float(np.ceil(1.5 * scale[1]))))
+
+    spots = []
+    if count:
+        idx = np.nonzero(labels)
+        ids = labels[idx]
+        order = np.argsort(ids, kind="stable")
+        ys, xs, ids = idx[0][order], idx[1][order], ids[order]
+        bounds = np.flatnonzero(np.diff(ids)) + 1
+        for part_y, part_x in zip(np.split(ys, bounds), np.split(xs, bounds)):
+            n = len(part_x)
+            x0, x1, y0, y1 = int(part_x.min()), int(part_x.max()), int(part_y.min()), int(part_y.max())
+            widths = found["width"][part_y, part_x]
+            sides = found["sides"][part_y, part_x]
+            behind = mark[part_y, part_x]
+            sample = np.linspace(0, n - 1, min(n, 9)).astype(int)
+            whys: dict[str, int] = {}
+            for k in sample:
+                why = filler_why(mark, int(part_x[k]), int(part_y[k]), filler_reach)
+                whys[why] = whys.get(why, 0) + 1
+            cx = (x0 + x1) / 2 / w
+            spots.append({
+                "pixels": n, "box": [x0, y0, x1, y1],
+                "ps1": [round(x0 / scale[0], 1), round(y0 / scale[1], 1), round(x1 / scale[0], 1), round(y1 / scale[1], 1)],
+                "where": "left edge" if cx < 0.1 else "right edge" if cx > 0.9 else "left" if cx < 0.3 else "right" if cx > 0.7 else "middle",
+                "width_ps1": round(float(np.median(widths)), 2),
+                "sides_grown": {int(k): int(v) for k, v in zip(*np.unique(sides, return_counts=True))},
+                "same_piece": int(found["same"][part_y, part_x].sum()),
+                "behind": "nothing" if np.mean(behind == 0) > 0.5 else "sky",
+                "filler": max(whys, key=whys.get),
+            })
+        spots.sort(key=lambda s: -s["pixels"])
+
+    tenths = np.zeros(10, int)
+    if open_.any():
+        cols = np.nonzero(open_)[1]
+        tenths = np.bincount(np.minimum(cols * 10 // w, 9), minlength=10)
+    name = Path(base).name
+    for i, spot in enumerate(spots[:crops]):
+        x0, y0, x1, y1 = spot["box"]
+        cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
+        hw, hh = max(int(20 * scale[0]), (x1 - x0) // 2 + 8), max(int(20 * scale[1]), (y1 - y0) // 2 + 8)
+        hw = hh = max(hw, hh)
+        shown = crop(filled, cx, cy, hw, hh)
+        marked = shown.copy()
+        sel = crop(open_, cx, cy, hw, hh)
+        marked[sel] = (255, 0, 255)
+        coloured = crop(colour_mask(mark), cx, cy, hw, hh)
+        tiles = [zoom(t, 360) for t in (shown, marked, coloured)]
+        th = max(t.shape[0] for t in tiles)
+        tiles = [np.pad(t, ((0, th - t.shape[0]), (0, 4), (0, 0)), constant_values=32) for t in tiles]
+        write_png(out / f"crop-{name}-{i}.png", np.hstack(tiles))
+        spot["crop"] = f"crop-{name}-{i}.png"
+
+    return {
+        "frame": name, "level": meta.get("level"), "size": [w, h], "psx": [psx_w, psx_h],
+        "crack": int(crack.sum()), "closed": int((crack & changed).sum()), "open": int(open_.sum()),
+        "open_tenths": tenths.tolist(), "spots": spots, "grow": meta.get("grow", {}),
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("dumps", type=Path, help="a frame dump folder")
+    parser.add_argument("--recursive", action="store_true", help="every folder below it too")
+    parser.add_argument("--reach", type=float, default=3.0, help="widest gap counted as a crack, in PS1 pixels")
+    parser.add_argument("--crops", type=int, default=4, help="crops per frame of its biggest open spots")
+    parser.add_argument("--out", type=Path, default=None, help="default: <dumps>/crack-check")
+    args = parser.parse_args(argv)
+
+    masks = sorted(args.dumps.rglob("frame-*-mask.png") if args.recursive else args.dumps.glob("frame-*-mask.png"))
+    if not masks:
+        print(f"crack check: no frame-*-mask.png in {args.dumps} (dump frames with fill_slits on)", file=sys.stderr)
+        return 2
+    out = args.out or (args.dumps / "crack-check")
+    out.mkdir(parents=True, exist_ok=True)
+    results = []
+    for path in masks:
+        sub = out / path.parent.relative_to(args.dumps) if args.recursive else out
+        sub.mkdir(parents=True, exist_ok=True)
+        r = check_frame(path, sub, args.reach, args.crops)
+        r["dir"] = str(path.parent.relative_to(args.dumps)) if args.recursive else "."
+        results.append(r)
+        print(f"{r['dir']}/{r['frame']}: {r['crack']} crack px, {r['closed']} closed, {r['open']} open in {len(r['spots'])} spot(s)")
+
+    lines = ["# Crack check", "", f"Reach {args.reach} PS1 px. Open = crack pixels the slit filler left. Tenths: open pixels by tenth of the "
+             "screen's width, left to right.", "",
+             "| Frame | Level | Crack px | Closed | Open | Spots | Open by tenth | Grow: tried / grown / nothing / crowded / anchor / partial |",
+             "|---|---|---|---|---|---|---|---|"]
+    for r in results:
+        g = r["grow"]
+        grow = " / ".join(str(g.get(k, "-")) for k in ("tried", "grown", "nothing", "crowded", "anchor", "partial"))
+        lines.append(f"| {r['dir']}/{r['frame']} | {r['level']} | {r['crack']} | {r['closed']} | {r['open']} | {len(r['spots'])} | "
+                     f"{' '.join(str(t) for t in r['open_tenths'])} | {grow} |")
+    lines += ["", "## Biggest open spots", "",
+              "| Frame | Px | Where | Box (PS1 px) | Width (PS1 px) | Grown sides (0/1/2: px) | Behind | Filler | Crop |",
+              "|---|---|---|---|---|---|---|---|---|"]
+    spots = sorted(((r, s) for r in results for s in r["spots"]), key=lambda rs: -rs[1]["pixels"])
+    for r, s in spots[:60]:
+        lines.append(f"| {r['dir']}/{r['frame']} | {s['pixels']} | {s['where']} | {s['ps1']} | {s['width_ps1']} | {s['sides_grown']} | "
+                     f"{s['behind']} | {s['filler']} | {s.get('crop', '')} |")
+    (out / "report.md").write_text("\n".join(lines) + "\n")
+    (out / "report.json").write_text(json.dumps(results, indent=1))
+    print(f"crack check: {out / 'report.md'}")
+    return 1 if any(r["open"] for r in results) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

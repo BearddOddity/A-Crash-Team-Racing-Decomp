@@ -101,6 +101,9 @@ void NativeFrameDump_Packet(const u32 *tag)
 // After the frame is presented, before the swap.
 void NativeFrameDump_EndFrame(void)
 {
+	u32 grow[2 + NATIVE_PRECISE_MISS_COUNT] = {0};
+
+	NativeGpu_TakeGrowStats(grow, (int)len(grow));
 	if (s_frameDumpArmed)
 	{
 		char path[NATIVE_PERF_PATH_MAX + 32];
@@ -115,6 +118,17 @@ void NativeFrameDump_EndFrame(void)
 			}
 		}
 		free(rgba);
+		// The slit mask and the picture before and after filling, with how the track's polygons fared.
+		{
+			char counts[256];
+			snprintf(path, sizeof(path), "%s/frame-%06u", s_frameDumpDir, s_frameDumpFrame);
+			snprintf(counts, sizeof(counts),
+			         ", \"grow\": {\"tried\": %u, \"grown\": %u, \"found\": %u, \"nothing\": %u, \"crowded\": %u, \"anchor\": %u, "
+			         "\"partial\": %u}, \"precise_overflow\": %u",
+			         grow[0], grow[1], grow[2 + NATIVE_PRECISE_MISS_NONE], grow[2 + NATIVE_PRECISE_MISS_NOTHING], grow[2 + NATIVE_PRECISE_MISS_CROWDED],
+			         grow[2 + NATIVE_PRECISE_MISS_ANCHOR], grow[2 + NATIVE_PRECISE_MISS_PARTIAL], NativeGte_PreciseOverflow());
+			NativeRenderer_DumpSlits(path, counts);
+		}
 		if (s_frameDumpPackets != NULL)
 		{
 			fclose(s_frameDumpPackets);

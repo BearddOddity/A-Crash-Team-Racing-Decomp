@@ -474,11 +474,19 @@ internal u32 NativeGte_PreciseNearest(s16 sx, s16 sy, u32 near, const u32 *taken
 	return best;
 }
 
+static int s_nativeGtePreciseMiss;
+
+int NativeGte_PreciseLastMiss(void)
+{
+	return s_nativeGtePreciseMiss;
+}
+
 int NativeGte_PreciseCorners(int count, const s16 *sx, const s16 *sy, float *x, float *y, float *z)
 {
 	u32 candidates[4], pick[4] = {0, 0, 0, 0}, bestSpread = ~0u;
 	int found = 0, anchorCorner = -1;
 
+	s_nativeGtePreciseMiss = NATIVE_PRECISE_MISS_NOTHING;
 	if (s_nativeGtePreciseCount == 0)
 	{
 		return 0;
@@ -489,6 +497,7 @@ int NativeGte_PreciseCorners(int count, const s16 *sx, const s16 *sy, float *x, 
 		NativeGte_PreciseNearest(sx[i], sy[i], ~0u, NULL, 0, &candidates[i]);
 		if (candidates[i] == NATIVE_GTE_PRECISE_CROWDED)
 		{
+			s_nativeGtePreciseMiss = NATIVE_PRECISE_MISS_CROWDED;
 			return 0;
 		}
 		if ((candidates[i] != 0) && ((anchorCorner < 0) || (candidates[i] < candidates[anchorCorner])))
@@ -496,8 +505,13 @@ int NativeGte_PreciseCorners(int count, const s16 *sx, const s16 *sy, float *x, 
 			anchorCorner = i;
 		}
 	}
-	if ((anchorCorner < 0) || (candidates[anchorCorner] > NATIVE_GTE_PRECISE_ANCHOR_MAX))
+	if (anchorCorner < 0)
 	{
+		return 0;
+	}
+	if (candidates[anchorCorner] > NATIVE_GTE_PRECISE_ANCHOR_MAX)
+	{
+		s_nativeGtePreciseMiss = NATIVE_PRECISE_MISS_ANCHOR;
 		return 0;
 	}
 	// Each of the anchor's points in turn: the other corners take their point made nearest to it, and the
@@ -564,6 +578,7 @@ int NativeGte_PreciseCorners(int count, const s16 *sx, const s16 *sy, float *x, 
 		z[i] = s_nativeGtePrecise[pick[i] - 1].z;
 		found |= 1 << i;
 	}
+	s_nativeGtePreciseMiss = (found == (1 << count) - 1) ? NATIVE_PRECISE_MISS_NONE : NATIVE_PRECISE_MISS_PARTIAL;
 	return found;
 }
 

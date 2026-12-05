@@ -140,6 +140,12 @@ global_variable GLint s_slitFillTexelLoc = -1;
 global_variable GLint s_slitFillReachLoc = -1;
 // The picture being presented: the main target (s_hudWorldTarget with the HUD overlay), slits filled.
 global_variable const struct NativeRenderTarget *s_shownTarget;
+// The frame dump's look at the last slit fill (NativeRenderer_DumpSlits): the picture it was given, whether it
+// filled it, and the PS1 display size it covered.
+global_variable const struct NativeRenderTarget *s_slitDumpSource;
+global_variable int s_slitDumpFilled;
+global_variable int s_slitDumpPsxW;
+global_variable int s_slitDumpPsxH;
 global_variable GLuint s_hudCompositeShader;
 global_variable GLint s_hudCompositeGammaLoc = -1;
 
@@ -3292,7 +3298,11 @@ void NativeRenderer_PresentVRAMRect(int displayX, int displayY, int displayW, in
 	s_shownTarget = s_hudOverlayFrame ? &s_hudWorldTarget : &s_mainRenderTarget;
 	if (s_presentMainTarget)
 	{
+		s_slitDumpSource = s_shownTarget;
+		s_slitDumpPsxW = displayW;
+		s_slitDumpPsxH = displayH;
 		s_shownTarget = NativeRenderer_FillSlits(s_shownTarget, displayW, displayH);
+		s_slitDumpFilled = (s_shownTarget != s_slitDumpSource);
 	}
 	if (!NativeRenderer_PresentPostFx(displayX, displayY, displayW, displayH))
 	{
@@ -3384,9 +3394,106 @@ int NativeRenderer_ReadPresented(u8 **rgba, int *w, int *h)
 }
 #endif
 
+#if defined(CTR_INTERNAL)
+// One render target's colour attachment `attachment` (0 the picture, 1 the slit mask), top row first, RGBA.
+internal u8 *NativeRenderer_ReadTarget(const struct NativeRenderTarget *target, int attachment)
+{
+	const size_t row = (size_t)target->width * 4;
+	u8 *pixels = (u8 *)malloc(row * (size_t)target->height);
+	u8 *flipped = (u8 *)malloc(row * (size_t)target->height);
+
+	if ((pixels == NULL) || (flipped == NULL))
+	{
+		free(pixels);
+		free(flipped);
+		return NULL;
+	}
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, target->framebuffer);
+	glReadBuffer(GL_COLOR_ATTACHMENT0 + attachment);
+	glPixelStorei(GL_PACK_ALIGNMENT, 1);
+	glReadPixels(0, 0, target->width, target->height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+	glReadBuffer(GL_COLOR_ATTACHMENT0);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+	for (int y = 0; y < target->height; y++)
+	{
+		memcpy(&flipped[(size_t)y * row], &pixels[(size_t)(target->height - 1 - y) * row], row);
+	}
+	free(pixels);
+	return flipped;
+}
+
+// The frame dump's slit pictures (tools/crack_check.py), when slits were filled this frame: <base>-mask.png (each
+// pixel's mark, NativeGpu_MarkSlits, in red, green and blue alike), <base>-scene.png (the picture before filling)
+// and <base>-filled.png (after), all at the main target's size, and <base>.json (sizes, the PS1 display size,
+// counts). 1 when written.
+int NativeRenderer_DumpSlits(const char *base, const char *counts)
+{
+	char path[NATIVE_PERF_PATH_MAX + 64];
+	const struct NativeRenderTarget *source = s_slitDumpSource;
+	u8 *mask, *scene, *filled = NULL;
+	int w, h, ok = 1;
+	FILE *json;
+
+	if ((source == NULL) || (s_slitMaskFramebuffer == 0) || (source->width != s_slitMaskWidth) || (source->height != s_slitMaskHeight))
+	{
+		return 0;
+	}
+	w = s_slitMaskWidth;
+	h = s_slitMaskHeight;
+	mask = NativeRenderer_ReadTarget(&s_mainRenderTarget, 1);
+	scene = NativeRenderer_ReadTarget(source, 0);
+	if (s_slitDumpFilled)
+	{
+		filled = NativeRenderer_ReadTarget(&s_slitFilledTarget, 0);
+	}
+	if ((mask == NULL) || (scene == NULL) || (s_slitDumpFilled && (filled == NULL)))
+	{
+		ok = 0;
+	}
+	if (ok)
+	{
+		for (size_t i = 0; i < (size_t)w * (size_t)h; i++)
+		{
+			mask[i * 4 + 1] = mask[i * 4 + 2] = mask[i * 4];
+			mask[i * 4 + 3] = 255;
+			scene[i * 4 + 3] = 255;
+			if (filled != NULL)
+			{
+				filled[i * 4 + 3] = 255;
+			}
+		}
+		snprintf(path, sizeof(path), "%s-mask.png", base);
+		ok &= NativeFont_WritePng(path, mask, w, h);
+		snprintf(path, sizeof(path), "%s-scene.png", base);
+		ok &= NativeFont_WritePng(path, scene, w, h);
+		if (filled != NULL)
+		{
+			snprintf(path, sizeof(path), "%s-filled.png", base);
+			ok &= NativeFont_WritePng(path, filled, w, h);
+		}
+	}
+	free(mask);
+	free(scene);
+	free(filled);
+	snprintf(path, sizeof(path), "%s.json", base);
+	json = ok ? fopen(path, "w") : NULL;
+	if (json == NULL)
+	{
+		return 0;
+	}
+	fprintf(json, "{\"width\": %d, \"height\": %d, \"psx_width\": %d, \"psx_height\": %d, \"filled\": %d, \"render_scale\": %d, "
+	              "\"level\": %d%s}\n",
+	        w, h, s_slitDumpPsxW, s_slitDumpPsxH, s_slitDumpFilled, g_nativeConfig.renderScale, (int)sdata_static.gameTracker.levelID,
+	        (counts != NULL) ? counts : "");
+	fclose(json);
+	return 1;
+}
+#endif
+
 void NativeRenderer_SwapWindow(void)
 {
 	NativeFrameDump_EndFrame();
+	s_slitDumpSource = NULL;
 	NativePerf_BeginScope(NATIVE_PERF_BUCKET_SWAP_WINDOW);
 	SDL_GL_SwapWindow(g_window);
 	NativePerf_EndScope(NATIVE_PERF_BUCKET_SWAP_WINDOW);
