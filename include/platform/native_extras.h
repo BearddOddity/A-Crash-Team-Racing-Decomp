@@ -49,6 +49,14 @@ void NativeExtras_WideForView(const struct PushBuffer *pb);
 void NativeExtras_WideOff(void);
 // A view's width for its frustum: wider by the same stretch, so what now shows at the sides isn't culled.
 int NativeExtras_FrustumWidth(const struct PushBuffer *pb, int width);
+// The track's near pieces (game/226, cut at the near plane) are kept only with a corner in a box round the near
+// plane's middle, sized for the PS1's view. A wider view (fov over 90, true widescreen) sees near pieces further
+// out, and without a bigger box they were left out: black wedges in the screen's bottom corners (N. Sanity Beach,
+// fov 100 + true widescreen, beard 2026-12-02). One side of the box (extent), scaled by how much wider the 3D view
+// in use sees than the PS1's; never smaller than the PS1's.
+// ponytail: more near pieces kept fill more of the level's clip buffer (Slide Coliseum's peak 29% -> 61% of it at
+// fov 100 + true widescreen, none dropped); a bigger buffer if a view ever fills it.
+int NativeExtras_NearWindow(int extent);
 
 // No vertex wobble, no texture warping (native_precise.h): after the frame's DrawOTag, the GTE's kept points start
 // again, kept only while the launcher's precise_vertices or perspective_textures is on.
