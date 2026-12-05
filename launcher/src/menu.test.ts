@@ -308,7 +308,11 @@ describe("settings", () => {
     expect(change(settings({ renderscale: 8 }), "renderscale", 1, RES).renderscale).toBe(0);
     expect(change(settings({ renderscale: 0 }), "renderscale", 1, RES).renderscale).toBe(0);
     expect(change(settings({ renderscale: 0 }), "renderscale", -1, RES).renderscale).toBe(8);
-    expect(change(settings(), "vsync", 1, RES).vsync).toBe(false);
+    expect(change(settings({ fullscreen: true }), "fullscreen", 1, RES).fullscreen).toBe(false);
+  });
+
+  test("Display has no VSYNC line", () => {
+    expect(settingsRows(view(), 0).some((r) => r.id === "vsync")).toBe(false);
   });
 
   test("the keyboard comes back on rather than leaving nothing to drive with", () => {

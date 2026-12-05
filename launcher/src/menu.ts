@@ -228,7 +228,6 @@ export function settingsRows(v: View, tab: number): Row[] {
         "With true widescreen, the lap count, map, speedometer and the rest keep their PlayStation shape in their corners. Off, they stretch with the picture.",
         s.widescreen && s.true_widescreen,
       ),
-      toggle("vsync", "VSYNC", s, "No tearing: every frame waits for the screen's refresh."),
       toggle("intscale", "PIXEL-PERFECT", s, "Every scanline the same height where your screen size allows it exactly. It never zooms, shrinks or cuts the picture."),
       {
         id: "fov",
