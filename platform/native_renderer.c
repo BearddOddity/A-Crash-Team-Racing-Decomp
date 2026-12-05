@@ -3111,11 +3111,12 @@ internal void NativeRenderer_DestroyPostFx(void)
 // into the sky), anything next to a kart, an effect or the HUD. Only the picture shown changes; the game's VRAM copy
 // keeps the PS1's.
 // Black lines (beard 2026-12-05, "fill in the black lines too"): where no sky polygon is drawn the clear colour
-// shows through a crack (nothing marked, 0); such a pixel is filled by the same rules as sky, up to 3 PS1 pixels
-// across (Turbo Track's far road and Sewer Speedway's walls leave lines 2-3 pixels wide, on the PS1 too). The sky
-// keeps 1.5: a wider run of sky between two pieces can be the real sky between two far ones, never mistaken for a
-// crack. Open sky and a wide stretch of clear stay as they are, and so do split screen's dividers (4 and 6 PS1
-// pixels).
+// shows through a crack (nothing marked, 0); such a pixel is filled by the same rules as sky. Where that colour is
+// black, up to 3 PS1 pixels across: Sewer Speedway's pillars and walls leave black seams 2-3 pixels wide, on the PS1
+// too. Any other clear colour keeps 1.5, as the sky does: Turbo Track's grass is its clear colour (lime green), and
+// the green between its far road and the stadium wall is the PS1's own picture, not a crack. A wider run of sky
+// between two pieces can be the real sky between two far ones. Open sky and a wide stretch of clear stay as they
+// are, and so do split screen's dividers (4 and 6 PS1 pixels).
 // ponytail: followed 96 pixels along at most: a longer thin run counts as closed.
 global_variable const char *ctr_fill_slits_shader = NATIVE_POST_VERTEX
 	"#ifdef FRAGMENT\n"
@@ -3124,7 +3125,7 @@ global_variable const char *ctr_fill_slits_shader = NATIVE_POST_VERTEX
 	"uniform sampler2D s_mask;\n"
 	"uniform vec2 texel;\n"
 	"uniform vec2 reach; // 1.5 PS1 pixels across and down, in this picture's pixels (16 at most): sky\n"
-	"uniform vec2 reachBlack; // 3 PS1 pixels, rounded down (32 at most): nothing drawn, a black line\n"
+	"uniform vec2 reachBlack; // 3 PS1 pixels, rounded down (32 at most): nothing drawn and black, a black line\n"
 	"float markAt(vec2 uv) { return floor(texture2D(s_mask, uv).r * 255.0 + 0.5); }\n"
 	"bool trackPiece(float mark) { return (mark >= 2.0) && (mark <= 254.0); }\n"
 	"// Behind everything: sky (1) or nothing drawn at all (0, the clear colour: a black line).\n"
@@ -3167,7 +3168,7 @@ global_variable const char *ctr_fill_slits_shader = NATIVE_POST_VERTEX
 	"\tvec4 color = texture2D(s_texture, v_uv);\n"
 	"\tfloat own = markAt(v_uv);\n"
 	"\tif (behind(own)) {\n"
-	"\t\tvec2 across = (own == 0.0) ? reachBlack : reach;\n"
+	"\t\tvec2 across = ((own == 0.0) && (max(color.r, max(color.g, color.b)) < 0.2)) ? reachBlack : reach;\n"
 	"\t\tfor (int axis = 0; axis < 2; axis++) {\n"
 	"\t\t\tvec2 d = (axis == 0) ? vec2(0.0, texel.y) : vec2(texel.x, 0.0);\n"
 	"\t\t\tvec2 along = (axis == 0) ? vec2(texel.x, 0.0) : vec2(0.0, texel.y);\n"
