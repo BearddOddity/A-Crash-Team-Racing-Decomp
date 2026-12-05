@@ -52,6 +52,10 @@ struct NativeConfig
 	// warping). Both off by default: only how the frame looks changes, never what the game does.
 	int preciseVertices;
 	int perspectiveTextures;
+	// Thin slits of sky between two track pieces closed at more pixels than the PS1's (platform/native_renderer.c's
+	// NativeRenderer_FillSlits): holes in the levels themselves, which the PS1 shows too (beard 2026-12-02: on in
+	// HD). 0 shows them as the disc does.
+	int fillSlits;
 	// HD skins (platform/native_hd_skins.c): a worn skin's model_hd.glb, a modern mesh with full-size textures, is
 	// read and drawn in place of its .ctr. Off by default.
 	int hdSkins;

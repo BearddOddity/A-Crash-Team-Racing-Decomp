@@ -41,6 +41,7 @@ void NativeConfig_SetDefaults(struct NativeConfig *config)
 	// No wobble by default (Beardd 2026-12-01); 0 in the ini brings the PS1's wobble back.
 	config->preciseVertices = 1;
 	config->perspectiveTextures = 1;
+	config->fillSlits = 1;
 	config->hdSkins = 0;
 	config->renderScale = 1;
 	config->skipIntro = 0;
@@ -313,6 +314,10 @@ static void NativeConfig_SetKey(struct NativeConfig *config, const char *key, co
 	else if (NativeConfig_EqualsNoCase(key, "perspective_textures"))
 	{
 		NativeConfig_ParseBool(value, &config->perspectiveTextures);
+	}
+	else if (NativeConfig_EqualsNoCase(key, "fill_slits"))
+	{
+		NativeConfig_ParseBool(value, &config->fillSlits);
 	}
 	else if (NativeConfig_EqualsNoCase(key, "hd_skins"))
 	{

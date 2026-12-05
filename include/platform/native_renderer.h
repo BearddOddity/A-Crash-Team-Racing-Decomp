@@ -21,6 +21,8 @@ void NativeRenderer_PresentVRAMRect(int x, int y, int w, int h);
 int NativeRenderer_GetRenderScale(void);
 // 1 when the 3D is drawn to a target bigger than the PS1's own (render_scale 2-8, or native).
 int NativeRenderer_UsesMainTarget(void);
+// Thin slits of sky between track pieces filled in the picture shown (fill_slits, only above the PS1's resolution).
+int NativeRenderer_FillSlitsOn(void);
 // 1 while HD text or HD assets is on: the frame is then drawn at least at the screen's size (render scale native).
 // Not with the HUD overlay: the HUD is then drawn at the screen's size on its own and the 3D keeps its scale.
 int NativeRenderer_HdAtScreenSize(void);

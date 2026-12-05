@@ -269,6 +269,7 @@ brightness = 0        ; -2 .. 2
 texture_filter = 0    ; bilinear filtering in 3D
 precise_vertices = 1  ; 1 = no vertex wobble (3D points not rounded to whole pixels); 0 = PS1 wobble
 perspective_textures = 1 ; 1 = no texture warping (textures laid on in perspective); 0 = PS1 warping
+fill_slits = 1        ; 1 = thin slits of sky between two track pieces (holes in the levels, the PS1 shows them too) closed above the PS1's resolution; 0 = shown
 hd_skins = 0          ; 1 = a worn skin's model_hd.glb (high-poly mesh, full-size textures) is drawn in its place
 integer_scale = 0     ; same-height scanlines, only where they fill the window exactly (never zooms or cuts)
 hd_text = 0           ; 1 = the disc's own letters rebuilt smooth at 8x (same shapes, colours, outline), drawn at the screen's size
