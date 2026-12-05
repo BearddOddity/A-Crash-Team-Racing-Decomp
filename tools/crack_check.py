@@ -14,7 +14,7 @@ A crack pixel is sky or nothing with track pieces on both sides, across, down or
 PS1 pixels apart. It is "closed" when the filler changed it, "open" when it still shows. Open cracks are grouped
 into spots; each spot says where on the screen it is (left edge, middle, right edge: tenths of the width), how wide
 it is in PS1 pixels, what shows through (sky or nothing), whether each side was grown, and why the filler left it
-(nothing behind, wider than 1.5 PS1 pixels, open into the sky, on a slant, one piece both sides).
+(wider than 1.5 PS1 pixels, open into the sky, on a slant, one piece both sides).
 
 Writes <out>/report.md and, for the biggest spots, <out>/crop-<frame>-<n>.png: the shown picture zoomed, the same
 with the open crack in magenta, and the mask (green grown track, orange track at the PS1's corners, blue sky,
@@ -181,7 +181,7 @@ def filler_edge(mark: np.ndarray, x: int, y: int, sx: int, sy: int, limit: float
             break
         px, py = min(max(x + sx * i, 0), w - 1), min(max(y + sy * i, 0), h - 1)
         m = int(mark[py, px])
-        if m != 1:
+        if m > 1:  # neither sky nor nothing
             return m, i
     return 0, 0
 
@@ -205,10 +205,10 @@ def filler_closed_end(mark: np.ndarray, x: int, y: int, ax: int, ay: int, lx: in
         if x < 0 or y < 0 or x >= w or y >= h:
             return True
         m = int(mark[y, x])
-        if m != 1:
-            if 0 <= y + ay < h and 0 <= x + ax < w and mark[y + ay, x + ax] == 1:
+        if m > 1:
+            if 0 <= y + ay < h and 0 <= x + ax < w and mark[y + ay, x + ax] <= 1:
                 x, y = x + ax, y + ay
-            elif 0 <= y - ay < h and 0 <= x - ax < w and mark[y - ay, x - ax] == 1:
+            elif 0 <= y - ay < h and 0 <= x - ax < w and mark[y - ay, x - ax] <= 1:
                 x, y = x - ax, y - ay
             else:
                 return filler_track(m)
@@ -222,8 +222,8 @@ def filler_closed_end(mark: np.ndarray, x: int, y: int, ax: int, ay: int, lx: in
 
 def filler_why(mark: np.ndarray, x: int, y: int, reach: tuple[float, float]) -> str:
     """Why the slit filler leaves this crack pixel (or 'filled' when it would fill it)."""
-    if mark[y, x] != 1:
-        return "nothing behind"
+    if mark[y, x] > 1:
+        return "not a crack"
     reasons = []
     for axis in range(2):
         ax, ay = (0, 1) if axis == 0 else (1, 0)
