@@ -392,6 +392,33 @@ int main(void)
 		EXPECT(x[2] < 1.0f && x[3] > 9.0f); // crossed, but no two corners share a pixel: not ours to change
 	}
 
+	// A crowded pixel (Oxide's planet shot, beard 2026-12-05): with hundreds of points there a lookup keeps the PS1's
+	// corner instead of walking them all for every polygon; a few points are still found.
+	{
+		g_nativeGtePrecise = 1;
+		Camera(1000);
+		NativeGte_PreciseFrameEnd();
+		for (int i = 0; i < 10; i++)
+		{
+			Point(100, 50, 0);
+		}
+		EXPECT(NativeGte_PreciseLookup(185, 132, &x, &y, &z));
+		for (int i = 0; i < 30; i++)
+		{
+			Point(100, 50, 0);
+		}
+		EXPECT(!NativeGte_PreciseLookup(185, 132, &x, &y, &z)); // 40 points: more than an anchor may hold
+		for (int i = 0; i < 300; i++)
+		{
+			Point(100, 50, 0);
+		}
+		EXPECT(!NativeGte_PreciseLookup(185, 132, &x, &y, &z)); // a chain too long to walk
+		EXPECT(NativeGte_PreciseLookup(185 + 0, 132 + 0, &x, &y, &z) == 0);
+		Point(-100, -50, 0); // another pixel is unaffected
+		EXPECT(NativeGte_PreciseLookup(134, 107, &x, &y, &z));
+		NativeGte_PreciseFrameEnd();
+	}
+
 	if (s_failures == 0)
 	{
 		printf("native_precise: ok\n");

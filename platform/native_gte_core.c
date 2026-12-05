@@ -322,6 +322,14 @@ int g_nativeGtePrecise;
 #define NATIVE_GTE_PRECISE_HEADS (1u << 16)
 // Candidates further apart than this in the GTE's order belong to another object: the corner keeps the PS1's.
 #define NATIVE_GTE_PRECISE_NEAR 2048u
+// A crowded spot: hundreds of points on one pixel (a far model drawn a few pixels wide, points clamped to the
+// screen's edge). Every lookup there walked the whole chain, and each of the anchor's points walked the other
+// corners' chains again: Oxide's planet shot in the attract intro took 600 ms a frame (beard 2026-12-05). A
+// polygon with a corner on a chain longer than CHAIN_MAX, or whose anchor has more than ANCHOR_MAX points, keeps
+// the PS1's corners: at that size a pixel's worth of wobble can't be seen.
+#define NATIVE_GTE_PRECISE_CHAIN_MAX 256u
+#define NATIVE_GTE_PRECISE_ANCHOR_MAX 32u
+#define NATIVE_GTE_PRECISE_CROWDED ~0u
 
 typedef struct
 {
@@ -335,6 +343,7 @@ static u32 s_nativeGtePreciseCount; // points kept this frame; a point's index i
 static u32 s_nativeGtePreciseOverflow;
 static u32 s_nativeGtePreciseHead[NATIVE_GTE_PRECISE_HEADS];      // newest point on a pixel's chain, + 1
 static u32 s_nativeGtePreciseHeadFrame[NATIVE_GTE_PRECISE_HEADS]; // the frame the head belongs to
+static u32 s_nativeGtePreciseHeadLength[NATIVE_GTE_PRECISE_HEADS]; // points on the head's chain (any pixel)
 static u32 s_nativeGtePreciseFrame = 1;
 
 internal u32 NativeGte_PreciseSlot(u32 key)
@@ -346,6 +355,12 @@ internal u32 NativeGte_PreciseFirst(u32 key)
 {
 	const u32 slot = NativeGte_PreciseSlot(key);
 	return (s_nativeGtePreciseHeadFrame[slot] == s_nativeGtePreciseFrame) ? s_nativeGtePreciseHead[slot] : 0;
+}
+
+internal u32 NativeGte_PreciseChainLength(u32 key)
+{
+	const u32 slot = NativeGte_PreciseSlot(key);
+	return (s_nativeGtePreciseHeadFrame[slot] == s_nativeGtePreciseFrame) ? s_nativeGtePreciseHeadLength[slot] : 0;
 }
 
 // viewX/Y/Z: the point in view space as the GTE's 44-bit sums hold it (4096 = one unit), or finer still from
@@ -397,17 +412,25 @@ internal void NativeGte_PreciseKeep(s64 viewX, s64 viewY, s64 viewZ)
 	p->x = x;
 	p->y = y;
 	p->z = z;
+	s_nativeGtePreciseHeadLength[slot] = NativeGte_PreciseChainLength(key) + 1;
 	s_nativeGtePreciseHead[slot] = ++s_nativeGtePreciseCount;
 	s_nativeGtePreciseHeadFrame[slot] = s_nativeGtePreciseFrame;
 }
 
 // The point on (sx, sy) made nearest to `near` (a place in the GTE's order); with near ~0u, the newest. A point
 // in `taken` (places + 1, `takenCount` of them: another corner of the same polygon has it) is passed over.
-// Its place + 1, or 0: none, or (several there) none within NATIVE_GTE_PRECISE_NEAR of near.
+// Its place + 1, or 0: none, or (several there) none within NATIVE_GTE_PRECISE_NEAR of near. A chain longer than
+// NATIVE_GTE_PRECISE_CHAIN_MAX is not walked: 0, with *candidates NATIVE_GTE_PRECISE_CROWDED.
 internal u32 NativeGte_PreciseNearest(s16 sx, s16 sy, u32 near, const u32 *taken, int takenCount, u32 *candidates)
 {
 	const u32 key = (u32)(u16)sx | ((u32)(u16)sy << 16);
 	u32 best = 0, bestDistance = ~0u, bestTaken = 0, bestTakenDistance = ~0u, count = 0;
+
+	if (NativeGte_PreciseChainLength(key) > NATIVE_GTE_PRECISE_CHAIN_MAX)
+	{
+		*candidates = NATIVE_GTE_PRECISE_CROWDED;
+		return 0;
+	}
 
 	for (u32 i = NativeGte_PreciseFirst(key); i != 0; i = s_nativeGtePrecise[i - 1].next)
 	{
@@ -464,12 +487,16 @@ int NativeGte_PreciseCorners(int count, const s16 *sx, const s16 *sy, float *x, 
 	for (int i = 0; i < count; i++)
 	{
 		NativeGte_PreciseNearest(sx[i], sy[i], ~0u, NULL, 0, &candidates[i]);
+		if (candidates[i] == NATIVE_GTE_PRECISE_CROWDED)
+		{
+			return 0;
+		}
 		if ((candidates[i] != 0) && ((anchorCorner < 0) || (candidates[i] < candidates[anchorCorner])))
 		{
 			anchorCorner = i;
 		}
 	}
-	if (anchorCorner < 0)
+	if ((anchorCorner < 0) || (candidates[anchorCorner] > NATIVE_GTE_PRECISE_ANCHOR_MAX))
 	{
 		return 0;
 	}
