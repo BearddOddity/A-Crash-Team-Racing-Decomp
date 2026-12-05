@@ -565,15 +565,64 @@ void NativeExtras_PreciseFrameEnd(void)
 	g_nativeGtePrecise = g_nativeConfig.preciseVertices || g_nativeConfig.perspectiveTextures || NativeRenderer_UsesMainTarget();
 }
 
+// The level's pieces and which piece is across each edge (native_track_vis.h), made once per level.
+global_variable NativeTrackVis s_nativeTrackVis;
+
+internal const NativeTrackVis *NativeExtras_TrackVis(const struct mesh_info *mesh)
+{
+	if ((mesh == NULL) || !NativeTrackVis_For(&s_nativeTrackVis, mesh->ptrQuadBlockArray, mesh->ptrVertexArray, mesh->numQuadBlock))
+	{
+		return NULL;
+	}
+	return &s_nativeTrackVis;
+}
+
 int NativeExtras_TrackPieceFills(const struct mesh_info *mesh, const struct QuadBlock *block, const int *visFaceList)
 {
-	static NativeTrackVis vis;
+	const NativeTrackVis *vis;
 
+	if (NativeFrameDump_AllPieces())
+	{
+		return 1; // the crack check's look at hidden pieces (native_frame_dump.h)
+	}
 	// Only at more pixels than the PS1's: the PS1's picture keeps the level's own holes.
-	if ((mesh == NULL) || (visFaceList == NULL) || !NativeRenderer_UsesMainTarget() ||
-	    !NativeTrackVis_For(&vis, mesh->ptrQuadBlockArray, mesh->ptrVertexArray, mesh->numQuadBlock))
+	if ((visFaceList == NULL) || !NativeRenderer_UsesMainTarget() || ((vis = NativeExtras_TrackVis(mesh)) == NULL))
 	{
 		return 0;
 	}
-	return NativeTrackVis_Fills(&vis, (int)(block - mesh->ptrQuadBlockArray), visFaceList);
+	return NativeTrackVis_Fills(vis, (int)(block - mesh->ptrQuadBlockArray), visFaceList);
+}
+
+void NativeExtras_DumpTrackPiece(const struct mesh_info *mesh, const struct QuadBlock *block, const int *visFaceList, const void *cursor, int bit,
+                                 int drawn)
+{
+#if defined(CTR_INTERNAL)
+	const NativeTrackVis *vis;
+	int i, sides[3] = {0, 0, 0}; // shown, hidden, none
+	int fill = 0;
+
+	if (!NativeFrameDump_Armed() || (mesh == NULL) || (block == NULL) || (visFaceList == NULL))
+	{
+		return;
+	}
+	i = (int)(block - mesh->ptrQuadBlockArray);
+	vis = NativeExtras_TrackVis(mesh);
+	if ((vis != NULL) && (vis->side != NULL) && (i >= 0) && (i < vis->count))
+	{
+		for (int e = 0; e < 4; e++)
+		{
+			const s32 other = vis->side[(4 * i) + e];
+			sides[(other < 0) ? 2 : NativeTrackVis_BitShown(visFaceList, (u16)vis->blocks[other].blockID) ? 0 : 1]++;
+		}
+		fill = NativeTrackVis_Fills(vis, i, visFaceList);
+	}
+	NativeFrameDump_Piece(cursor, i, (int)(u16)block->blockID, bit, fill, drawn, sides[0], sides[1], sides[2]);
+#else
+	(void)mesh;
+	(void)block;
+	(void)visFaceList;
+	(void)cursor;
+	(void)bit;
+	(void)drawn;
+#endif
 }

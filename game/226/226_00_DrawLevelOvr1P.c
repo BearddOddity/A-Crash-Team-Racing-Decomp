@@ -8089,15 +8089,18 @@ static int Ovr226_800a0f34_ConsumeFullDynamicVisibilityBit(void)
 
 // The piece's visibility bit, read in the loop's order. Native: a piece hidden between shown pieces shows too
 // (platform/native_extras.h, beard 2026-12-02).
-static int DrawLevelOvr1P_PieceShown(struct mesh_info *mesh, struct QuadBlock *block, const int *visFaceList)
+static int DrawLevelOvr1P_PieceShown(struct mesh_info *mesh, struct QuadBlock *block, const int *visFaceList, struct PrimMem *primMem)
 {
 	int shown = Ovr226_800a0f34_ConsumeFullDynamicVisibilityBit();
 #ifdef CTR_NATIVE
+	const int bit = shown;
 	shown = shown || NativeExtras_TrackPieceFills(mesh, block, visFaceList);
+	NativeExtras_DumpTrackPiece(mesh, block, visFaceList, primMem->cursor, bit, shown);
 #else
 	(void)mesh;
 	(void)block;
 	(void)visFaceList;
+	(void)primMem;
 #endif
 	return shown;
 }
@@ -8126,7 +8129,7 @@ static int Ovr226_800a0ef4_DrawFullDynamicBspList(struct VisMemBspListNode *slot
 				return 0;
 			}
 
-			if (DrawLevelOvr1P_PieceShown(mesh, block, visFaceList))
+			if (DrawLevelOvr1P_PieceShown(mesh, block, visFaceList, primMem))
 			{
 				if (!Ovr226_800a0f78_EmitFullDynamicQuadBlock(pb, primMem, block, vertices))
 				{
@@ -8230,7 +8233,7 @@ static int DrawLevelOvr1P_DrawSplitGroundListABspList(struct VisMemBspListNode *
 				return 0;
 			}
 
-			if (DrawLevelOvr1P_PieceShown(mesh, block, visFaceList))
+			if (DrawLevelOvr1P_PieceShown(mesh, block, visFaceList, primMem))
 			{
 				if (!DrawLevelOvr1P_EmitSplitGroundListAQuadBlock(pb, primMem, mesh, block))
 				{
@@ -8486,7 +8489,7 @@ static int DrawLevelOvr1P_DrawBspListQuadBlocks(struct VisMemBspListNode *slot, 
 				return 0;
 			}
 
-			if (DrawLevelOvr1P_PieceShown(mesh, block, visFaceList))
+			if (DrawLevelOvr1P_PieceShown(mesh, block, visFaceList, primMem))
 			{
 				if (!DrawLevelOvr1P_EmitBspListQuadBlock(pb, primMem, mesh, block, role))
 				{

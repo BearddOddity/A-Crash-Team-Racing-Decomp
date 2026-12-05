@@ -67,6 +67,10 @@ void NativeExtras_PreciseFrameEnd(void);
 struct mesh_info;
 struct QuadBlock;
 int NativeExtras_TrackPieceFills(const struct mesh_info *mesh, const struct QuadBlock *block, const int *visFaceList);
+// The frame dump's record of a track piece the draw loops reach (native_frame_dump.h): its bit, the hidden-piece
+// rule's answer, whether it is drawn and its neighbours' bits. cursor: where its prims start in prim memory.
+void NativeExtras_DumpTrackPiece(const struct mesh_info *mesh, const struct QuadBlock *block, const int *visFaceList, const void *cursor, int bit,
+                                 int drawn);
 
 // The HUD laid out for the screen's shape. With true widescreen each HUD element the game draws between
 // NativeHud_Begin(x) and NativeHud_End() is drawn narrower by the 4:3 picture's stretch about its own x (its

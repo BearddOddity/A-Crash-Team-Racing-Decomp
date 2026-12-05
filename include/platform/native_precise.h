@@ -22,6 +22,20 @@ int NativeGte_PreciseLookup(s16 sx, s16 sy, float *x, float *y, float *z);
 // polygon's other corners.
 int NativeGte_PreciseCorners(int count, const s16 *sx, const s16 *sy, float *x, float *y, float *z);
 
+// Why the last NativeGte_PreciseCorners didn't find every corner (the frame dump counts them for
+// tools/crack_check.py): none of them has a point (a 2D polygon), a corner on a crowded pixel, an anchor with too
+// many points to try, or some corners found and others not.
+enum NativePreciseMiss
+{
+	NATIVE_PRECISE_MISS_NONE,
+	NATIVE_PRECISE_MISS_NOTHING,
+	NATIVE_PRECISE_MISS_CROWDED,
+	NATIVE_PRECISE_MISS_ANCHOR,
+	NATIVE_PRECISE_MISS_PARTIAL,
+	NATIVE_PRECISE_MISS_COUNT
+};
+int NativeGte_PreciseLastMiss(void);
+
 // Points not kept this session because a frame made more than the table holds.
 u32 NativeGte_PreciseOverflow(void);
 
