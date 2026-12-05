@@ -569,6 +569,10 @@ int NativeExtras_TrackPieceFills(const struct mesh_info *mesh, const struct Quad
 {
 	static NativeTrackVis vis;
 
+	if (NativeFrameDump_AllPieces())
+	{
+		return 1; // the crack check's look at hidden pieces (native_frame_dump.h)
+	}
 	// Only at more pixels than the PS1's: the PS1's picture keeps the level's own holes.
 	if ((mesh == NULL) || (visFaceList == NULL) || !NativeRenderer_UsesMainTarget() ||
 	    !NativeTrackVis_For(&vis, mesh->ptrQuadBlockArray, mesh->ptrVertexArray, mesh->numQuadBlock))

@@ -15,6 +15,9 @@ void NativeFrameDump_Packet(const u32 *tag);
 void NativeFrameDump_EndFrame(void);
 // 1 while this frame is being dumped.
 int NativeFrameDump_Armed(void);
+// --all-pieces: every track piece the view reaches is drawn, the level's visibility bits ignored, to tell a piece
+// the level hides from a gap between drawn pieces (tools/crack_check.py, compared with a run without it).
+int NativeFrameDump_AllPieces(void);
 // A polygon as drawn (native_gpu.c), to frame-NNNNNN-drawn.txt: the packet it came from, its corners as the game
 // gave them (rx, ry) and as placed (x, y: precise and grown), in PS1 pixels from the display's corner, and flags
 // (1 grown, 2 opaque, 4 track or sky, 8 precise, then NativePreciseMiss << 4).
@@ -45,6 +48,10 @@ static inline void NativeFrameDump_EndFrame(void)
 {
 }
 static inline int NativeFrameDump_Armed(void)
+{
+	return 0;
+}
+static inline int NativeFrameDump_AllPieces(void)
 {
 	return 0;
 }

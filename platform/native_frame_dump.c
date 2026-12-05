@@ -15,6 +15,7 @@ global_variable int s_frameDumpArmed;     // this frame is dumped
 global_variable FILE *s_frameDumpPackets;
 global_variable u32 s_frameDumpPacketCount;
 global_variable FILE *s_frameDumpDrawn;
+global_variable int s_frameDumpAllPieces; // --all-pieces
 
 internal int NativeFrameDump_Wanted(u32 frame)
 {
@@ -52,8 +53,18 @@ int NativeFrameDump_ConfigureFromArgs(int argc, char **argv)
 		s_frameDumpAt[s_frameDumpAtCount++] = (u32)n;
 		at = (*end == ',') ? end + 1 : end;
 	}
+	s_frameDumpAllPieces = NativePerf_ArgPresent(argc, argv, "--all-pieces");
+	if (s_frameDumpAllPieces)
+	{
+		Platform_Log("[CTR Frame Dump] --all-pieces: the level's visibility bits are ignored\n");
+	}
 	s_frameDumpArmed = NativeFrameDump_Wanted(0);
 	return 0;
+}
+
+int NativeFrameDump_AllPieces(void)
+{
+	return s_frameDumpAllPieces;
 }
 
 void NativeFrameDump_Request(void)
