@@ -14,8 +14,8 @@ A crack pixel is sky or nothing with track pieces on both sides, across, down or
 PS1 pixels apart. It is "closed" when the filler changed it, "open" when it still shows. Open cracks are grouped
 into spots; each spot says where on the screen it is (left edge, middle, right edge: tenths of the width), how wide
 it is in PS1 pixels, what shows through (sky or nothing), whether each side was grown, and why the filler left it
-(wider than 1.5 PS1 pixels, or 3 where the clear colour is black, a clear colour that isn't black, open into the sky,
-on a slant, one piece both sides).
+(wider than 1.5 PS1 pixels, or 3 where the clear colour is black, open into the sky or wider somewhere along it,
+on a slant, one piece both sides; a clear colour that isn't black is the ground colour, filled by a pass of its own).
 
 Writes <out>/report.md and, for the biggest spots, <out>/crop-<frame>-<n>.png: the shown picture zoomed, the same
 with the open crack in magenta, and the mask (green grown track, orange track at the PS1's corners, blue sky,
@@ -213,7 +213,7 @@ def filler_closed_end(mark: np.ndarray, x: int, y: int, ax: int, ay: int, lx: in
                 x, y = x - ax, y - ay
             else:
                 return filler_track(m)
-        r = filler_thin(mark, x, y, ax, ay, limit * 2.0)
+        r = filler_thin(mark, x, y, ax, ay, limit)  # whole or not at all: as thin all along
         if r[0] == 0:
             return False
         step = (r[0] - r[1]) // 2
@@ -429,7 +429,7 @@ def check_frame(mask_path: Path, out: Path, reach: float, crops: int) -> dict:
             for k in sample:
                 px, py = int(part_x[k]), int(part_y[k])
                 if fill_mark[py, px] == 255:
-                    why = "clear colour, not black"
+                    why = "ground colour (the filler's own pass, not checked here)"
                 else:
                     why = filler_why(fill_mark, px, py, filler_reach, filler_reach_black, bool(scene[py, px].max() < 51))
                 whys[why] = whys.get(why, 0) + 1
