@@ -1044,6 +1044,32 @@ s32 GAMEPAD_ProcessAnyoneVars(struct GamepadSystem *gGamepads)
 	heldAny |= GAMEPAD_ProcessTapRelease(gGamepads);
 	GAMEPAD_ProcessMotors(gGamepads);
 
+#ifdef CTR_NATIVE
+	// [input] menu_circle_back: in a menu, a Circle tap or release counts as Triangle's (back), so Cross alone
+	// confirms, as on an Xbox pad's A and B. Only taps and releases move (held stays the pad's, so a race resumed with
+	// Circle down never sees a stray tap), only while a menu is open (racing keeps Circle for items), and never while
+	// L1 and R1 are held (the main menu's cheat codes read Circle there).
+	if ((g_nativeConfig.menuCircleBack != 0) && (sdata->ptrActiveMenu != NULL))
+	{
+		for (i = 0; i < gGamepads->numGamepadsConnected; i++)
+		{
+			pad = &gGamepads->gamepad[i];
+			if ((pad->buttonsHeldCurrFrame & (BTN_L1 | BTN_R1)) == (BTN_L1 | BTN_R1))
+			{
+				continue;
+			}
+			if ((pad->buttonsTapped & BTN_CIRCLE) != 0)
+			{
+				pad->buttonsTapped = (pad->buttonsTapped & ~BTN_CIRCLE) | BTN_TRIANGLE;
+			}
+			if ((pad->buttonsReleased & BTN_CIRCLE) != 0)
+			{
+				pad->buttonsReleased = (pad->buttonsReleased & ~BTN_CIRCLE) | BTN_TRIANGLE;
+			}
+		}
+	}
+#endif
+
 	// These are used to see if any button is pressed by anyone
 	// during this frame. Reset them all to zero
 	gGamepads->anyoneHeldCurr = 0;

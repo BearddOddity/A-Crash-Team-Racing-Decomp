@@ -282,6 +282,7 @@ controller = 1
 xbox = 1
 playstation = 1
 other = 1             ; pads SDL has no layout for (generic USB pads, sticks, wheels): a standard layout
+menu_circle_back = 1  ; in menus Circle (B) goes back and only Cross (A) confirms; 0 = the PS1's (Circle confirms too)
 vibration = 1
 ```
 
@@ -289,7 +290,7 @@ Command line: `--config FILE`, `--width N`, `--height N`, `--resolution WxH`,
 `--fullscreen`, `--windowed`, `--widescreen`, `--no-widescreen`, `--vsync`,
 `--no-vsync`, `--upscale sharp|smooth|fsr`, `--aa off|fxaa`,
 `--crt off|scanlines|curved|true`, `--no-keyboard`, `--no-controller`, `--no-xbox`,
-`--no-playstation`, `--no-other-pads`. Environment: `CTR_NATIVE_WIDTH`, `_HEIGHT`, `_FULLSCREEN`,
+`--no-playstation`, `--no-other-pads`, `--ps1-menu-buttons`. Environment: `CTR_NATIVE_WIDTH`, `_HEIGHT`, `_FULLSCREEN`,
 `_ASPECT` (`4:3`, `16:9`, `16:10`), `_KEYBOARD`, `_GAMEPAD`.
 
 Controllers need no Steam. SDL reads Xbox pads (XInput, Windows.Gaming.Input), DualShock 3/4 and DualSense,
