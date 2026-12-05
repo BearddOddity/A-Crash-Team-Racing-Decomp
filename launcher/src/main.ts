@@ -7,6 +7,7 @@ import { backend, type Backend, type HdFont, type LauncherEvent, type View } fro
 import { Flag } from "./flag";
 import { hdLetters, hdStyle } from "./hdtext";
 import { change, fixRow, homeRows, newProgress, onPhase, onStage, onStep, settingsRows, shownTabs, stepRow, stepTab, fixTab, TABS, CRASH, tick, type Row, type RowKind } from "./menu";
+import { BIND, bind, bindRows, bindTitle, keyName, mouseName, padAxisName, padButtonName, resetBinds, stepPad, type BindKind } from "./menu";
 
 const $ = (id: string) => document.getElementById(id)!;
 const stage = $("stage");
@@ -16,7 +17,18 @@ const progress = newProgress();
 
 let api: Backend;
 let v: View;
-let page: "home" | "settings" = "home";
+let page: "home" | "settings" | "binds" = "home";
+/** The binding page shown (page "binds"), its selected row, and the button waiting for a key or pad button
+ *  (-1: none), given up after LISTEN_MS. */
+let bindKind: BindKind = "keys";
+const bindSel: Record<BindKind, number> = { keys: 0, pad: 0 };
+let listening = -1;
+let listenTimer = 0;
+const LISTEN_MS = 6000;
+/** A pad button that bound something is still down: nothing on the pad counts until every button is let go. */
+let padQuiet = false;
+/** A mouse button that bound something: its click is not a click on a row. */
+let eatClick = false;
 let tab = 0;
 let homeSel = 0;
 const tabSel = TABS.map(() => 1);
@@ -144,13 +156,13 @@ function renderPage() {
   } else {
     right.innerHTML = `
       <section class="box settings" id="settingsBox">
-        <div class="boxTitle">${gt("SETTINGS")}</div><div class="rule"></div>
+        <div class="boxTitle">${gt(page === "binds" ? `BIND ${bindTitle(bindKind)}` : "SETTINGS")}</div><div class="rule"></div>
         <div class="menu"><div class="hilite" id="hilite"></div><div id="rows"></div></div>
         <div class="more" id="more">${ARROW_R}</div>
       </section>
       <section class="box" id="hintBox">
         <div class="small" id="hint"></div>
-        <div class="small faint keys">↑ ↓ choose &middot; ← → change &middot; Enter select &middot; Esc back &middot; PgUp PgDn tabs</div>
+        <div class="small faint keys">${page === "binds" ? "↑ ↓ choose &middot; Enter bind &middot; Esc back &middot; PgUp PgDn keyboard / controller" : "↑ ↓ choose &middot; ← → change &middot; Enter select &middot; Esc back &middot; PgUp PgDn tabs"}</div>
       </section>`;
     document.querySelector("#settingsBox .menu")?.addEventListener("scroll", moreCue);
   }
@@ -199,19 +211,27 @@ function rowHtml(r: Row, i: number, sel: number): string {
   let value = "";
   if (r.value !== undefined) {
     const vcls = !r.enabled ? "gray" : r.kind === "toggle" ? (r.value === "ON" ? "green" : "peri") : "peri";
-    const arrows = r.enabled; // left and right flip a toggle too, so it gets the same arrows as a choice
+    // left and right flip a toggle too, so it gets the same arrows as a choice; a key binding has none
+    const arrows = r.enabled && r.kind !== "bind";
     value = `<span class="value">${arrows ? `<span class="arrow l">${ARROW_L}</span>` : ""}${gt(r.value, vcls)}${arrows ? `<span class="arrow r">${ARROW_R}</span>` : ""}</span>`;
   }
   return `<div class="${cls}" data-i="${i}">${gt(r.label, r.enabled ? "" : "gray")}${value}</div>`;
 }
 
 function currentSel(): number {
-  return page === "home" ? homeSel : tabSel[tab];
+  return page === "home" ? homeSel : page === "binds" ? bindSel[bindKind] : tabSel[tab];
 }
 
 function setSel(i: number) {
   if (page === "home") homeSel = i;
+  else if (page === "binds") bindSel[bindKind] = i;
   else tabSel[tab] = i;
+}
+
+function pageRows(): Row[] {
+  if (page === "home") return homeRows(v);
+  if (page === "binds") return bindRows(v, bindKind, listening);
+  return settingsRows(v, tab);
 }
 
 function update() {
@@ -220,7 +240,7 @@ function update() {
   document.body.classList.toggle("busy", v.busy);
   flag.fast = v.busy && (v.phase === "copy" || v.phase === "configure" || v.phase === "build" || v.phase === "update");
   if (page === "settings") tab = fixTab(v.settings, tab);
-  rows = page === "home" ? homeRows(v) : settingsRows(v, tab);
+  rows = pageRows();
   const sel = fixRow(rows, currentSel());
   setSel(sel);
   $("rows").innerHTML = rows.map((r, i) => rowHtml(r, i, sel)).join("");
@@ -340,7 +360,8 @@ async function startTask(play: boolean, clean: boolean, demo = false) {
   }
 }
 
-async function activate(r: Row, dir: 1 | -1) {
+/** `how`: Enter or a click on the row (ok), or left / right (or a click on an arrow). */
+async function activate(r: Row, dir: 1 | -1, how: "ok" | "step" = "ok") {
   if (!r.enabled) return;
   if (r.id.startsWith(CRASH)) return void api.openCrash(r.id.slice(CRASH.length)).catch((e) => say(String(e)));
   switch (r.id) {
@@ -385,10 +406,23 @@ async function activate(r: Row, dir: 1 | -1) {
     case "back":
       page = "home";
       return renderPage();
+    case "bindkeys":
+    case "bindpad":
+      return openBinds(r.id === "bindkeys" ? "keys" : "pad");
+    case "bindback":
+      return closeBinds();
+    case "bindreset":
+      return void saveBinds(resetBinds(v.settings, bindKind));
     case "tabs":
       tab = stepTab(v.settings, tab, dir);
       return update();
     default:
+      if (r.id.startsWith(BIND)) {
+        const i = Number(r.id.slice(BIND.length));
+        // left and right step a pad row through every pad button; Enter (or a click) waits for one
+        if (bindKind === "pad" && how !== "ok") return void saveBinds(stepPad(v.settings, i, dir));
+        return listen(i);
+      }
       if (r.kind === "toggle" || r.kind === "choice") {
         v.settings = change(v.settings, r.id, dir, v.resolutions, v.skins_found, v.fonts_found);
         update();
@@ -396,6 +430,55 @@ async function activate(r: Row, dir: 1 | -1) {
         update();
       }
   }
+}
+
+// ------------------------------------------------------------------------------------------------- bindings
+
+function openBinds(kind: BindKind) {
+  bindKind = kind;
+  stopListening();
+  page = "binds";
+  renderPage();
+}
+
+function closeBinds() {
+  stopListening();
+  page = "settings";
+  renderPage();
+}
+
+function listen(i: number) {
+  stopListening();
+  listening = i;
+  listenTimer = window.setTimeout(() => {
+    stopListening();
+    update();
+  }, LISTEN_MS);
+  update();
+}
+
+function stopListening() {
+  listening = -1;
+  window.clearTimeout(listenTimer);
+}
+
+/** The button being listened for gets `name`. */
+function bound(name: string) {
+  const i = listening;
+  stopListening();
+  if (i < 0) return;
+  void saveBinds(bind(v.settings, bindKind, i, name));
+}
+
+async function saveBinds(s: typeof v.settings) {
+  v.settings = s;
+  update();
+  try {
+    v = await api.saveSettings(v.settings);
+  } catch (e) {
+    say(String(e));
+  }
+  update();
 }
 
 function askQuit() {
@@ -545,6 +628,14 @@ function closeDialog(pick: number | null) {
 type Control = "up" | "down" | "left" | "right" | "ok" | "back" | "prev" | "next";
 
 function control(c: Control) {
+  if (listening >= 0) {
+    // Esc gives up on the binding; nothing else moves while one is waited for
+    if (c === "back") {
+      stopListening();
+      update();
+    }
+    return;
+  }
   if (dialog) {
     if (c === "up" || c === "down") {
       dialog.sel = stepRow(dialog.rows, dialog.sel, c === "up" ? -1 : 1);
@@ -562,20 +653,22 @@ function control(c: Control) {
       return update();
     case "left":
     case "right":
-      if (r && (r.kind === "choice" || r.kind === "toggle" || r.kind === "tabs")) void activate(r, c === "left" ? -1 : 1);
+      if (r && (r.kind === "choice" || r.kind === "toggle" || r.kind === "tabs")) void activate(r, c === "left" ? -1 : 1, "step");
       return;
     case "ok":
       if (r) void activate(r, 1);
       return;
     case "back":
-      if (page === "settings") {
+      if (page === "binds") closeBinds();
+      else if (page === "settings") {
         page = "home";
         renderPage();
       }
       return;
     case "prev":
     case "next":
-      if (page === "settings") {
+      if (page === "binds") openBinds(bindKind === "keys" ? "pad" : "keys");
+      else if (page === "settings") {
         tab = stepTab(v.settings, tab, c === "prev" ? -1 : 1);
         update();
       }
@@ -598,6 +691,16 @@ const KEYS: Record<string, Control> = {
 };
 
 window.addEventListener("keydown", (e) => {
+  if (listening >= 0) {
+    e.preventDefault();
+    if (e.repeat) return;
+    if (e.code === "Escape") return control("back");
+    if (bindKind !== "keys") return;
+    if (e.code === "Delete") return bound("none");
+    const name = keyName(e.code);
+    if (name) bound(name);
+    return;
+  }
   const c = KEYS[e.key];
   if (!c || e.altKey || e.ctrlKey || e.metaKey) return;
   e.preventDefault();
@@ -621,6 +724,38 @@ function pointAt(e: MouseEvent) {
   }
 }
 
+// While a key binding waits, a mouse button is the binding, and its click is not a click on a row.
+window.addEventListener(
+  "mousedown",
+  (e) => {
+    if (listening < 0 || bindKind !== "keys") return;
+    const name = mouseName(e.button);
+    if (!name) return;
+    e.preventDefault();
+    e.stopPropagation();
+    eatClick = true;
+    bound(name);
+  },
+  true,
+);
+window.addEventListener("contextmenu", (e) => {
+  if (page === "binds") e.preventDefault();
+});
+window.addEventListener(
+  "click",
+  (e) => {
+    if (!eatClick) return;
+    eatClick = false;
+    e.preventDefault();
+    e.stopPropagation();
+  },
+  true,
+);
+// the middle and side buttons send no click, so nothing is left to eat
+window.addEventListener("mouseup", (e) => {
+  if (e.button !== 0) eatClick = false;
+});
+
 async function clickRow(e: MouseEvent) {
   const target = e.target as HTMLElement;
   const el = target.closest<HTMLElement>(".row");
@@ -632,14 +767,51 @@ async function clickRow(e: MouseEvent) {
     tab = Number(tabEl.dataset.tab);
     return update();
   }
-  await activate(r, target.closest(".arrow.l") ? -1 : 1);
+  const arrow = target.closest(".arrow");
+  await activate(r, target.closest(".arrow.l") ? -1 : 1, arrow ? "step" : "ok");
 }
 
 // A pad: the D-pad or left stick, Cross/A, Circle/B, L1/R1; held directions repeat like the game's menus.
 const held = new Map<Control, number>();
 let polling = false;
 
+/** A pad button or a stick past half way, as the game names it, when one is down (standard layout only). */
+function padPressed(): string | undefined {
+  for (const p of navigator.getGamepads?.() ?? []) {
+    if (!p || p.mapping !== "standard") continue;
+    const b = p.buttons.findIndex((x) => x.pressed);
+    if (b >= 0 && padButtonName(b)) return padButtonName(b);
+    const a = p.axes.findIndex((x) => Math.abs(x) > 0.6);
+    if (a >= 0 && padAxisName(a, p.axes[a])) return padAxisName(a, p.axes[a]);
+  }
+  return undefined;
+}
+
+/** Anything down on any pad (any layout). */
+function padAnyDown(): boolean {
+  for (const p of navigator.getGamepads?.() ?? []) {
+    if (p && (p.buttons.some((x) => x.pressed) || p.axes.some((x) => Math.abs(x) > 0.55))) return true;
+  }
+  return false;
+}
+
 function pollPads(t: number) {
+  // A binding: the first pad button pressed after every button was let go (the one that asked to bind is
+  // still down at first); and what bound it does nothing more until it is let go.
+  if (padQuiet || listening >= 0) {
+    const down = padAnyDown();
+    if (!down) padQuiet = false;
+    else if (listening >= 0 && bindKind === "pad" && !padQuiet) {
+      const name = padPressed();
+      if (name) {
+        padQuiet = true;
+        bound(name);
+      }
+    }
+    held.clear();
+    requestAnimationFrame(pollPads);
+    return;
+  }
   const now: Partial<Record<Control, boolean>> = {};
   for (const p of navigator.getGamepads?.() ?? []) {
     if (!p) continue;
@@ -713,7 +885,10 @@ function onEvent(e: LauncherEvent) {
       break;
   }
   if (page === "home") update();
-  else rows = settingsRows(v, (tab = fixTab(v.settings, tab)));
+  else {
+    tab = fixTab(v.settings, tab);
+    rows = pageRows();
+  }
 }
 
 async function main() {

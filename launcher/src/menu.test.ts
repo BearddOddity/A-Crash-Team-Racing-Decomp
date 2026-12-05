@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Settings, View } from "./api";
-import { CHEATS, CHEATS_TAB, CRASH, change, fixRow, fixTab, homeRows, newProgress, onPhase, onStage, onStep, playLabel, settingsRows, shownTabs, stepRow, stepTab, targetPct, tick } from "./menu";
+import { BIND, CHEATS, CHEATS_TAB, CRASH, DEFAULT_KEYS, DEFAULT_PAD, bind, bindRows, keyName, mouseName, padAxisName, padButtonName, PAD_NAMES, resetBinds, stepPad, change, fixRow, fixTab, homeRows, newProgress, onPhase, onStage, onStep, playLabel, settingsRows, shownTabs, stepRow, stepTab, targetPct, tick } from "./menu";
 
 const RES = [
   { w: 1280, h: 800, aspect: "16:10" },
@@ -35,6 +35,8 @@ function settings(over: Partial<Settings> = {}): Settings {
     playstation: true,
     other: true,
     vibration: true,
+    keys: [...DEFAULT_KEYS],
+    pad: [...DEFAULT_PAD],
     fov: 90,
     camera_distance: 100,
     skip_intro: false,
@@ -398,5 +400,58 @@ describe("progress bar", () => {
     const p = newProgress();
     onPhase(p, "playing", 0);
     expect(targetPct(p, 0)).toBe(100);
+  });
+});
+
+describe("binding pages", () => {
+  test("browser keys, mouse buttons and pad buttons come out as the game names them", () => {
+    expect(keyName("KeyC")).toBe("C");
+    expect(keyName("Digit7")).toBe("7");
+    expect(keyName("ShiftLeft")).toBe("Left Shift");
+    expect(keyName("Numpad8")).toBe("Keypad 8");
+    expect(keyName("ArrowUp")).toBe("Up");
+    expect(keyName("Semicolon")).toBe("Semicolon");
+    expect(keyName("F5")).toBe("F5");
+    for (const kept of ["AltLeft", "MetaLeft", "F11", "Escape"]) expect(keyName(kept)).toBeUndefined();
+    expect(mouseName(0)).toBe("Mouse Left");
+    expect(mouseName(4)).toBe("Mouse X2");
+    expect(padButtonName(0)).toBe("south");
+    expect(padButtonName(6)).toBe("lefttrigger");
+    expect(padAxisName(0, -0.9)).toBe("-leftx");
+    expect(padAxisName(3, 0.9)).toBe("+righty");
+  });
+
+  test("a key another button had moves to that button's old key", () => {
+    const s = bind(settings(), "keys", 0, "X"); // cross gets square's key
+    expect(s.keys[0]).toBe("X");
+    expect(s.keys[1]).toBe("C");
+    const none = bind(s, "keys", 2, "none");
+    expect(none.keys[2]).toBe("none");
+    expect(none.keys.filter((k) => k === "none").length).toBe(1);
+    expect(resetBinds(none, "keys").keys).toEqual(DEFAULT_KEYS);
+    expect(settings().pad).toEqual(DEFAULT_PAD);
+  });
+
+  test("left and right step a pad row through every pad button, swapping too", () => {
+    const s = stepPad(settings(), 0, 1); // south -> east, which circle had
+    expect(s.pad[0]).toBe("east");
+    expect(s.pad[2]).toBe("south");
+    const back = stepPad(settings(), 0, -1); // south wraps to none
+    expect(back.pad[0]).toBe(PAD_NAMES[PAD_NAMES.length - 1][0]);
+  });
+
+  test("rows: 16 buttons, put back and back; off under Controls greys them", () => {
+    const rows = bindRows(view(), "pad", 3);
+    expect(rows.length).toBe(18);
+    expect(rows[0].id).toBe(`${BIND}0`);
+    expect(rows[0].value).toBe("BOTTOM BUTTON  A");
+    expect(rows[3].value).toBe("PRESS A BUTTON");
+    expect(bindRows(view(), "keys")[4].value).toBe("LEFT SHIFT");
+    expect(bindRows(view(), "keys")[0].kind).toBe("bind");
+    const off = bindRows(view({ settings: settings({ keyboard: false }) }), "keys");
+    expect(off.filter((r) => r.enabled).map((r) => r.id)).toEqual(["bindback"]);
+    const controls = settingsRows(view(), 2).map((r) => r.id);
+    expect(controls).toContain("bindkeys");
+    expect(controls).toContain("bindpad");
   });
 });
