@@ -71,8 +71,9 @@ struct NativeConfig
 	// no 30 second wait and no Oxide intro first. Command line only, never saved; recorded with a replay.
 	int demo;
 	// With --demo: the demo playground (platform/native_extras.c). --demo-loop starts it on: no 60 second cut, each
-	// race runs to the end and the next track follows. --demo-track N (0-17, the game's level order) races there
-	// first; -1 keeps the game's own pick. Command line only, never saved.
+	// race runs to the end and the next track follows. --demo-track N (0-17, the game's level order; 18-22 the
+	// adventure hubs, Gem Stone Valley to Citadel City, toured spot by spot) goes there first; -1 keeps the
+	// game's own pick. Command line only, never saved.
 	int demoLoop;
 	int demoTrack;
 	// --hidden: no window on the screen and no sound (SDL's dummy audio driver), for tools that run the game and

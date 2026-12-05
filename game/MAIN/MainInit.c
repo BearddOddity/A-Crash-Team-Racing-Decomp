@@ -283,7 +283,12 @@ void MainInit_FinalizeInit(struct GameTracker *gGT)
 		{
 			MainGameStart_Initialize(gGT, 1);
 
+#ifdef CTR_NATIVE
+			// PC only: the demo playground's hubs (platform/native_extras.c) have no racing line for the AI.
+			if ((GAME_TRACKER->boolDemoMode != 0) && ((GAME_TRACKER->gameMode1 & ADVENTURE_ARENA) == 0))
+#else
 			if (GAME_TRACKER->boolDemoMode != 0)
+#endif
 			{
 				for (i = 0; i < GAME_TRACKER->numPlyrCurrGame; i++)
 				{
