@@ -54,6 +54,7 @@ export function demoBackend(q: URLSearchParams): Backend {
     playstation: true,
     other: true,
     vibration: true,
+    menu_circle_back: false,
     keys: [...DEFAULT_KEYS],
     pad: [...DEFAULT_PAD],
     fov: 90,

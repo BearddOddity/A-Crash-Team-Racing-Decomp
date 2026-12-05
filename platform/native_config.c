@@ -28,6 +28,7 @@ void NativeConfig_SetDefaults(struct NativeConfig *config)
 	config->xboxControllers = 1;
 	config->playstationControllers = 1;
 	config->otherControllers = 1;
+	config->menuCircleBack = 0;
 	config->vibration = 1;
 	memset(config->keyBinds, 0, sizeof(config->keyBinds));
 	memset(config->padBinds, 0, sizeof(config->padBinds));
@@ -264,6 +265,10 @@ static void NativeConfig_SetKey(struct NativeConfig *config, const char *key, co
 	else if (NativeConfig_EqualsNoCase(key, "other"))
 	{
 		NativeConfig_ParseBool(value, &config->otherControllers);
+	}
+	else if (NativeConfig_EqualsNoCase(key, "menu_circle_back"))
+	{
+		NativeConfig_ParseBool(value, &config->menuCircleBack);
 	}
 	else if (NativeConfig_EqualsNoCase(key, "vibration"))
 	{
@@ -591,6 +596,10 @@ void NativeConfig_ApplyArgs(struct NativeConfig *config, int argc, char **argv)
 		{
 			config->playstationControllers = 0;
 		}
+		else if (strcmp(arg, "--menu-circle-back") == 0)
+		{
+			config->menuCircleBack = 1;
+		}
 		else if (strcmp(arg, "--no-other-pads") == 0)
 		{
 			config->otherControllers = 0;
@@ -675,6 +684,8 @@ void NativeConfig_ApplyArgs(struct NativeConfig *config, int argc, char **argv)
 			config->mods[0] = '\0';
 			config->skins[0] = '\0';
 			config->costumes[0] = '\0';
+			// Recorded taps are the PS1's: Circle confirms in menus.
+			config->menuCircleBack = 0;
 			// The in-between frames change no game state, but they add VSync waits the replay's packets would hold.
 			config->frameRate = 30;
 		}

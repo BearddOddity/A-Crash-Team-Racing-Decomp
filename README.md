@@ -283,6 +283,7 @@ controller = 1
 xbox = 1
 playstation = 1
 other = 1             ; pads SDL has no layout for (generic USB pads, sticks, wheels): a standard layout
+menu_circle_back = 0  ; 1 = in menus Circle (B) goes back and only Cross (A) confirms; 0 = the PS1's (Circle confirms too)
 vibration = 1
 ; Bindings (the launcher's Controls > Bind pages), one per PlayStation button: cross square circle triangle
 ; l1 r1 l2 r2 l3 r3 start select up down left right. Left out = the game's own key or pad button.
@@ -298,7 +299,7 @@ Command line: `--config FILE`, `--width N`, `--height N`, `--resolution WxH`,
 `--fullscreen`, `--windowed`, `--widescreen`, `--no-widescreen`, `--vsync`,
 `--no-vsync`, `--frame-rate 30|60`, `--upscale sharp|smooth|fsr`, `--aa off|fxaa`,
 `--crt off|scanlines|curved|true`, `--no-keyboard`, `--no-controller`, `--no-xbox`,
-`--no-playstation`, `--no-other-pads`. Environment: `CTR_NATIVE_WIDTH`, `_HEIGHT`, `_FULLSCREEN`,
+`--no-playstation`, `--no-other-pads`, `--menu-circle-back`. Environment: `CTR_NATIVE_WIDTH`, `_HEIGHT`, `_FULLSCREEN`,
 `_ASPECT` (`4:3`, `16:9`, `16:10`), `_KEYBOARD`, `_GAMEPAD`.
 
 Controllers need no Steam. SDL reads Xbox pads (XInput, Windows.Gaming.Input), DualShock 3/4 and DualSense,

@@ -44,6 +44,7 @@ export interface Settings {
   /** pads SDL has no layout for (generic USB pads, sticks, wheels) get a standard one */
   other: boolean;
   vibration: boolean;
+  menu_circle_back: boolean;
   /** keyboard and mouse bindings, one per BINDS button (menu.ts): an SDL key name, "Mouse Left" .. "Mouse X2", or "none" */
   keys: string[];
   /** pad bindings, one per BINDS button: a PAD_NAMES name (where the button sits: south, leftshoulder, +leftx...) */

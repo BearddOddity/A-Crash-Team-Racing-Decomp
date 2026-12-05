@@ -375,6 +375,16 @@ export function settingsRows(v: View, tab: number): Row[] {
       toggle("keyboard", "KEYBOARD & MOUSE", s, "Arrows steer · C gas · X brake · V item · Shift hop · Enter start · Space select, unless you bind them otherwise below."),
       toggle("controller", "CONTROLLERS", s, "Any gamepad, up to four players: Xbox, PlayStation, Switch, 8BitDo, the Steam Controller (no Steam needed), sticks, wheels and USB pads. Plug one in any time."),
       toggle("vibration", "VIBRATION", s, "Rumble on pads that have it.", s.controller),
+      {
+        id: "menu_circle_back",
+        kind: "choice",
+        label: "MENU BUTTONS",
+        value: s.menu_circle_back ? "MODERN" : "PS1",
+        enabled: true,
+        hint: s.menu_circle_back
+          ? "Modern: in menus ✕ (A) confirms and ○ (B) goes back. Races never change."
+          : "PS1: in menus ✕ (A) and ○ (B) both confirm, △ (Y) and □ (X) go back, as on the disc. Races never change.",
+      },
       { id: "bindkeys", kind: "action", label: "BIND KEYBOARD & MOUSE", enabled: s.keyboard, hint: "Pick the key or mouse button for each PlayStation button." },
       { id: "bindpad", kind: "action", label: "BIND CONTROLLER", enabled: s.controller, hint: "Pick the pad button for each PlayStation button: any pad, the Steam Controller's back grips and stick directions too. Every pad plugged in uses the same." },
     );
@@ -432,6 +442,9 @@ export function change(s: Settings, id: string, dir: 1 | -1, list: Resolution[],
       break;
     case "aa":
       n.aa = wrap(s.aa + dir, ANTIALIASING.length);
+      break;
+    case "menu_circle_back":
+      n.menu_circle_back = !s.menu_circle_back;
       break;
     case "dither":
       n.dither = wrap(s.dither + dir, DITHER.length);
