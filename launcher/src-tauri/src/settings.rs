@@ -272,7 +272,7 @@ impl Settings {
             widescreen: ini.get_bool("video", "widescreen", true),
             true_widescreen: ini.get_bool("video", "true_widescreen", true),
             hud_widescreen: ini.get_bool("video", "hud_widescreen", true),
-            vsync: ini.get_bool("video", "vsync", false),
+            vsync: ini.get_bool("video", "vsync", true),
             intscale: ini.get_bool("graphics", "integer_scale", false),
             upscale: choice(ini, "graphics", "upscale", &UPSCALE, 0),
             sharpness: choice(ini, "graphics", "sharpness", &SHARPNESS, 1),

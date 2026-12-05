@@ -29,7 +29,7 @@ void NativeConfig_SetDefaults(struct NativeConfig *config)
 	config->playstationControllers = 1;
 	config->otherControllers = 1;
 	config->vibration = 1;
-	config->vsync = 0;
+	config->vsync = 1;
 	config->upscale = NATIVE_UPSCALE_SHARP;
 	config->sharpness = 1;
 	config->antialias = NATIVE_AA_OFF;

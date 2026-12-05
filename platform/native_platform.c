@@ -331,9 +331,11 @@ int Platform_BeginScene(void)
 
 	NativePerf_BeginScope(NATIVE_PERF_BUCKET_PLATFORM_BEGIN_SCENE);
 	// NOTE(aalhendi): CTR already throttles through the retail VSync/draw-sync
-	// path. Do not add a second SDL swap wait; some GL drivers charge that wait
-	// to the next frame's first clear instead of SDL_GL_SwapWindow.
-	NativeRenderer_UpdateSwapIntervalState(0);
+	// path. With [video] vsync off there is no second SDL swap wait (some GL
+	// drivers charge that wait to the next frame's first clear). With it on (the
+	// default) the swap waits for the monitor's refresh too, so the picture never
+	// tears; this used to force 0 every frame, so vsync = 1 did nothing.
+	NativeRenderer_UpdateSwapIntervalState(g_nativeConfig.vsync);
 
 	NativeRenderer_BeginScene();
 
