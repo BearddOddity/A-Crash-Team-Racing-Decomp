@@ -1021,34 +1021,9 @@ GLint u_psxTextureOutputStpLoc;
 	"	}\n"
 
 // Bilinear (texture_filter) on a cut-out (a wheel, a leaf, a fence: its transparent texels): the colour is the drawn
-// texels' only, so the edge isn't darkened by the transparent black beside it. At more pixels than the PS1's
-// (bilinearFilter 2) the outline is smoothed too (beard 2026-12-02, "smooth the bumpy wheel edges in HD"). Where
-// the 4 texels around disagree, the 3 x 3 texels around, weighed by a quadratic B-spline, decide: x = how visible,
-// y = how visible and not semi-transparent (STP). y half or more: the solid part; else x half or more: the
-// semi-transparent rim. A wheel's edge is a ring of semi-transparent texels (the PS1's own soft edge), drawn as grey
-// blobs one texel big when blown up to HD; now its inside and outside edges are curves. Straight edges stay where
-// they are. Never half visible where all 4 around are transparent, so the colour always has a texel to come from.
-// 3D polygons only (v_threeD: corners from the GTE, a_precise): the HUD's track map, icons and menus keep their
-// pixel-art edges (beard 2026-12-02, "i don't like the smoothing of the track maps").
-// ponytail: tells 3D from 2D by a_precise, so with no-wobble's precise corners off nothing is smoothed.
-#define GPU_SMOOTH_EDGE_FUNC \
-	"	vec2 smoothEdge(vec2 P) {\n" \
-	"		vec2 c = floor(P + 0.5);\n" \
-	"		vec2 t = P - c;\n" \
-	"		vec2 w[3];\n" \
-	"		w[0] = 0.5 * (0.5 - t) * (0.5 - t);\n" \
-	"		w[1] = 0.75 - t * t;\n" \
-	"		w[2] = 0.5 * (0.5 + t) * (0.5 + t);\n" \
-	"		vec2 m = vec2(0.0);\n" \
-	"		for(int j = 0; j < 3; j++) {\n" \
-	"			for(int i = 0; i < 3; i++) {\n" \
-	"				vec2 rg = samplePSX(c + vec2(float(i - 1), float(j - 1)));\n" \
-	"				float v = texelVisible(rg);\n" \
-	"				m += w[i].x * w[j].y * vec2(v, v - v * stpWeight(rg));\n" \
-	"			}\n" \
-	"		}\n" \
-	"		return m;\n" \
-	"	}\n"
+// texels' only, so the edge isn't darkened by the transparent black beside it. The outline itself stays the PS1's
+// texel steps: the HD edge smoothing that rounded them into curves is gone (beard 2026-12-05, "get rid of smoothing
+// ... it looks terrible").
 
 #define GPU_ARRAY_FUNC "	float _idx2(vec2 array, int idx) { return array[idx]; }\n"
 
@@ -1063,7 +1038,7 @@ GLint u_psxTextureOutputStpLoc;
 	    "	uniform int psxTextureOutputStp;\n"                                                                                                         \
 	    "	float sampledStp = 0.0;\n"                                                                                                                  \
 	    "	const vec2 c_LUTTexel = vec2(1.0 / 256.0, 1.0 / 256.0);\n"                                                                                  \
-	    "	vec4 lut(vec2 rg) { return texture2D(s_rgLut, rg - c_LUTTexel * 0.0001); }\n" GPU_STP_PASS_FUNC GPU_SMOOTH_EDGE_FUNC "	vec4 bilinearTextureSample(vec2 P) {\n" \
+	    "	vec4 lut(vec2 rg) { return texture2D(s_rgLut, rg - c_LUTTexel * 0.0001); }\n" GPU_STP_PASS_FUNC "	vec4 bilinearTextureSample(vec2 P) {\n" \
 	    "		vec2 frac = fract(P);\n" \
 	    "		vec2 pixel = floor(P);\n" \
 	    "		vec2 C11 = samplePSX(pixel);\n" \
@@ -1075,17 +1050,8 @@ GLint u_psxTextureOutputStpLoc;
 	    "		vec4 s = v * vec4(stpWeight(C11), stpWeight(C21), stpWeight(C12), stpWeight(C22));\n" \
 	    "		vec4 n = v - s;\n" \
 	    "		vec4 k = v;\n" \
-	    "		if((bilinearFilter > 1) && (v_threeD > 0.5) && (any(notEqual(v, v.xxxx)) || any(notEqual(s, s.xxxx)))) {\n" \
-	    "			vec2 sm = smoothEdge(P);\n" \
-	    "			bool core = sm.y >= 0.5;\n" \
-	    "			bool ring = !core && (sm.x >= 0.5);\n" \
-	    "			if(!(core || ring) || ((psxSemiTransPass == 1) && !core) || ((psxSemiTransPass == 2) && !ring)) { discard; }\n" \
-	    "			sampledStp = ring ? 1.0 : 0.0;\n" \
-	    "			if(psxSemiTransPass != 0) { k = ring ? s : n; }\n" \
-	    "		} else {\n" \
-	    "			sampledStp = dot(b, s);\n" \
-	    "			if(discardForSemiTransPass(dot(b, v), sampledStp, dot(b, n))) { discard; }\n" \
-	    "		}\n" \
+	    "		sampledStp = dot(b, s);\n" \
+	    "		if(discardForSemiTransPass(dot(b, v), sampledStp, dot(b, n))) { discard; }\n" \
 	    "		if(dot(b, k) <= 0.0) { k = v; }\n" \
 	    "		vec4 t = (lut(C11) * (b.x * k.x) + lut(C21) * (b.y * k.y) + lut(C12) * (b.z * k.z) + lut(C22) * (b.w * k.w)) / max(dot(b, k), 0.0001);\n" \
 	    "		t.w = 1.0 - t.w;\n" \
@@ -1851,8 +1817,7 @@ void NativeRenderer_SetTexture(TextureID texture, TexFormat texFormat)
 	// churn. bilinearFilter stays here because it toggles at runtime (debug key).
 	if (u_bilinearFilterLoc >= 0)
 	{
-		// 2: cut-out edges smoothed too, at more pixels than the PS1's (GPU_SMOOTH_EDGE_FUNC).
-		glUniform1i(u_bilinearFilterLoc, g_cfg_bilinearFiltering ? (NativeRenderer_UsesMainTarget() ? 2 : 1) : 0);
+		glUniform1i(u_bilinearFilterLoc, g_cfg_bilinearFiltering ? 1 : 0);
 	}
 	NativeRenderer_SetPSXTextureSemiTransPass(0);
 
