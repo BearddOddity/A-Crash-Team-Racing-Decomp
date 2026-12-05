@@ -393,7 +393,10 @@ internal int NativeSmooth_Fits(struct GameTracker *gGT)
 		return 0;
 	}
 	// Two VBlanks to the game's next picture, as at 30 fps: one is ours. Fewer: the frame is late, it gets none.
-	return (sdata->vsyncTillFlip >= 2) && (gGT->bool_DrawOTag_InProgress == 0);
+	// (Not bool_DrawOTag_InProgress: here DrawOTag draws at once, and the flag stays set until the next DrawSync()
+	// calls the game's draw-sync callback, which only the next frame's RenderVSYNC does. Asking for it kept every
+	// in-between picture out: 60 FPS ran at 30 on beard's PC, 2026-12-05.)
+	return sdata->vsyncTillFlip >= 2;
 }
 
 void NativeSmooth_Frame(struct GameTracker *gGT, struct GamepadSystem *gGamepads)
