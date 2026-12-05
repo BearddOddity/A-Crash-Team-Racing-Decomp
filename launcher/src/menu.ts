@@ -68,12 +68,11 @@ const DITHER_HINT = [
 ];
 export const BRIGHTNESS = ["DARKER", "DARK", "NORMAL", "BRIGHT", "BRIGHTER"];
 export const MAX_RENDER_SCALE = 8;
-export const WIDESCREEN = ["OFF  4:3", "STRETCHED", "TRUE WIDESCREEN", "TRUE, WIDE HUD"];
+/** WIDESCREEN is ON (true widescreen, the HUD keeping its shape) or OFF (4:3) (beard 2026-12-05: stretched and the
+ *  widescreen HUD left the menu). */
 const WIDESCREEN_HINT = [
   "The original 4:3 picture, with bars at the sides of a wider screen.",
-  "The 4:3 picture stretched to fill the screen, as before.",
   "Fills the screen without stretching: the race shows more to the left and right. The lap count, map and the rest keep their PlayStation shape in their corners.",
-  "True widescreen with the HUD stretched across the screen with the picture.",
 ];
 
 /** The guide font built into the game (Crash-a-Like's traced letters). */
@@ -83,10 +82,6 @@ export const BUILT_IN_FONT = "crash-a-like";
 export function fontLabel(font: string): string {
   if (font === BUILT_IN_FONT) return "CRASH-A-LIKE (BUILT IN)";
   return font === "" ? "NONE" : font.replace(/\.(ttf|otf|ttc)$/i, "").toUpperCase();
-}
-
-export function widescreenIndex(s: Settings): number {
-  return !s.widescreen ? 0 : !s.true_widescreen ? 1 : s.hud_widescreen ? 2 : 3;
 }
 
 export function upscaleIndex(s: Settings): number {
@@ -232,14 +227,7 @@ export function settingsRows(v: View, tab: number): Row[] {
         hint: "The game's window: 16:9, 16:10, 4:3 or 21:9. A size set by hand in ctr_native.ini stays until you pick another.",
       },
       toggle("fullscreen", "FULLSCREEN", s, "The whole screen, no window border. Alt + Enter switches while you play."),
-      {
-        id: "widescreen",
-        kind: "choice",
-        label: "WIDESCREEN",
-        value: WIDESCREEN[widescreenIndex(s)],
-        enabled: true,
-        hint: WIDESCREEN_HINT[widescreenIndex(s)],
-      },
+      toggle("widescreen", "WIDESCREEN", s, WIDESCREEN_HINT[s.widescreen ? 1 : 0]),
       toggle("vsync", "VSYNC", s, "No tearing: every frame waits for the screen's refresh."),
       {
         id: "fov",
@@ -443,13 +431,12 @@ export function change(s: Settings, id: string, dir: 1 | -1, list: Resolution[],
     case "brightness":
       n.brightness = Math.min(2, Math.max(-2, s.brightness + dir));
       break;
-    case "widescreen": {
-      const at = wrap(widescreenIndex(s) + dir, WIDESCREEN.length);
-      n.widescreen = at > 0;
-      n.true_widescreen = at >= 2 || (at === 0 && s.true_widescreen);
-      if (at >= 2) n.hud_widescreen = at === 2;
+    case "widescreen":
+      // ON is true widescreen with the HUD in shape, always
+      n.widescreen = !s.widescreen;
+      n.true_widescreen = true;
+      n.hud_widescreen = true;
       break;
-    }
     case "fov":
       n.fov = Math.min(FOV.max, Math.max(FOV.min, s.fov + dir * FOV.step));
       break;

@@ -179,17 +179,14 @@ describe("settings", () => {
     expect(change(settings(), "dither", -1, RES).dither).toBe(0);
   });
 
-  test("widescreen goes 4:3, stretched, true, true with a wide HUD", () => {
-    expect(settingsRows(view(), 0).find((r) => r.id === "widescreen")!.value).toBe("TRUE WIDESCREEN");
+  test("widescreen is ON (true, the HUD in shape) or OFF (4:3)", () => {
+    expect(settingsRows(view(), 0).find((r) => r.id === "widescreen")!.value).toBe("ON");
     expect(settingsRows(view(), 0).some((r) => r.id === "hud_widescreen")).toBe(false);
-    const wide = change(settings(), "widescreen", 1, RES);
-    expect([wide.widescreen, wide.true_widescreen, wide.hud_widescreen]).toEqual([true, true, false]);
-    const off = change(wide, "widescreen", 1, RES);
-    expect([off.widescreen, off.true_widescreen]).toEqual([false, true]);
-    const stretched = change(off, "widescreen", 1, RES);
-    expect([stretched.widescreen, stretched.true_widescreen]).toEqual([true, false]);
-    const back = change(stretched, "widescreen", 1, RES);
-    expect([back.widescreen, back.true_widescreen, back.hud_widescreen]).toEqual([true, true, true]);
+    const off = change(settings(), "widescreen", 1, RES);
+    expect(off.widescreen).toBe(false);
+    expect(settingsRows(view({ settings: off }), 0).find((r) => r.id === "widescreen")!.value).toBe("OFF");
+    const on = change(settings({ widescreen: false, true_widescreen: false, hud_widescreen: false }), "widescreen", -1, RES);
+    expect([on.widescreen, on.true_widescreen, on.hud_widescreen]).toEqual([true, true, true]);
   });
 
   test("field of view and camera distance step and stop at their ends", () => {

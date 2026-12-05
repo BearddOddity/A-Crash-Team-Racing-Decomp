@@ -443,6 +443,9 @@ impl Settings {
         self.xbox = true;
         self.playstation = true;
         self.other = true;
+        // Widescreen is ON or OFF (beard 2026-12-05): ON is true widescreen with the HUD in shape; stretched is gone.
+        self.true_widescreen = true;
+        self.hud_widescreen = true;
         self.keys.resize(BINDS.len(), String::new());
         for (i, k) in self.keys.iter_mut().enumerate() {
             if !is_key_bind(k) {
@@ -688,6 +691,8 @@ mod tests {
     fn pad_families_are_always_on() {
         let s = Settings::load(&Ini::parse("[input]\nxbox = 0\nother = 0\n"), (1920, 1080));
         assert!(s.xbox && s.playstation && s.other);
+        let s = Settings::load(&Ini::parse("[video]\nwidescreen = 1\ntrue_widescreen = 0\nhud_widescreen = 0\n"), (1920, 1080));
+        assert!(s.widescreen && s.true_widescreen && s.hud_widescreen);
     }
 
     #[test]
