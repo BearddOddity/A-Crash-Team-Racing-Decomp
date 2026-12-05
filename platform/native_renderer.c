@@ -3109,8 +3109,10 @@ internal void NativeRenderer_DestroyPostFx(void)
 // between leaves or through a fence (see-through texels, slitMark), a notch in an outline against the sky (it opens
 // into the sky), anything next to a kart, an effect or the HUD. Only the picture shown changes; the game's VRAM copy
 // keeps the PS1's.
-// ponytail: followed 96 pixels along at most: a longer thin run counts as closed. A level whose background is a
-// plain clear (no sky polygons) keeps its slits (the clear marks nothing).
+// Black lines (beard 2026-12-05, "fill in the black lines too"): where no sky polygon is drawn the clear colour
+// shows through a crack (nothing marked, 0); such a pixel is filled by the same rules as sky. The open sky and a
+// wide stretch of clear stay as they are: only a thin run closed at both ends is filled.
+// ponytail: followed 96 pixels along at most: a longer thin run counts as closed.
 global_variable const char *ctr_fill_slits_shader = NATIVE_POST_VERTEX
 	"#ifdef FRAGMENT\n"
 	"varying vec2 v_uv;\n"
@@ -3120,12 +3122,14 @@ global_variable const char *ctr_fill_slits_shader = NATIVE_POST_VERTEX
 	"uniform vec2 reach; // 1.5 PS1 pixels across and down, in this picture's pixels (16 at most)\n"
 	"float markAt(vec2 uv) { return floor(texture2D(s_mask, uv).r * 255.0 + 0.5); }\n"
 	"bool trackPiece(float mark) { return (mark >= 2.0) && (mark <= 254.0); }\n"
-	"// The first pixel that isn't sky going step by step, within limit: its mark and how many steps; none: 0, 0.\n"
+	"// Behind everything: sky (1) or nothing drawn at all (0, the clear colour: a black line).\n"
+	"bool behind(float mark) { return mark <= 1.0; }\n"
+	"// The first pixel that isn't sky or nothing going step by step, within limit: its mark and how many steps; none: 0, 0.\n"
 	"vec2 edge(vec2 uv, vec2 step, float limit) {\n"
 	"\tfor (int i = 1; i <= 32; i++) {\n"
 	"\t\tif (float(i) > limit) { break; }\n"
 	"\t\tfloat mark = markAt(uv + step * float(i));\n"
-	"\t\tif (mark != 1.0) { return vec2(mark, float(i)); }\n"
+	"\t\tif (!behind(mark)) { return vec2(mark, float(i)); }\n"
 	"\t}\n"
 	"\treturn vec2(0.0);\n"
 	"}\n"
@@ -3143,9 +3147,9 @@ global_variable const char *ctr_fill_slits_shader = NATIVE_POST_VERTEX
 	"\t\tp += along;\n"
 	"\t\tif (any(lessThan(p, vec2(0.0))) || any(greaterThan(p, vec2(1.0)))) { return true; }\n"
 	"\t\tfloat mark = markAt(p);\n"
-	"\t\tif (mark != 1.0) {\n"
-	"\t\t\tif (markAt(p + across) == 1.0) { p += across; }\n"
-	"\t\t\telse if (markAt(p - across) == 1.0) { p -= across; }\n"
+	"\t\tif (!behind(mark)) {\n"
+	"\t\t\tif (behind(markAt(p + across))) { p += across; }\n"
+	"\t\t\telse if (behind(markAt(p - across))) { p -= across; }\n"
 	"\t\t\telse { return trackPiece(mark); }\n"
 	"\t\t}\n"
 	"\t\tvec2 r = thinRun(p, across, limit * 2.0);\n"
@@ -3156,7 +3160,7 @@ global_variable const char *ctr_fill_slits_shader = NATIVE_POST_VERTEX
 	"}\n"
 	"void main() {\n"
 	"\tvec4 color = texture2D(s_texture, v_uv);\n"
-	"\tif (markAt(v_uv) == 1.0) {\n"
+	"\tif (behind(markAt(v_uv))) {\n"
 	"\t\tfor (int axis = 0; axis < 2; axis++) {\n"
 	"\t\t\tvec2 d = (axis == 0) ? vec2(0.0, texel.y) : vec2(texel.x, 0.0);\n"
 	"\t\t\tvec2 along = (axis == 0) ? vec2(texel.x, 0.0) : vec2(0.0, texel.y);\n"
