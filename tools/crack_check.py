@@ -14,7 +14,7 @@ A crack pixel is sky or nothing with track pieces on both sides, across, down or
 PS1 pixels apart. It is "closed" when the filler changed it, "open" when it still shows. Open cracks are grouped
 into spots; each spot says where on the screen it is (left edge, middle, right edge: tenths of the width), how wide
 it is in PS1 pixels, what shows through (sky or nothing), whether each side was grown, and why the filler left it
-(wider than 1.5 PS1 pixels of sky or 3 of nothing, open into the sky, on a slant, one piece both sides).
+(wider than 1.5 PS1 pixels, or 3 where the clear colour is black, open into the sky, on a slant, one piece both sides).
 
 Writes <out>/report.md and, for the biggest spots, <out>/crop-<frame>-<n>.png: the shown picture zoomed, the same
 with the open crack in magenta, and the mask (green grown track, orange track at the PS1's corners, blue sky,
@@ -220,13 +220,15 @@ def filler_closed_end(mark: np.ndarray, x: int, y: int, ax: int, ay: int, lx: in
     return True
 
 
-def filler_why(mark: np.ndarray, x: int, y: int, reach: tuple[float, float], reach_black: tuple[float, float]) -> str:
-    """Why the slit filler leaves this crack pixel (or 'filled' when it would fill it). Sky is filled across
-    1.5 PS1 px at most, nothing drawn (a black line) across 3."""
+def filler_why(mark: np.ndarray, x: int, y: int, reach: tuple[float, float], reach_black: tuple[float, float],
+               black: bool = False) -> str:
+    """Why the slit filler leaves this crack pixel (or 'filled' when it would fill it). Sky and any clear colour
+    are filled across 1.5 PS1 px at most, nothing drawn where the clear colour is black (a black line) across 3."""
     if mark[y, x] > 1:
         return "not a crack"
-    wide = "wider than 1.5 PS1 px" if mark[y, x] == 1 else "wider than 3 PS1 px"
-    reach = reach if mark[y, x] == 1 else reach_black
+    wide_black = mark[y, x] == 0 and black
+    wide = "wider than 3 PS1 px" if wide_black else "wider than 1.5 PS1 px"
+    reach = reach_black if wide_black else reach
     reasons = []
     for axis in range(2):
         ax, ay = (0, 1) if axis == 0 else (1, 0)
@@ -414,7 +416,8 @@ def check_frame(mask_path: Path, out: Path, reach: float, crops: int) -> dict:
             sample = np.linspace(0, n - 1, min(n, 9)).astype(int)
             whys: dict[str, int] = {}
             for k in sample:
-                why = filler_why(mark, int(part_x[k]), int(part_y[k]), filler_reach, filler_reach_black)
+                px, py = int(part_x[k]), int(part_y[k])
+                why = filler_why(mark, px, py, filler_reach, filler_reach_black, bool(scene[py, px].max() < 51))
                 whys[why] = whys.get(why, 0) + 1
             cx = (x0 + x1) / 2 / w
             spots.append({
