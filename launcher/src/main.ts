@@ -6,7 +6,7 @@ import "./style.css";
 import { backend, type Backend, type HdFont, type LauncherEvent, type View } from "./api";
 import { Flag } from "./flag";
 import { hdLetters, hdStyle } from "./hdtext";
-import { change, fixRow, homeRows, newProgress, onPhase, onStage, onStep, settingsRows, shownTabs, stepRow, stepTab, fixTab, TABS, tick, type Row, type RowKind } from "./menu";
+import { change, fixRow, homeRows, newProgress, onPhase, onStage, onStep, settingsRows, shownTabs, stepRow, stepTab, fixTab, TABS, CRASH, tick, type Row, type RowKind } from "./menu";
 
 const $ = (id: string) => document.getElementById(id)!;
 const stage = $("stage");
@@ -342,6 +342,7 @@ async function startTask(play: boolean, clean: boolean, demo = false) {
 
 async function activate(r: Row, dir: 1 | -1) {
   if (!r.enabled) return;
+  if (r.id.startsWith(CRASH)) return void api.openCrash(r.id.slice(CRASH.length)).catch((e) => say(String(e)));
   switch (r.id) {
     case "play":
       if (v.busy) return void api.cancel();
@@ -367,6 +368,8 @@ async function activate(r: Row, dir: 1 | -1) {
         say(String(e));
       }
       return;
+    case "opencrashes":
+      return void api.openCrashes().catch((e) => say(String(e)));
     case "openfonts":
       try {
         v = await api.openFonts();

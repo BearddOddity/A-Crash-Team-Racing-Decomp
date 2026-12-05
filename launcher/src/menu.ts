@@ -14,7 +14,9 @@ export interface Row {
   hint: string;
 }
 
-export const TABS = ["DISPLAY", "GRAPHICS", "CONTROLS", "EXTRAS", "CHEATS", "MODS"];
+export const TABS = ["DISPLAY", "GRAPHICS", "CONTROLS", "EXTRAS", "CHEATS", "MODS", "CRASHES"];
+/** A crash report row's id: this, then its file name in crashes\. */
+export const CRASH = "crash:";
 /** CHEATS' place in TABS: it is there only while SHOW CHEATS (in Extras) is on. */
 export const CHEATS_TAB = 4;
 
@@ -200,7 +202,7 @@ function fontRow(v: View): Row {
 export function settingsRows(v: View, tab: number): Row[] {
   const s = v.settings;
   const rows: Row[] = [
-    { id: "tabs", kind: "tabs", label: TABS[tab], enabled: true, hint: s.show_cheats ? "Left and right switch between Display, Graphics, Controls, Extras, Cheats and Mods." : "Left and right switch between Display, Graphics, Controls, Extras and Mods." },
+    { id: "tabs", kind: "tabs", label: TABS[tab], enabled: true, hint: s.show_cheats ? "Left and right switch between Display, Graphics, Controls, Extras, Cheats, Mods and Crashes." : "Left and right switch between Display, Graphics, Controls, Extras, Mods and Crashes." },
   ];
   if (tab === 0) {
     rows.push(
@@ -360,6 +362,18 @@ export function settingsRows(v: View, tab: number): Row[] {
     }
     for (const name of s.skins.filter((m) => !v.skins_found.some((k) => k.folder.toLowerCase() === m.toLowerCase())))
       rows.push({ id: SKIN_GONE + name, kind: "toggle", label: name.toUpperCase(), value: "MISSING", enabled: true, hint: `The skin in mods\\${name} is not there any more. Turn it off to forget it.` });
+  } else if (tab === 6) {
+    rows.push({
+      id: "opencrashes",
+      kind: "action",
+      label: "OPEN CRASH FOLDER",
+      enabled: true,
+      hint: "Each time the game crashes it saves a report here (what went wrong, where, the level, its last log lines) and a minidump beside it. Send the newest one along when you report a crash.",
+    });
+    if (v.crashes.length === 0)
+      rows.push({ id: "nocrashes", kind: "action", label: "NO CRASHES YET", enabled: false, hint: "" });
+    for (const c of v.crashes)
+      rows.push({ id: CRASH + c.file, kind: "action", label: c.when.toUpperCase(), enabled: true, hint: `${c.summary}. ${c.version}. Enter opens the report.` });
   } else if (tab === 2) {
     rows.push(
       toggle("keyboard", "KEYBOARD", s, "Arrows steer · C gas · X brake · V item · Shift hop · Enter start · Space select."),
