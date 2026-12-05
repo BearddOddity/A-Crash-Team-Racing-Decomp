@@ -352,6 +352,7 @@ internal void NativeGpu_HudSquash(GrVertex *vertex, int count)
 #define NATIVE_GPU_GROW 0.5f
 static bool s_nativeGpuOpaque;
 static bool s_nativeGpuGrowLayer = true;
+static bool s_nativeGpuSkyLayer; // the packet is the sky's (the frame dump tells sky from track)
 static GrVertex *s_nativeGpuGrown; // the last polygon grown, until its texture coordinates are set
 static float s_nativeGpuGrownX[4], s_nativeGpuGrownY[4];
 // Opaque track and sky polygons that could grow since the last frame dump, and what became of them (the frame
@@ -513,6 +514,7 @@ internal void NativeGpu_DumpPolygon(const GrVertex *vertex, int count)
 	flags |= s_nativeGpuGrowLayer ? 4u : 0u;
 	flags |= (vertex[0].fw != 0.0f) ? 8u : 0u;
 	flags |= (unsigned)NativeGte_PreciseLastMiss() << 4;
+	flags |= s_nativeGpuSkyLayer ? 128u : 0u;
 	NativeFrameDump_Polygon(count, rx, ry, x, y, flags);
 #else
 	(void)vertex;
@@ -1407,6 +1409,7 @@ void ParsePrimitivesLinkedList(u32 *p, int singlePrimitive)
 	s_gpu.drawPrimMode = singlePrimitive;
 	s_gpu.hudOverlay = false;
 	s_nativeGpuGrowLayer = true;
+	s_nativeGpuSkyLayer = false;
 
 	if (singlePrimitive)
 	{
@@ -1446,6 +1449,7 @@ void ParsePrimitivesLinkedList(u32 *p, int singlePrimitive)
 			const u32 layerClearCount = s_gpuClearCount;
 			const int layer = NativeLayers_Of(basePacket, layersInUi);
 			s_nativeGpuGrowLayer = (layer == NATIVE_LAYER_TRACK) || (layer == NATIVE_LAYER_SKY);
+			s_nativeGpuSkyLayer = (layer == NATIVE_LAYER_SKY);
 			if (tagLength > 0)
 			{
 				if (tagLength > 32)

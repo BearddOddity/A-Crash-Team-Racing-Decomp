@@ -96,7 +96,7 @@ void NativeFrameDump_Polygon(int count, const float *rx, const float *ry, const 
 		{
 			return;
 		}
-		fprintf(s_frameDumpDrawn, "# frame %u: packet count flags(1 grown 2 opaque 4 track/sky 8 precise, miss<<4) then x y per corner as "
+		fprintf(s_frameDumpDrawn, "# frame %u: packet count flags(1 grown 2 opaque 4 track/sky 8 precise, miss<<4, 128 sky) then x y per corner as "
 		                          "given, then x y per corner as drawn (PS1 pixels from the display's corner)\n",
 		        s_frameDumpFrame);
 	}

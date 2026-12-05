@@ -20,7 +20,7 @@ int NativeFrameDump_Armed(void);
 int NativeFrameDump_AllPieces(void);
 // A polygon as drawn (native_gpu.c), to frame-NNNNNN-drawn.txt: the packet it came from, its corners as the game
 // gave them (rx, ry) and as placed (x, y: precise and grown), in PS1 pixels from the display's corner, and flags
-// (1 grown, 2 opaque, 4 track or sky, 8 precise, then NativePreciseMiss << 4).
+// (1 grown, 2 opaque, 4 track or sky, 8 precise, NativePreciseMiss << 4, 128 sky).
 void NativeFrameDump_Polygon(int count, const float *rx, const float *ry, const float *x, const float *y, unsigned flags);
 // native_renderer.c: the presented picture (the window's viewport, before the swap), top row first, RGBA.
 int NativeRenderer_ReadPresented(u8 **rgba, int *w, int *h);

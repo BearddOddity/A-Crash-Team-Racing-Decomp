@@ -298,11 +298,14 @@ def distance_to(points: list[tuple[float, float]], px: float, py: float) -> floa
 
 
 def explain_spot(polys: list[dict], samples: list[tuple[float, float]]) -> dict:
-    """What lies around a spot: how many of its points the game's own (unrounded-free, as given) polygons cover,
-    and the nearest opaque track or sky polygons, as given and as drawn."""
-    solid = [p for p in polys if (p["flags"] & 6) == 6]
+    """What lies around a spot: how many of its points the game's opaque track polygons cover as the game gave them
+    (rounded, as the PS1 draws them) and as drawn here, how many a sky polygon covers, and the nearest opaque track
+    polygons. Sky (flag 128) is left out of the track's count; a dump from before that flag counts it in."""
+    solid = [p for p in polys if (p["flags"] & 6) == 6 and not p["flags"] & 128]
+    sky = [p for p in polys if p["flags"] & 128]
     raw_cover = sum(1 for x, y in samples if any(point_in(p["raw"], x, y) for p in solid))
     drawn_cover = sum(1 for x, y in samples if any(point_in(p["drawn"], x, y) for p in solid))
+    sky_cover = sum(1 for x, y in samples if any(point_in(p["drawn"], x, y) for p in sky))
     cx = float(np.mean([x for x, _ in samples]))
     cy = float(np.mean([y for _, y in samples]))
     near = []
@@ -322,7 +325,8 @@ def explain_spot(polys: list[dict], samples: list[tuple[float, float]]) -> dict:
     if len(near) >= 2:
         a, b = near[0]["raw"], near[1]["raw"]
         shared = sum(1 for v in a if any(abs(v[0] - w[0]) < 0.01 and abs(v[1] - w[1]) < 0.01 for w in b))
-    return {"samples": len(samples), "raw_cover": raw_cover, "drawn_cover": drawn_cover, "near": near[:6], "shared_corners": shared}
+    return {"samples": len(samples), "raw_cover": raw_cover, "drawn_cover": drawn_cover, "sky_cover": sky_cover,
+            "sky_flag": any(p["flags"] & 128 for p in polys), "near": near[:6], "shared_corners": shared}
 
 
 # --- one frame ------------------------------------------------------------------------------------------------------
@@ -483,16 +487,18 @@ def main(argv: list[str] | None = None) -> int:
         lines.append(f"| {r['dir']}/{r['frame']} | {s['pixels']} | {s['where']} | {s['ps1']} | {s['width_ps1']} | {s['sides_grown']} | "
                      f"{s['behind']} | {s['filler']} | {s.get('crop', '')} |")
     lines += ["", "## Around the biggest spots", "",
-              "PS1 covers: of up to 12 points in the spot, how many the polygons as the game gave them cover (the PS1's "
-              "picture has no gap there when they do); drawn covers: the same as drawn here. Near: opaque track or sky polygons "
-              "within 2 PS1 px (flags 1 grown, 2 opaque, 4 track/sky, 8 precise, miss << 4); moved: the most a corner moved "
-              "from where the game gave it.", ""]
+              "PS1 covers: of up to 12 points in the spot, how many the opaque track polygons as the game gave them cover (the "
+              "PS1's picture has no gap there when they do); drawn covers: the same as drawn here; sky covers: how many a sky "
+              "polygon covers (sky polygons are told apart only in dumps that flag them, 128). Near: opaque track polygons "
+              "within 2 PS1 px (flags 1 grown, 2 opaque, 4 track/sky, 8 precise, miss << 4, 128 sky); moved: the most a "
+              "corner moved from where the game gave it.", ""]
     for r, s in spots[:24]:
         e = s.get("explain")
         if not e:
             continue
         lines.append(f"### {r['dir']}/{r['frame']} {s['where']} {s['ps1']} ({s['pixels']} px, {s['width_ps1']} PS1 px, {s['behind']})")
-        lines.append(f"PS1 covers {e['raw_cover']}/{e['samples']}, drawn covers {e['drawn_cover']}/{e['samples']}, "
+        sky = f"sky covers {e['sky_cover']}/{e['samples']}" if e.get("sky_flag") else "sky not told apart (old dump)"
+        lines.append(f"PS1 covers {e['raw_cover']}/{e['samples']}, drawn covers {e['drawn_cover']}/{e['samples']}, {sky}, "
                      f"two nearest share {e['shared_corners']} corner(s)")
         for n in e["near"]:
             lines.append(f"- #{n['packet']} flags {n['flags']} at {n['distance']} px, moved {n['moved']}: given {n['raw']} drawn {n['drawn']}")
