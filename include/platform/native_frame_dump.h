@@ -18,6 +18,12 @@ int NativeFrameDump_Armed(void);
 // --all-pieces: every track piece the view reaches is drawn, the level's visibility bits ignored, to tell a piece
 // the level hides from a gap between drawn pieces (tools/crack_check.py, compared with a run without it).
 int NativeFrameDump_AllPieces(void);
+// A track piece the level's draw loops reach (226_00_DrawLevelOvr1P.c), to frame-NNNNNN-pieces.txt: its index and
+// block ID, its visibility bit, whether the hidden-piece rule fills it, whether it is drawn, and how many of its
+// edges have a neighbour shown, a neighbour hidden, or no neighbour. A drawn piece's prims start at cursor (prim
+// memory); each polygon in frame-NNNNNN-drawn.txt names the piece its packet lies in (-1 none).
+void NativeFrameDump_Piece(const void *cursor, int piece, int blockID, int bit, int fill, int drawn, int shownSides, int hiddenSides,
+                           int lonelySides);
 // A polygon as drawn (native_gpu.c), to frame-NNNNNN-drawn.txt: the packet it came from, its corners as the game
 // gave them (rx, ry) and as placed (x, y: precise and grown), in PS1 pixels from the display's corner, and flags
 // (1 grown, 2 opaque, 4 track or sky, 8 precise, NativePreciseMiss << 4, 128 sky).
@@ -54,6 +60,10 @@ static inline int NativeFrameDump_Armed(void)
 static inline int NativeFrameDump_AllPieces(void)
 {
 	return 0;
+}
+static inline void NativeFrameDump_Piece(const void *cursor, int piece, int blockID, int bit, int fill, int drawn, int shownSides,
+                                         int hiddenSides, int lonelySides)
+{
 }
 #endif
 

@@ -16,6 +16,15 @@ global_variable FILE *s_frameDumpPackets;
 global_variable u32 s_frameDumpPacketCount;
 global_variable FILE *s_frameDumpDrawn;
 global_variable int s_frameDumpAllPieces; // --all-pieces
+// The dumped frame's drawn track pieces, in the order drawn: where each one's prims start in prim memory and its
+// index; the piece the OT walk's current packet lies in.
+#define NATIVE_FRAME_DUMP_MAX_PIECES 8192
+global_variable FILE *s_frameDumpPieces;
+global_variable uintptr_t s_frameDumpPieceStart[NATIVE_FRAME_DUMP_MAX_PIECES];
+global_variable uintptr_t s_frameDumpPieceEnd[NATIVE_FRAME_DUMP_MAX_PIECES];
+global_variable s32 s_frameDumpPieceId[NATIVE_FRAME_DUMP_MAX_PIECES];
+global_variable int s_frameDumpPieceCount;
+global_variable s32 s_frameDumpPacketPiece = -1;
 
 internal int NativeFrameDump_Wanted(u32 frame)
 {
@@ -96,11 +105,11 @@ void NativeFrameDump_Polygon(int count, const float *rx, const float *ry, const 
 		{
 			return;
 		}
-		fprintf(s_frameDumpDrawn, "# frame %u: packet count flags(1 grown 2 opaque 4 track/sky 8 precise, miss<<4, 128 sky) then x y per corner as "
+		fprintf(s_frameDumpDrawn, "# frame %u: packet piece count flags(1 grown 2 opaque 4 track/sky 8 precise, miss<<4, 128 sky) then x y per corner as "
 		                          "given, then x y per corner as drawn (PS1 pixels from the display's corner)\n",
 		        s_frameDumpFrame);
 	}
-	fprintf(s_frameDumpDrawn, "%u %d %u", (s_frameDumpPacketCount > 0) ? s_frameDumpPacketCount - 1 : 0, count, flags);
+	fprintf(s_frameDumpDrawn, "%u %d %d %u", (s_frameDumpPacketCount > 0) ? s_frameDumpPacketCount - 1 : 0, (int)s_frameDumpPacketPiece, count, flags);
 	for (int i = 0; i < count; i++)
 	{
 		fprintf(s_frameDumpDrawn, " %g %g", rx[i], ry[i]);
@@ -110,6 +119,60 @@ void NativeFrameDump_Polygon(int count, const float *rx, const float *ry, const 
 		fprintf(s_frameDumpDrawn, " %.3f %.3f", x[i], y[i]);
 	}
 	fputc('\n', s_frameDumpDrawn);
+}
+
+void NativeFrameDump_Piece(const void *cursor, int piece, int blockID, int bit, int fill, int drawn, int shownSides, int hiddenSides,
+                           int lonelySides)
+{
+	const uintptr_t at = (uintptr_t)cursor;
+
+	if (!s_frameDumpArmed)
+	{
+		return;
+	}
+	if (s_frameDumpPieces == NULL)
+	{
+		char path[NATIVE_PERF_PATH_MAX + 32];
+		if (!NativePerf_CreateDirs(s_frameDumpDir))
+		{
+			return;
+		}
+		snprintf(path, sizeof(path), "%s/frame-%06u-pieces.txt", s_frameDumpDir, s_frameDumpFrame);
+		s_frameDumpPieces = fopen(path, "w");
+		if (s_frameDumpPieces == NULL)
+		{
+			return;
+		}
+		fprintf(s_frameDumpPieces, "# frame %u: piece blockID bit fill drawn shownSides hiddenSides lonelySides\n", s_frameDumpFrame);
+		s_frameDumpPieceCount = 0;
+	}
+	// The last drawn piece's prims end where this piece's would start.
+	if ((s_frameDumpPieceCount > 0) && (s_frameDumpPieceEnd[s_frameDumpPieceCount - 1] == 0) && (at >= s_frameDumpPieceStart[s_frameDumpPieceCount - 1]))
+	{
+		s_frameDumpPieceEnd[s_frameDumpPieceCount - 1] = at;
+	}
+	fprintf(s_frameDumpPieces, "%d %d %d %d %d %d %d %d\n", piece, blockID, bit, fill, drawn, shownSides, hiddenSides, lonelySides);
+	if (drawn && (s_frameDumpPieceCount < NATIVE_FRAME_DUMP_MAX_PIECES))
+	{
+		s_frameDumpPieceStart[s_frameDumpPieceCount] = at;
+		s_frameDumpPieceEnd[s_frameDumpPieceCount] = 0;
+		s_frameDumpPieceId[s_frameDumpPieceCount] = piece;
+		s_frameDumpPieceCount++;
+	}
+}
+
+// The piece a packet lies in: its prims between its start and the next piece's (the last one's: 2 KiB at most).
+internal s32 NativeFrameDump_PieceOf(uintptr_t packet)
+{
+	for (int i = 0; i < s_frameDumpPieceCount; i++)
+	{
+		const uintptr_t end = (s_frameDumpPieceEnd[i] != 0) ? s_frameDumpPieceEnd[i] : s_frameDumpPieceStart[i] + 0x800;
+		if ((packet >= s_frameDumpPieceStart[i]) && (packet < end))
+		{
+			return s_frameDumpPieceId[i];
+		}
+	}
+	return -1;
 }
 
 // Every packet ParsePrimitive is given, in the order the GPU draws them: its code, length and words after the tag.
@@ -142,6 +205,7 @@ void NativeFrameDump_Packet(const u32 *tag)
 		        g_nativeConfig.renderScale);
 		s_frameDumpPacketCount = 0;
 	}
+	s_frameDumpPacketPiece = NativeFrameDump_PieceOf((uintptr_t)tag);
 	fprintf(s_frameDumpPackets, "%u %02x %u", s_frameDumpPacketCount++, p->code, (unsigned)p->len);
 	for (u32 i = 0; i < p->len; i++)
 	{
@@ -191,6 +255,13 @@ void NativeFrameDump_EndFrame(void)
 			fclose(s_frameDumpDrawn);
 			s_frameDumpDrawn = NULL;
 		}
+		if (s_frameDumpPieces != NULL)
+		{
+			fclose(s_frameDumpPieces);
+			s_frameDumpPieces = NULL;
+		}
+		s_frameDumpPieceCount = 0;
+		s_frameDumpPacketPiece = -1;
 		s_frameDumpRequested = 0;
 	}
 	s_frameDumpFrame++;

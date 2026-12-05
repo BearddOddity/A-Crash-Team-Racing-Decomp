@@ -252,16 +252,33 @@ def read_drawn(path: Path) -> list[dict]:
     polys = []
     if not path.is_file():
         return polys
-    for line in path.read_text().splitlines():
+    lines = path.read_text().splitlines()
+    piece = bool(lines) and "packet piece count" in lines[0]  # dumps from before the piece column have none
+    for line in lines:
         if not line or line.startswith("#"):
             continue
         parts = line.split()
-        n = int(parts[1])
-        values = [float(v) for v in parts[3:3 + 4 * n]]
-        polys.append({"packet": int(parts[0]), "flags": int(parts[2]),
+        k = 1 if piece else 0
+        n = int(parts[1 + k])
+        values = [float(v) for v in parts[3 + k:3 + k + 4 * n]]
+        polys.append({"packet": int(parts[0]), "piece": int(parts[1]) if piece else -1, "flags": int(parts[2 + k]),
                       "raw": [(values[2 * i], values[2 * i + 1]) for i in range(n)],
                       "drawn": [(values[2 * n + 2 * i], values[2 * n + 2 * i + 1]) for i in range(n)]})
     return polys
+
+
+def read_pieces(path: Path) -> dict[int, dict]:
+    """frame-NNNNNN-pieces.txt: each track piece the draw loops reached, by index."""
+    pieces: dict[int, dict] = {}
+    if not path.is_file():
+        return pieces
+    names = ("piece", "block", "bit", "fill", "drawn", "shown_sides", "hidden_sides", "lonely_sides")
+    for line in path.read_text().splitlines():
+        if not line or line.startswith("#"):
+            continue
+        row = dict(zip(names, (int(v) for v in line.split())))
+        pieces[row["piece"]] = row
+    return pieces
 
 
 def triangles(points: list[tuple[float, float]]) -> list[tuple]:
@@ -317,7 +334,7 @@ def explain_spot(polys: list[dict], samples: list[tuple[float, float]]) -> dict:
         d = min(distance_to(p["drawn"], x, y) for x, y in samples)
         if d <= 2.0:
             moved = max(float(np.hypot(a[0] - b[0], a[1] - b[1])) for a, b in zip(p["raw"], p["drawn"]))
-            near.append({"packet": p["packet"], "flags": p["flags"], "distance": round(d, 2), "moved": round(moved, 2),
+            near.append({"packet": p["packet"], "piece": p.get("piece", -1), "flags": p["flags"], "distance": round(d, 2), "moved": round(moved, 2),
                          "raw": [(round(x, 1), round(y, 1)) for x, y in p["raw"]],
                          "drawn": [(round(x, 2), round(y, 2)) for x, y in p["drawn"]]})
     near.sort(key=lambda n: n["distance"])
@@ -412,9 +429,28 @@ def check_frame(mask_path: Path, out: Path, reach: float, crops: int) -> dict:
         spots.sort(key=lambda s: -s["pixels"])
 
     polys = read_drawn(Path(base + "-drawn.txt"))
+    pieces = read_pieces(Path(base + "-pieces.txt"))
+    hidden = []  # pieces drawn only because of --all-pieces: hidden by the level and not filled by the rule
+    if pieces:
+        boxes: dict[int, list[float]] = {}
+        for p in polys:
+            if p.get("piece", -1) in pieces:
+                xs = [v[0] for v in p["drawn"]]
+                ys = [v[1] for v in p["drawn"]]
+                b0 = boxes.setdefault(p["piece"], [min(xs), min(ys), max(xs), max(ys)])
+                b0[:] = [min(b0[0], min(xs)), min(b0[1], min(ys)), max(b0[2], max(xs)), max(b0[3], max(ys))]
+        for k, row in pieces.items():
+            if row["drawn"] and not row["bit"] and not row["fill"] and k in boxes:
+                box = boxes[k]
+                if box[2] < 0 or box[0] > psx_w or box[3] < 0 or box[1] > psx_h:
+                    continue
+                hidden.append(dict(row, box=[round(v, 1) for v in box]))
+        hidden.sort(key=lambda r: (r["box"][1], r["box"][0]))
     if polys and count:
         for spot in spots[:max(crops, 8)]:
             spot["explain"] = explain_spot(polys, spot["_samples"])
+            for n in spot["explain"]["near"]:
+                n["piece_row"] = pieces.get(n["piece"])
     for spot in spots:
         del spot["_samples"]
 
@@ -442,7 +478,7 @@ def check_frame(mask_path: Path, out: Path, reach: float, crops: int) -> dict:
     return {
         "frame": name, "level": meta.get("level"), "size": [w, h], "psx": [psx_w, psx_h],
         "crack": int(crack.sum()), "closed": int((crack & changed).sum()), "open": int(open_.sum()),
-        "open_tenths": tenths.tolist(), "spots": spots, "grow": meta.get("grow", {}),
+        "open_tenths": tenths.tolist(), "spots": spots, "grow": meta.get("grow", {}), "hidden_pieces": hidden,
     }
 
 
@@ -501,8 +537,25 @@ def main(argv: list[str] | None = None) -> int:
         lines.append(f"PS1 covers {e['raw_cover']}/{e['samples']}, drawn covers {e['drawn_cover']}/{e['samples']}, {sky}, "
                      f"two nearest share {e['shared_corners']} corner(s)")
         for n in e["near"]:
-            lines.append(f"- #{n['packet']} flags {n['flags']} at {n['distance']} px, moved {n['moved']}: given {n['raw']} drawn {n['drawn']}")
+            row = n.get("piece_row")
+            piece = (f" piece {n['piece']} (bit {row['bit']} fill {row['fill']}, sides shown/hidden/none "
+                     f"{row['shown_sides']}/{row['hidden_sides']}/{row['lonely_sides']})") if row else ""
+            lines.append(f"- #{n['packet']}{piece} flags {n['flags']} at {n['distance']} px, moved {n['moved']}: given {n['raw']} drawn {n['drawn']}")
         lines.append("")
+    hidden_rows = [(r, h) for r in results for h in r.get("hidden_pieces", [])]
+    if hidden_rows:
+        lines += ["", "## Pieces the level hides, drawn only with --all-pieces", "",
+                  "Each piece on the screen whose visibility bit is off and that the hidden-piece rule (shown neighbours "
+                  "across 2+ edges) leaves out: how many of its edges have a shown neighbour, a hidden one, none.", ""]
+        combos: dict[str, int] = {}
+        for _, h in hidden_rows:
+            key = f"{h['shown_sides']}/{h['hidden_sides']}/{h['lonely_sides']}"
+            combos[key] = combos.get(key, 0) + 1
+        lines.append("Sides shown/hidden/none: " + ", ".join(f"{k}: {v}" for k, v in sorted(combos.items(), key=lambda kv: -kv[1])))
+        lines += ["", "| Frame | Piece | Block | Sides shown/hidden/none | Box (PS1 px) |", "|---|---|---|---|---|"]
+        for r, h in hidden_rows[:200]:
+            lines.append(f"| {r['dir']}/{r['frame']} | {h['piece']} | {h['block']} | "
+                         f"{h['shown_sides']}/{h['hidden_sides']}/{h['lonely_sides']} | {h['box']} |")
     (out / "report.md").write_text("\n".join(lines) + "\n")
     (out / "report.json").write_text(json.dumps(results, indent=1))
     print(f"crack check: {out / 'report.md'}")
