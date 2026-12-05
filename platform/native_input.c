@@ -20,6 +20,9 @@
 #define NATIVE_INPUT_AXIS_DEADZONE         500
 #define NATIVE_INPUT_MAP_FLAG_AXIS         0x4000
 #define NATIVE_INPUT_MAP_FLAG_INVERSE      0x8000
+// A keyboard binding that is a mouse button: this, then SDL's button number (1 left .. 5 X2).
+#define NATIVE_INPUT_MAP_FLAG_MOUSE        0x10000
+#define NATIVE_INPUT_UNBOUND               (-1)
 #define NATIVE_INPUT_DEFAULT_KEYBOARD_SLOT 0
 // NOTE(aalhendi): Little-endian tag `CTRI` = CTR native Input snapshot.
 #define NATIVE_INPUT_STATE_MAGIC           0x49525443
@@ -302,9 +305,169 @@ internal void NativeInput_DefaultMappings(void)
 	s_controllerMapping.gc_axis_right_y = SDL_GAMEPAD_AXIS_RIGHTY | NATIVE_INPUT_MAP_FLAG_AXIS;
 }
 
+// A key held, or with NATIVE_INPUT_MAP_FLAG_MOUSE a mouse button (of `mouse`, SDL_GetMouseState's).
+internal s32 NativeInput_KeyHeld(s32 code, SDL_MouseButtonFlags mouse)
+{
+	if (code < 0)
+	{
+		return 0;
+	}
+	if ((code & NATIVE_INPUT_MAP_FLAG_MOUSE) != 0)
+	{
+		return (mouse & SDL_BUTTON_MASK(code & 0xff)) != 0;
+	}
+	if (code >= SDL_SCANCODE_COUNT)
+	{
+		return 0;
+	}
+	return s_keyboardState[code] ? 1 : 0;
+}
+
+// The PlayStation buttons in g_nativeConfigBindNames' order: where each one's key and pad binding live.
+internal s32 *NativeInput_KeyField(s32 i)
+{
+	struct NativeInputKeyboardMapping *m = &s_keyboardMapping;
+	s32 *fields[NATIVE_CONFIG_BIND_COUNT] = {
+		&m->kc_cross, &m->kc_square, &m->kc_circle, &m->kc_triangle, &m->kc_l1, &m->kc_r1, &m->kc_l2, &m->kc_r2,
+		&m->kc_l3, &m->kc_r3, &m->kc_start, &m->kc_select, &m->kc_dpad_up, &m->kc_dpad_down, &m->kc_dpad_left, &m->kc_dpad_right,
+	};
+	return fields[i];
+}
+
+internal s32 *NativeInput_PadField(s32 i)
+{
+	struct NativeInputControllerMapping *m = &s_controllerMapping;
+	s32 *fields[NATIVE_CONFIG_BIND_COUNT] = {
+		&m->gc_cross, &m->gc_square, &m->gc_circle, &m->gc_triangle, &m->gc_l1, &m->gc_r1, &m->gc_l2, &m->gc_r2,
+		&m->gc_l3, &m->gc_r3, &m->gc_start, &m->gc_select, &m->gc_dpad_up, &m->gc_dpad_down, &m->gc_dpad_left, &m->gc_dpad_right,
+	};
+	return fields[i];
+}
+
+// key_<button>: an SDL key name ("C", "Left Shift", "Keypad 8"), "Mouse Left" / "Mouse Right" / "Mouse Middle" /
+// "Mouse X1" / "Mouse X2", or "none". -2: not a name we know (the built-in key stays).
+internal s32 NativeInput_ParseKeyBind(const char *text)
+{
+	static const char *const mouse[] = {"mouse left", "mouse middle", "mouse right", "mouse x1", "mouse x2"};
+
+	if (SDL_strcasecmp(text, "none") == 0)
+	{
+		return NATIVE_INPUT_UNBOUND;
+	}
+	for (s32 i = 0; i < (s32)SDL_arraysize(mouse); i++)
+	{
+		if (SDL_strcasecmp(text, mouse[i]) == 0)
+		{
+			return NATIVE_INPUT_MAP_FLAG_MOUSE | (SDL_BUTTON_LEFT + i);
+		}
+	}
+	// ';' and '#' start a comment in ctr_native.ini, so those two keys go by name.
+	if (SDL_strcasecmp(text, "semicolon") == 0)
+	{
+		return SDL_SCANCODE_SEMICOLON;
+	}
+	if (SDL_strcasecmp(text, "hash") == 0)
+	{
+		return SDL_SCANCODE_NONUSHASH;
+	}
+	SDL_Scancode code = SDL_GetScancodeFromName(text);
+	return code == SDL_SCANCODE_UNKNOWN ? -2 : (s32)code;
+}
+
+// pad_<button>: a pad button by where it sits (south, east, west, north: the face buttons whatever their letters),
+// a trigger, a stick's half (+leftx = left stick right, -lefty = left stick up), or "none". -2: unknown.
+internal s32 NativeInput_ParsePadBind(const char *text)
+{
+	static const struct
+	{
+		const char *name;
+		s32 code;
+	} names[] = {
+		{"south", SDL_GAMEPAD_BUTTON_SOUTH},
+		{"east", SDL_GAMEPAD_BUTTON_EAST},
+		{"west", SDL_GAMEPAD_BUTTON_WEST},
+		{"north", SDL_GAMEPAD_BUTTON_NORTH},
+		{"back", SDL_GAMEPAD_BUTTON_BACK},
+		{"guide", SDL_GAMEPAD_BUTTON_GUIDE},
+		{"start", SDL_GAMEPAD_BUTTON_START},
+		{"leftstick", SDL_GAMEPAD_BUTTON_LEFT_STICK},
+		{"rightstick", SDL_GAMEPAD_BUTTON_RIGHT_STICK},
+		{"leftshoulder", SDL_GAMEPAD_BUTTON_LEFT_SHOULDER},
+		{"rightshoulder", SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER},
+		{"dpup", SDL_GAMEPAD_BUTTON_DPAD_UP},
+		{"dpdown", SDL_GAMEPAD_BUTTON_DPAD_DOWN},
+		{"dpleft", SDL_GAMEPAD_BUTTON_DPAD_LEFT},
+		{"dpright", SDL_GAMEPAD_BUTTON_DPAD_RIGHT},
+		{"misc1", SDL_GAMEPAD_BUTTON_MISC1},
+		{"rightpaddle1", SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1},
+		{"leftpaddle1", SDL_GAMEPAD_BUTTON_LEFT_PADDLE1},
+		{"rightpaddle2", SDL_GAMEPAD_BUTTON_RIGHT_PADDLE2},
+		{"leftpaddle2", SDL_GAMEPAD_BUTTON_LEFT_PADDLE2},
+		{"touchpad", SDL_GAMEPAD_BUTTON_TOUCHPAD},
+		{"lefttrigger", SDL_GAMEPAD_AXIS_LEFT_TRIGGER | NATIVE_INPUT_MAP_FLAG_AXIS},
+		{"righttrigger", SDL_GAMEPAD_AXIS_RIGHT_TRIGGER | NATIVE_INPUT_MAP_FLAG_AXIS},
+		{"+leftx", SDL_GAMEPAD_AXIS_LEFTX | NATIVE_INPUT_MAP_FLAG_AXIS},
+		{"-leftx", SDL_GAMEPAD_AXIS_LEFTX | NATIVE_INPUT_MAP_FLAG_AXIS | NATIVE_INPUT_MAP_FLAG_INVERSE},
+		{"+lefty", SDL_GAMEPAD_AXIS_LEFTY | NATIVE_INPUT_MAP_FLAG_AXIS},
+		{"-lefty", SDL_GAMEPAD_AXIS_LEFTY | NATIVE_INPUT_MAP_FLAG_AXIS | NATIVE_INPUT_MAP_FLAG_INVERSE},
+		{"+rightx", SDL_GAMEPAD_AXIS_RIGHTX | NATIVE_INPUT_MAP_FLAG_AXIS},
+		{"-rightx", SDL_GAMEPAD_AXIS_RIGHTX | NATIVE_INPUT_MAP_FLAG_AXIS | NATIVE_INPUT_MAP_FLAG_INVERSE},
+		{"+righty", SDL_GAMEPAD_AXIS_RIGHTY | NATIVE_INPUT_MAP_FLAG_AXIS},
+		{"-righty", SDL_GAMEPAD_AXIS_RIGHTY | NATIVE_INPUT_MAP_FLAG_AXIS | NATIVE_INPUT_MAP_FLAG_INVERSE},
+	};
+
+	if (SDL_strcasecmp(text, "none") == 0)
+	{
+		return NATIVE_INPUT_UNBOUND;
+	}
+	for (s32 i = 0; i < (s32)SDL_arraysize(names); i++)
+	{
+		if (SDL_strcasecmp(text, names[i].name) == 0)
+		{
+			return names[i].code;
+		}
+	}
+	return -2;
+}
+
+// The player's bindings over the built-in ones ([input] key_* / pad_* in ctr_native.ini, the launcher's Bind pages).
+internal void NativeInput_ApplyBindings(void)
+{
+	for (s32 i = 0; i < NATIVE_CONFIG_BIND_COUNT; i++)
+	{
+		const char *key = g_nativeConfig.keyBinds[i];
+		const char *pad = g_nativeConfig.padBinds[i];
+
+		if (key[0] != '\0')
+		{
+			s32 code = NativeInput_ParseKeyBind(key);
+			if (code == -2)
+			{
+				fprintf(stderr, "[CTR Native] key_%s = %s: no such key, the built-in one stays\n", g_nativeConfigBindNames[i], key);
+			}
+			else
+			{
+				*NativeInput_KeyField(i) = code;
+			}
+		}
+		if (pad[0] != '\0')
+		{
+			s32 code = NativeInput_ParsePadBind(pad);
+			if (code == -2)
+			{
+				fprintf(stderr, "[CTR Native] pad_%s = %s: no such pad button, the built-in one stays\n", g_nativeConfigBindNames[i], pad);
+			}
+			else
+			{
+				*NativeInput_PadField(i) = code;
+			}
+		}
+	}
+}
+
 internal s32 NativeInput_ControllerButtonState(SDL_Gamepad *controller, s32 buttonOrAxis)
 {
-	if (controller == NULL)
+	if ((controller == NULL) || (buttonOrAxis < 0))
 	{
 		return 0;
 	}
@@ -476,67 +639,69 @@ internal u16 NativeInput_ReadKeyboard(void)
 		return buttons;
 	}
 
-	if (s_keyboardState[mapping->kc_square])
+	const SDL_MouseButtonFlags mouse = SDL_GetMouseState(NULL, NULL);
+
+	if (NativeInput_KeyHeld(mapping->kc_square, mouse))
 	{
 		buttons &= ~0x8000;
 	}
-	if (s_keyboardState[mapping->kc_circle])
+	if (NativeInput_KeyHeld(mapping->kc_circle, mouse))
 	{
 		buttons &= ~0x2000;
 	}
-	if (s_keyboardState[mapping->kc_triangle])
+	if (NativeInput_KeyHeld(mapping->kc_triangle, mouse))
 	{
 		buttons &= ~0x1000;
 	}
-	if (s_keyboardState[mapping->kc_cross])
+	if (NativeInput_KeyHeld(mapping->kc_cross, mouse))
 	{
 		buttons &= ~0x4000;
 	}
-	if (s_keyboardState[mapping->kc_l1])
+	if (NativeInput_KeyHeld(mapping->kc_l1, mouse))
 	{
 		buttons &= ~0x400;
 	}
-	if (s_keyboardState[mapping->kc_l2])
+	if (NativeInput_KeyHeld(mapping->kc_l2, mouse))
 	{
 		buttons &= ~0x100;
 	}
-	if (s_keyboardState[mapping->kc_l3])
+	if (NativeInput_KeyHeld(mapping->kc_l3, mouse))
 	{
 		buttons &= ~0x2;
 	}
-	if (s_keyboardState[mapping->kc_r1])
+	if (NativeInput_KeyHeld(mapping->kc_r1, mouse))
 	{
 		buttons &= ~0x800;
 	}
-	if (s_keyboardState[mapping->kc_r2])
+	if (NativeInput_KeyHeld(mapping->kc_r2, mouse))
 	{
 		buttons &= ~0x200;
 	}
-	if (s_keyboardState[mapping->kc_r3])
+	if (NativeInput_KeyHeld(mapping->kc_r3, mouse))
 	{
 		buttons &= ~0x4;
 	}
-	if (s_keyboardState[mapping->kc_dpad_up])
+	if (NativeInput_KeyHeld(mapping->kc_dpad_up, mouse))
 	{
 		buttons &= ~0x10;
 	}
-	if (s_keyboardState[mapping->kc_dpad_down])
+	if (NativeInput_KeyHeld(mapping->kc_dpad_down, mouse))
 	{
 		buttons &= ~0x40;
 	}
-	if (s_keyboardState[mapping->kc_dpad_left])
+	if (NativeInput_KeyHeld(mapping->kc_dpad_left, mouse))
 	{
 		buttons &= ~0x80;
 	}
-	if (s_keyboardState[mapping->kc_dpad_right])
+	if (NativeInput_KeyHeld(mapping->kc_dpad_right, mouse))
 	{
 		buttons &= ~0x20;
 	}
-	if (s_keyboardState[mapping->kc_select])
+	if (NativeInput_KeyHeld(mapping->kc_select, mouse))
 	{
 		buttons &= ~0x1;
 	}
-	if (s_keyboardState[mapping->kc_start])
+	if (NativeInput_KeyHeld(mapping->kc_start, mouse))
 	{
 		buttons &= ~0x8;
 	}
@@ -845,6 +1010,7 @@ int Platform_InputInit(void)
 	}
 
 	NativeInput_DefaultMappings();
+	NativeInput_ApplyBindings();
 	s_keyboardControllerSlot = NATIVE_INPUT_DEFAULT_KEYBOARD_SLOT;
 	s_lastActiveControllerSlot = -1;
 	s_installedSnapshotsActive = 0;

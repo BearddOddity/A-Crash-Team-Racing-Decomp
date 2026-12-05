@@ -10,6 +10,37 @@ pub const ANTIALIASING: [&str; 2] = ["off", "fxaa"];
 pub const CRT: [&str; 4] = ["off", "scanlines", "curved", "true"];
 pub const DITHER: [&str; 3] = ["off", "ps1", "fine"];
 
+/// The PlayStation buttons a binding names, in the game's order (g_nativeConfigBindNames): [input] key_<b>, pad_<b>.
+pub const BINDS: [&str; 16] =
+    ["cross", "square", "circle", "triangle", "l1", "r1", "l2", "r2", "l3", "r3", "start", "select", "up", "down", "left", "right"];
+/// The game's built-in keys (platform/native_input.c), as SDL names them.
+pub const DEFAULT_KEYS: [&str; 16] = [
+    "C", "X", "V", "Z", "Left Shift", "Right Shift", "Left Ctrl", "Right Ctrl", "[", "]", "Return", "Space", "Up", "Down",
+    "Left", "Right",
+];
+/// The game's built-in pad buttons, by where they sit.
+pub const DEFAULT_PAD: [&str; 16] = [
+    "south", "west", "east", "north", "leftshoulder", "rightshoulder", "lefttrigger", "righttrigger", "leftstick",
+    "rightstick", "start", "back", "dpup", "dpdown", "dpleft", "dpright",
+];
+/// Every pad binding the game reads (platform/native_input.c NativeInput_ParsePadBind), "none" for nothing.
+pub const PAD_NAMES: [&str; 32] = [
+    "south", "east", "west", "north", "leftshoulder", "rightshoulder", "lefttrigger", "righttrigger", "leftstick",
+    "rightstick", "back", "start", "guide", "dpup", "dpdown", "dpleft", "dpright", "misc1", "leftpaddle1",
+    "rightpaddle1", "leftpaddle2", "rightpaddle2", "touchpad", "-leftx", "+leftx", "-lefty", "+lefty", "-rightx",
+    "+rightx", "-righty", "+righty", "none",
+];
+
+/// A key binding the game can be handed: an SDL key name or "Mouse ..." (the launcher's page writes those), or
+/// "none"; nothing the ini line could break on. The game itself says when a name is no key.
+pub fn is_key_bind(v: &str) -> bool {
+    !v.is_empty() && v.len() < 32 && v.chars().all(|c| (' '..='~').contains(&c) && c != ';' && c != '#') && v.trim() == v
+}
+
+fn pad_bind(v: &str) -> Option<&'static str> {
+    PAD_NAMES.iter().find(|n| n.eq_ignore_ascii_case(v.trim())).copied()
+}
+
 #[derive(Serialize, Clone, Copy, Debug, PartialEq)]
 pub struct Resolution {
     pub w: i32,
@@ -72,6 +103,12 @@ pub struct Settings {
     /// Pads SDL has no layout for (generic USB pads, sticks, wheels) get a standard one.
     pub other: bool,
     pub vibration: bool,
+    /// Keyboard and mouse bindings, one per BINDS button: an SDL key name, "Mouse Left" .. "Mouse X2", or "none".
+    #[serde(default)]
+    pub keys: Vec<String>,
+    /// Pad bindings, one per BINDS button: one of PAD_NAMES.
+    #[serde(default)]
+    pub pad: Vec<String>,
     pub fov: i32,
     pub camera_distance: i32,
     /// Mods the game reads, folder names under the data folder's mods\, in order (a later one wins).
@@ -294,6 +331,16 @@ impl Settings {
             playstation: ini.get_bool("input", "playstation", true),
             other: ini.get_bool("input", "other", true),
             vibration: ini.get_bool("input", "vibration", true),
+            keys: BINDS
+                .iter()
+                .enumerate()
+                .map(|(i, b)| ini.get("input", &format!("key_{b}")).map(|v| v.trim().to_string()).unwrap_or(DEFAULT_KEYS[i].into()))
+                .collect(),
+            pad: BINDS
+                .iter()
+                .enumerate()
+                .map(|(i, b)| ini.get("input", &format!("pad_{b}")).map(|v| v.trim().to_string()).unwrap_or(DEFAULT_PAD[i].into()))
+                .collect(),
             fov: ini.get_int("camera", "fov", FOV.2 as i64) as i32,
             camera_distance: ini.get_int("camera", "camera_distance", CAMERA_DISTANCE.2 as i64) as i32,
             mods: ini
@@ -392,6 +439,16 @@ impl Settings {
         if !self.keyboard && !self.controller {
             self.keyboard = true;
         }
+        self.keys.resize(BINDS.len(), String::new());
+        for (i, k) in self.keys.iter_mut().enumerate() {
+            if !is_key_bind(k) {
+                *k = DEFAULT_KEYS[i].into();
+            }
+        }
+        self.pad.resize(BINDS.len(), String::new());
+        for (i, p) in self.pad.iter_mut().enumerate() {
+            *p = pad_bind(p).unwrap_or(DEFAULT_PAD[i]).into();
+        }
     }
 
     pub fn save(&self, ini: &mut Ini) {
@@ -408,6 +465,10 @@ impl Settings {
         ini.set("input", "playstation", b(self.playstation));
         ini.set("input", "other", b(self.other));
         ini.set("input", "vibration", b(self.vibration));
+        for (i, name) in BINDS.iter().enumerate() {
+            ini.set("input", &format!("key_{name}"), self.keys.get(i).map_or(DEFAULT_KEYS[i], |k| k.as_str()));
+            ini.set("input", &format!("pad_{name}"), self.pad.get(i).map_or(DEFAULT_PAD[i], |p| p.as_str()));
+        }
         ini.set("video", "vsync", b(self.vsync));
         ini.set("graphics", "upscale", UPSCALE[self.upscale]);
         ini.set("graphics", "sharpness", SHARPNESS[self.sharpness]);
@@ -593,6 +654,30 @@ mod tests {
         write_fonts_folder(&mut out, &dir);
         assert_eq!(out.get("graphics", "fonts_dir"), Some(dir.display().to_string()));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bindings_round_trip_and_fall_back_to_the_games_own() {
+        let mut s = Settings::load(&Ini::parse(""), (1920, 1080));
+        assert_eq!(s.keys, DEFAULT_KEYS.map(String::from));
+        assert_eq!(s.pad, DEFAULT_PAD.map(String::from));
+        s.keys[0] = "Mouse Left".into();
+        s.keys[1] = "none".into();
+        s.keys[2] = "bad;key".into();
+        s.pad[4] = "LeftPaddle1".into();
+        s.pad[5] = "nonsense".into();
+        s.keys.truncate(3);
+        s.tidy();
+        assert_eq!((s.keys[0].as_str(), s.keys[1].as_str(), s.keys[2].as_str()), ("Mouse Left", "none", "V"));
+        assert_eq!(s.keys.len(), 16);
+        assert_eq!((s.pad[4].as_str(), s.pad[5].as_str()), ("leftpaddle1", "rightshoulder"));
+        let mut out = Ini::parse("");
+        s.save(&mut out);
+        assert_eq!(out.get("input", "key_cross").as_deref(), Some("Mouse Left"));
+        assert_eq!(out.get("input", "key_l1").as_deref(), Some("Left Shift"));
+        assert_eq!(out.get("input", "pad_l1").as_deref(), Some("leftpaddle1"));
+        assert_eq!(out.get("input", "pad_right").as_deref(), Some("dpright"));
+        assert_eq!(Settings::load(&out, (1920, 1080)), s);
     }
 
     #[test]

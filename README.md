@@ -284,6 +284,14 @@ playstation = 1
 other = 1             ; pads SDL has no layout for (generic USB pads, sticks, wheels): a standard layout
 menu_circle_back = 1  ; in menus Circle (B) goes back and only Cross (A) confirms; 0 = the PS1's (Circle confirms too)
 vibration = 1
+; Bindings (the launcher's Controls > Bind pages), one per PlayStation button: cross square circle triangle
+; l1 r1 l2 r2 l3 r3 start select up down left right. Left out = the game's own key or pad button.
+key_cross = C         ; an SDL key name (C, Left Shift, Keypad 8, Semicolon, Hash), Mouse Left / Right / Middle / X1 / X2, or none
+key_l1 = Left Shift
+pad_cross = south     ; by where it sits: south east west north, leftshoulder rightshoulder lefttrigger righttrigger,
+pad_l1 = leftpaddle1  ; leftstick rightstick back start guide misc1, dpup dpdown dpleft dpright, leftpaddle1 rightpaddle1
+pad_right = +leftx    ; leftpaddle2 rightpaddle2 (back grips: a Steam Controller's L4/R4), touchpad, a stick's half
+                      ; (-leftx = left stick left, +lefty = down), or none. Every pad plugged in uses the same.
 ```
 
 Command line: `--config FILE`, `--width N`, `--height N`, `--resolution WxH`,

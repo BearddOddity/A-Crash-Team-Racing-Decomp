@@ -14,6 +14,12 @@
 // render_scale = native (0): the 3D at the size the frame is shown at on the screen.
 #define NATIVE_CONFIG_RENDER_SCALE_NATIVE 0
 
+// The PlayStation buttons a binding names, in g_nativeConfigBindNames' order.
+#define NATIVE_CONFIG_BIND_COUNT  16
+#define NATIVE_CONFIG_BIND_LENGTH 32
+
+extern const char *const g_nativeConfigBindNames[NATIVE_CONFIG_BIND_COUNT];
+
 struct NativeConfig
 {
 	int width;
@@ -39,6 +45,13 @@ struct NativeConfig
 	// 0 keeps the PS1's menus, where Circle confirms too. Racing never changes.
 	int menuCircleBack;
 	int vibration;
+	// Bindings (the launcher's Controls > Bind pages): what each PlayStation button is on the keyboard or mouse
+	// (key_<button>, an SDL key name such as "Left Shift", or "Mouse Left" .. "Mouse X2") and on a pad
+	// (pad_<button>: south, east, west, north, leftshoulder, lefttrigger, +leftx, ...), the buttons in
+	// g_nativeConfigBindNames' order. "none" binds nothing; empty (not in the file) keeps the built-in key.
+	// platform/native_input.c reads them.
+	char keyBinds[NATIVE_CONFIG_BIND_COUNT][NATIVE_CONFIG_BIND_LENGTH];
+	char padBinds[NATIVE_CONFIG_BIND_COUNT][NATIVE_CONFIG_BIND_LENGTH];
 
 	// Graphics: how the PSX frame reaches the window.
 	int vsync;

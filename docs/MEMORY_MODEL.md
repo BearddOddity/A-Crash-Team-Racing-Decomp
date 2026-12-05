@@ -130,6 +130,17 @@ Every run ends with how much was used:
 `--ps1-prim-limit` keeps retail's buffers; its report counts the frames that came within 1 KiB of the end, where the
 PS1 drops draws. `tests/prim_arena_test.c` checks the layout.
 
+The track drawer's clip buffer (the near pieces it clips, `MainDB_GetClipSize`: 12 KiB on most tracks) gets the same
+treatment: retail's MEMPACK allocation stays, and `MainInit_JitPoolsNew` points the buffers at 256 KiB after the
+2 MiB window, split between the players. A wide view (fov over 90, true widescreen) keeps more near pieces and filled
+retail's buffer in the attract intro: pieces went missing. Its report:
+
+```text
+[CTR Clip] 5400 draws: peak 18.3 KiB (level 30, where the PS1 buffer holds 11.7 KiB); 212 drew more than the PS1 buffer would hold, 0 piece(s) dropped
+```
+
+`--ps1-prim-limit` keeps retail's clip buffers too.
+
 ## Native VRAM
 
 Native keeps the PS1-visible VRAM contract at `1024x512x16`, but the platform layer owns the host backing and presentation path.

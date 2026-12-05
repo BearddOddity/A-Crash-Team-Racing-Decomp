@@ -2,7 +2,8 @@
 
 import type { Phase, Resolution, Settings, Skin, View } from "./api";
 
-export type RowKind = "action" | "toggle" | "choice" | "tabs";
+/** bind: a key binding, its value shown with no arrows (left and right change nothing). */
+export type RowKind = "action" | "toggle" | "choice" | "tabs" | "bind";
 
 export interface Row {
   id: string;
@@ -376,12 +377,14 @@ export function settingsRows(v: View, tab: number): Row[] {
       rows.push({ id: CRASH + c.file, kind: "action", label: c.when.toUpperCase(), enabled: true, hint: `${c.summary}. ${c.version}. Enter opens the report.` });
   } else if (tab === 2) {
     rows.push(
-      toggle("keyboard", "KEYBOARD", s, "Arrows steer · C gas · X brake · V item · Shift hop · Enter start · Space select."),
+      toggle("keyboard", "KEYBOARD & MOUSE", s, "Arrows steer · C gas · X brake · V item · Shift hop · Enter start · Space select, unless you bind them otherwise below."),
       toggle("controller", "CONTROLLERS", s, "Gamepads, up to four players. Plug one in any time."),
       toggle("xbox", "XBOX PADS", s, "Xbox 360, One and Series pads (XInput).", s.controller),
       toggle("playstation", "PLAYSTATION PADS", s, "DualShock 3 and 4, DualSense. ✕ accelerate, □ brake, ○ item, R1 hop.", s.controller),
       toggle("other", "OTHER PADS", s, "Switch, 8BitDo, Steam Controller (no Steam needed), sticks, wheels and generic USB pads.", s.controller),
       toggle("vibration", "VIBRATION", s, "Rumble on pads that have it.", s.controller),
+      { id: "bindkeys", kind: "action", label: "BIND KEYBOARD & MOUSE", enabled: s.keyboard, hint: "Pick the key or mouse button for each PlayStation button." },
+      { id: "bindpad", kind: "action", label: "BIND CONTROLLER", enabled: s.controller, hint: "Pick the pad button for each PlayStation button: any pad, the Steam Controller's back grips and stick directions too. Every pad plugged in uses the same." },
     );
   }
   rows.push({ id: "back", kind: "action", label: "BACK", enabled: true, hint: "Back to Play. Settings are saved as you change them." });
@@ -575,4 +578,194 @@ export function tick(p: Progress, now: number): number {
   p.shown += (target - p.shown) * 0.25;
   if (target - p.shown < 0.05) p.shown = target;
   return p.shown;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Bindings: the BIND KEYBOARD & MOUSE and BIND CONTROLLER pages. The game reads them as [input] key_<button>
+// and pad_<button> (platform/native_input.c); the names here are the ones it knows.
+
+/** The PlayStation buttons, in the game's order (g_nativeConfigBindNames). */
+export const BINDS = ["cross", "square", "circle", "triangle", "l1", "r1", "l2", "r2", "l3", "r3", "start", "select", "up", "down", "left", "right"];
+const BIND_LABELS = ["CROSS  GAS", "SQUARE  BRAKE", "CIRCLE  ITEM", "TRIANGLE", "L1  HOP", "R1  HOP", "L2", "R2", "L3", "R3", "START  PAUSE", "SELECT", "UP", "DOWN", "LEFT  STEER", "RIGHT  STEER"];
+/** The game's own keys and pad buttons, as it has them with nothing bound. */
+export const DEFAULT_KEYS = ["C", "X", "V", "Z", "Left Shift", "Right Shift", "Left Ctrl", "Right Ctrl", "[", "]", "Return", "Space", "Up", "Down", "Left", "Right"];
+export const DEFAULT_PAD = ["south", "west", "east", "north", "leftshoulder", "rightshoulder", "lefttrigger", "righttrigger", "leftstick", "rightstick", "start", "back", "dpup", "dpdown", "dpleft", "dpright"];
+
+/** Every pad binding the game reads, in the order left and right step through them, and how it reads on screen.
+ *  By where a button sits, so any pad works: Xbox, PlayStation, Switch, Steam Controller (its back grips are the
+ *  paddles), 8BitDo, and generic pads SDL lays out the same way. */
+export const PAD_NAMES: [string, string][] = [
+  ["south", "BOTTOM BUTTON  A"],
+  ["east", "RIGHT BUTTON  B"],
+  ["west", "LEFT BUTTON  X"],
+  ["north", "TOP BUTTON  Y"],
+  ["leftshoulder", "LB  L1"],
+  ["rightshoulder", "RB  R1"],
+  ["lefttrigger", "LT  L2"],
+  ["righttrigger", "RT  R2"],
+  ["leftstick", "LEFT STICK PRESS"],
+  ["rightstick", "RIGHT STICK PRESS"],
+  ["back", "BACK  SELECT"],
+  ["start", "START"],
+  ["guide", "HOME BUTTON"],
+  ["dpup", "D-PAD UP"],
+  ["dpdown", "D-PAD DOWN"],
+  ["dpleft", "D-PAD LEFT"],
+  ["dpright", "D-PAD RIGHT"],
+  ["misc1", "SHARE  CAPTURE"],
+  ["leftpaddle1", "LEFT BACK GRIP"],
+  ["rightpaddle1", "RIGHT BACK GRIP"],
+  ["leftpaddle2", "LEFT BACK GRIP 2"],
+  ["rightpaddle2", "RIGHT BACK GRIP 2"],
+  ["touchpad", "TOUCHPAD PRESS"],
+  ["-leftx", "LEFT STICK LEFT"],
+  ["+leftx", "LEFT STICK RIGHT"],
+  ["-lefty", "LEFT STICK UP"],
+  ["+lefty", "LEFT STICK DOWN"],
+  ["-rightx", "RIGHT STICK LEFT"],
+  ["+rightx", "RIGHT STICK RIGHT"],
+  ["-righty", "RIGHT STICK UP"],
+  ["+righty", "RIGHT STICK DOWN"],
+  ["none", "NONE"],
+];
+
+export type BindKind = "keys" | "pad";
+
+/** A browser's KeyboardEvent.code as SDL names the key (the game's SDL_GetScancodeFromName); undefined: not one
+ *  the game can be given. ';' and '#' start a comment in the ini file, so those two go by name. */
+const CODE_NAMES: Record<string, string> = {
+  Enter: "Return",
+  Escape: "Escape",
+  Backspace: "Backspace",
+  Tab: "Tab",
+  Space: "Space",
+  Minus: "-",
+  Equal: "=",
+  BracketLeft: "[",
+  BracketRight: "]",
+  Backslash: "\\",
+  Semicolon: "Semicolon",
+  Quote: "'",
+  Backquote: "`",
+  Comma: ",",
+  Period: ".",
+  Slash: "/",
+  IntlBackslash: "NonUSBackslash",
+  CapsLock: "CapsLock",
+  PrintScreen: "PrintScreen",
+  ScrollLock: "ScrollLock",
+  Pause: "Pause",
+  Insert: "Insert",
+  Home: "Home",
+  PageUp: "PageUp",
+  Delete: "Delete",
+  End: "End",
+  PageDown: "PageDown",
+  ArrowRight: "Right",
+  ArrowLeft: "Left",
+  ArrowDown: "Down",
+  ArrowUp: "Up",
+  NumLock: "Numlock",
+  NumpadDivide: "Keypad /",
+  NumpadMultiply: "Keypad *",
+  NumpadSubtract: "Keypad -",
+  NumpadAdd: "Keypad +",
+  NumpadEnter: "Keypad Enter",
+  NumpadDecimal: "Keypad .",
+  ContextMenu: "Application",
+  ShiftLeft: "Left Shift",
+  ShiftRight: "Right Shift",
+  ControlLeft: "Left Ctrl",
+  ControlRight: "Right Ctrl",
+};
+
+/** Keys the game keeps for itself: Alt (Alt + Enter, and Alt silences the keyboard), the Windows key, F11 (full
+ *  screen) and Escape (cancels a binding here). */
+export const RESERVED_KEYS = ["AltLeft", "AltRight", "MetaLeft", "MetaRight", "OSLeft", "OSRight", "F11", "Escape"];
+
+export function keyName(code: string): string | undefined {
+  if (RESERVED_KEYS.includes(code)) return undefined;
+  let m = /^Key([A-Z])$/.exec(code);
+  if (m) return m[1];
+  m = /^Digit([0-9])$/.exec(code);
+  if (m) return m[1];
+  m = /^Numpad([0-9])$/.exec(code);
+  if (m) return `Keypad ${m[1]}`;
+  m = /^F([0-9]{1,2})$/.exec(code);
+  if (m && Number(m[1]) >= 1 && Number(m[1]) <= 24) return `F${m[1]}`;
+  return CODE_NAMES[code];
+}
+
+/** A mouse button (MouseEvent.button) as the game names it. */
+export function mouseName(button: number): string | undefined {
+  return ["Mouse Left", "Mouse Middle", "Mouse Right", "Mouse X1", "Mouse X2"][button];
+}
+
+/** A pad's button (the browser's standard layout) or a stick pushed past half way, as the game names it. */
+export function padButtonName(index: number): string | undefined {
+  return ["south", "east", "west", "north", "leftshoulder", "rightshoulder", "lefttrigger", "righttrigger", "back", "start", "leftstick", "rightstick", "dpup", "dpdown", "dpleft", "dpright", "guide"][index];
+}
+export function padAxisName(axis: number, value: number): string | undefined {
+  const name = ["leftx", "lefty", "rightx", "righty"][axis];
+  return name ? `${value < 0 ? "-" : "+"}${name}` : undefined;
+}
+
+export function bindLabel(kind: BindKind, name: string): string {
+  if (kind === "pad") return PAD_NAMES.find(([n]) => same(n, name))?.[1] ?? name.toUpperCase();
+  if (same(name, "none")) return "NONE";
+  if (same(name, "semicolon")) return ";";
+  return name.toUpperCase();
+}
+
+/** The binding page's title. */
+export function bindTitle(kind: BindKind): string {
+  return kind === "keys" ? "KEYBOARD & MOUSE" : "CONTROLLER";
+}
+
+/** `listening`: the button whose key or pad button is being waited for. */
+export function bindRows(v: View, kind: BindKind, listening = -1): Row[] {
+  const s = v.settings;
+  const list = kind === "keys" ? s.keys : s.pad;
+  const on = kind === "keys" ? s.keyboard : s.controller;
+  const rows: Row[] = BINDS.map((b, i) => {
+    const wait = i === listening;
+    const value = wait ? (kind === "keys" ? "PRESS A KEY" : "PRESS A BUTTON") : bindLabel(kind, list[i] ?? "none");
+    const hint = wait
+      ? kind === "keys"
+        ? "Press the key or mouse button for it. Delete leaves it with none, Esc keeps what it had."
+        : "Press the button on your pad, or push a stick. Esc keeps what it had. A pad the launcher can't read (a Steam Controller with Steam closed) picks with left and right instead."
+      : kind === "keys"
+        ? "Enter (or a click), then the key or mouse button. A key another button had moves to that button's old key."
+        : "Enter, then the pad button; or left and right step through every button there is, back grips and stick directions too. One another button had moves to that button's old one.";
+    return { id: `${BIND}${i}`, kind: kind === "keys" ? "bind" : "choice", label: BIND_LABELS[i], value, enabled: on, hint };
+  });
+  const what = kind === "keys" ? "keys" : "pad buttons";
+  rows.push({ id: "bindreset", kind: "action", label: "PUT THE GAME'S OWN BACK", enabled: on, hint: `Every button back on the game's own ${what}.` });
+  rows.push({ id: "bindback", kind: "action", label: "BACK", enabled: true, hint: on ? "Back to Controls. Bindings are saved as you change them." : `${kind === "keys" ? "The keyboard" : "Controllers"} is off under Controls.` });
+  return rows;
+}
+
+/** A binding row's id: this, then the button's place in BINDS. */
+export const BIND = "bind:";
+
+/** `name` bound to button `i`; a button that had it takes `i`'s old binding, so nothing is lost or doubled. */
+export function bind(s: Settings, kind: BindKind, i: number, name: string): Settings {
+  const list = [...(kind === "keys" ? s.keys : s.pad)];
+  const old = list[i];
+  if (!same(name, "none")) {
+    const j = list.findIndex((n, k) => k !== i && same(n, name));
+    if (j >= 0) list[j] = old;
+  }
+  list[i] = name;
+  return kind === "keys" ? { ...s, keys: list } : { ...s, pad: list };
+}
+
+/** Left or right on a pad row: the next pad button in PAD_NAMES (swapping as `bind` does). */
+export function stepPad(s: Settings, i: number, dir: 1 | -1): Settings {
+  const at = PAD_NAMES.findIndex(([n]) => same(n, s.pad[i] ?? "none"));
+  return bind(s, "pad", i, PAD_NAMES[wrap(Math.max(at, 0) + dir, PAD_NAMES.length)][0]);
+}
+
+export function resetBinds(s: Settings, kind: BindKind): Settings {
+  return kind === "keys" ? { ...s, keys: [...DEFAULT_KEYS] } : { ...s, pad: [...DEFAULT_PAD] };
 }
