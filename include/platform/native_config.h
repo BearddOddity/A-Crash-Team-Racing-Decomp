@@ -52,6 +52,10 @@ struct NativeConfig
 
 	// Graphics: how the PSX frame reaches the window.
 	int vsync;
+	// Frames shown a second: 30 (the PlayStation's) or 60. At 60 an in-between picture is drawn between two of the
+	// game's own frames (platform/native_smooth.c); the game itself still runs 30 times a second, so races, racers
+	// and the race clock keep the PlayStation's speed. Off (30) by default.
+	int frameRate;
 	int upscale;      // NATIVE_UPSCALE_*
 	int sharpness;    // FSR sharpening: 0 low, 1 medium, 2 high
 	int antialias;    // NATIVE_AA_*
