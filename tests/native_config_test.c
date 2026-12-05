@@ -221,6 +221,21 @@ int main(void)
 	NativeConfig_ParseText(&c, "render_scale=0\n");
 	EXPECT(c.renderScale == 0);
 
+	// Bindings: kept as written for platform/native_input.c, by button; none set = the built-in keys.
+	NativeConfig_SetDefaults(&c);
+	EXPECT(c.keyBinds[0][0] == '\0' && c.padBinds[15][0] == '\0');
+	NativeConfig_ParseText(&c,
+		"[input]\r\nkey_cross = Mouse Left\r\nKEY_L1=Left Shift ; hop\r\npad_square = west\r\n"
+		"pad_right = +leftx\r\nkey_select = none\r\nkey_nothing = A\r\n"
+		"key_triangle = abcdefghijklmnopqrstuvwxyz0123456789\r\n");
+	EXPECT(strcmp(c.keyBinds[0], "Mouse Left") == 0);
+	EXPECT(strcmp(c.keyBinds[4], "Left Shift") == 0);
+	EXPECT(strcmp(c.padBinds[1], "west") == 0);
+	EXPECT(strcmp(c.padBinds[15], "+leftx") == 0);
+	EXPECT(strcmp(c.keyBinds[11], "none") == 0);
+	EXPECT(strlen(c.keyBinds[3]) == NATIVE_CONFIG_BIND_LENGTH - 1);
+	EXPECT(strcmp(g_nativeConfigBindNames[4], "l1") == 0);
+
 	// A missing file leaves the defaults.
 	NativeConfig_SetDefaults(&c);
 	EXPECT(NativeConfig_LoadFile(&c, "this-file-does-not-exist.ini") == 0);

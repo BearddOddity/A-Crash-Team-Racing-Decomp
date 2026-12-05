@@ -3,6 +3,7 @@
 //   ?disc=0      no disc yet          ?phase=build&pct=42   mid-build        ?page=settings&tab=1
 
 import type { Backend, LauncherEvent, Phase, Settings, View } from "./api";
+import { DEFAULT_KEYS, DEFAULT_PAD } from "./menu";
 
 const RESOLUTIONS = [
   { w: 1280, h: 800, aspect: "16:10" },
@@ -52,6 +53,8 @@ export function demoBackend(q: URLSearchParams): Backend {
     playstation: true,
     other: true,
     vibration: true,
+    keys: [...DEFAULT_KEYS],
+    pad: [...DEFAULT_PAD],
     fov: 90,
     camera_distance: 100,
     skip_intro: false,

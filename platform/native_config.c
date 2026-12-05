@@ -29,6 +29,8 @@ void NativeConfig_SetDefaults(struct NativeConfig *config)
 	config->playstationControllers = 1;
 	config->otherControllers = 1;
 	config->vibration = 1;
+	memset(config->keyBinds, 0, sizeof(config->keyBinds));
+	memset(config->padBinds, 0, sizeof(config->padBinds));
 	config->vsync = 1;
 	config->upscale = NATIVE_UPSCALE_SHARP;
 	config->sharpness = 1;
@@ -80,6 +82,19 @@ static int NativeConfig_EqualsNoCase(const char *a, const char *b)
 		b++;
 	}
 	return (*a == '\0') && (*b == '\0');
+}
+
+// The first n letters of a and b the same, case left out.
+static int NativeConfig_EqualsNoCaseN(const char *a, const char *b, int n)
+{
+	for (int i = 0; i < n; i++)
+	{
+		if ((a[i] == '\0') || (tolower((unsigned char)a[i]) != tolower((unsigned char)b[i])))
+		{
+			return 0;
+		}
+	}
+	return 1;
 }
 
 static int NativeConfig_ParseBool(const char *value, int *out)
@@ -146,6 +161,39 @@ static int NativeConfig_ParseSigned(const char *value, int *out)
 	return 1;
 }
 
+const char *const g_nativeConfigBindNames[NATIVE_CONFIG_BIND_COUNT] = {
+	"cross", "square", "circle", "triangle", "l1", "r1", "l2", "r2",
+	"l3", "r3", "start", "select", "up", "down", "left", "right",
+};
+
+// key_<button> / pad_<button>: the binding's text, kept as it is (platform/native_input.c reads it).
+static int NativeConfig_SetBind(struct NativeConfig *config, const char *key, const char *value)
+{
+	char (*binds)[NATIVE_CONFIG_BIND_LENGTH];
+
+	if (NativeConfig_EqualsNoCaseN(key, "key_", 4))
+	{
+		binds = config->keyBinds;
+	}
+	else if (NativeConfig_EqualsNoCaseN(key, "pad_", 4))
+	{
+		binds = config->padBinds;
+	}
+	else
+	{
+		return 0;
+	}
+	for (int i = 0; i < NATIVE_CONFIG_BIND_COUNT; i++)
+	{
+		if (NativeConfig_EqualsNoCase(key + 4, g_nativeConfigBindNames[i]))
+		{
+			snprintf(binds[i], NATIVE_CONFIG_BIND_LENGTH, "%s", value);
+			return 1;
+		}
+	}
+	return 0;
+}
+
 static const char *const s_upscaleWords[] = {"sharp", "smooth", "fsr"};
 static const char *const s_aaWords[] = {"off", "fxaa"};
 static const char *const s_crtWords[] = {"off", "scanlines", "curved", "true"};
@@ -173,7 +221,10 @@ static int NativeConfig_ParseResolution(const char *value, int *width, int *heig
 
 static void NativeConfig_SetKey(struct NativeConfig *config, const char *key, const char *value)
 {
-	if (NativeConfig_EqualsNoCase(key, "width"))
+	if (NativeConfig_SetBind(config, key, value))
+	{
+	}
+	else if (NativeConfig_EqualsNoCase(key, "width"))
 	{
 		NativeConfig_ParseInt(value, &config->width);
 	}
@@ -448,7 +499,8 @@ int NativeConfig_ParseText(struct NativeConfig *config, const char *text)
 int NativeConfig_LoadFile(struct NativeConfig *config, const char *path)
 {
 	FILE *file;
-	char text[8192];
+	// The launcher's file with every binding written is past 8 KB once its comments and [launcher] keys are in.
+	char text[16384];
 	size_t size;
 
 	if ((path == NULL) || (path[0] == '\0'))
