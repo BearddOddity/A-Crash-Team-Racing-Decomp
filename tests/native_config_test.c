@@ -156,6 +156,24 @@ int main(void)
 		EXPECT(c.quitInMenu == 0);
 	}
 
+	// Frame rate: the PS1's 30 by default, 60 by hand, anything else one of the two; a replay runs at 30.
+	{
+		char *argv[] = {"ctr_native", "--replay"};
+		char *rate[] = {"ctr_native", "--frame-rate", "60"};
+		NativeConfig_SetDefaults(&c);
+		EXPECT(c.frameRate == 30);
+		NativeConfig_ParseText(&c, "[video]\nframe_rate = 60\n");
+		EXPECT(c.frameRate == 60);
+		NativeConfig_ParseText(&c, "[video]\nframe_rate = 144\n");
+		EXPECT(c.frameRate == 60);
+		NativeConfig_ParseText(&c, "[video]\nframe_rate = 25\n");
+		EXPECT(c.frameRate == 30);
+		NativeConfig_ApplyArgs(&c, 3, rate);
+		EXPECT(c.frameRate == 60);
+		NativeConfig_ApplyArgs(&c, 2, argv);
+		EXPECT(c.frameRate == 30);
+	}
+
 	// Camera: the PS1's 90 degrees and 100% by default, hand edits kept in range.
 	NativeConfig_SetDefaults(&c);
 	EXPECT(c.fov == 90 && c.cameraDistance == 100);

@@ -35,6 +35,7 @@ export function demoBackend(q: URLSearchParams): Backend {
     true_widescreen: true,
     hud_widescreen: true,
     vsync: true,
+    frame_rate: 30,
     intscale: false,
     upscale: 2,
     sharpness: 1,

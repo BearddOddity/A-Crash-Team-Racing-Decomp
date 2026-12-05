@@ -3,6 +3,7 @@
 #include <platform/native_assets.h>
 #include <platform/native_disc_image.h>
 #include <platform/native_perf.h>
+#include <platform/native_smooth.h>
 
 #include <SDL3/SDL.h>
 #include <limits.h>
@@ -3276,6 +3277,11 @@ int NativeAudio_GetXATrackLength(int categoryID, int xaID)
 
 void NativeAudio_StopXA(void)
 {
+	// Music is the game's own frame's to start and stop, never the in-between picture's (native_smooth.c).
+	if (g_nativeSmoothPass)
+	{
+		return;
+	}
 	NativeAudio_LockOutput();
 
 	NativeAudio_CloseXANoLock();
@@ -3285,6 +3291,10 @@ void NativeAudio_StopXA(void)
 
 void NativeAudio_SetXAVolume(int volumeLeft, int volumeRight)
 {
+	if (g_nativeSmoothPass)
+	{
+		return;
+	}
 	NativeAudio_LockOutput();
 
 	s_audio.xa.volumeLeft = (s16)volumeLeft;
@@ -3314,7 +3324,7 @@ int NativeAudio_PlayXATrack(int categoryID, int xaID, int volumeLeft, int volume
 	struct NativeAudioXaPreparedStream prepared;
 	char path[128];
 
-	if (!NativeAudio_SpuInit())
+	if (g_nativeSmoothPass || !NativeAudio_SpuInit())
 	{
 		return 0;
 	}
@@ -3368,7 +3378,7 @@ int NativeAudio_PlayXAFile(const char *relativePath, int channelFilter, int volu
 	struct NativeAudioXaSource source;
 	struct NativeAudioXaPreparedStream prepared;
 
-	if (!NativeAudio_SpuInit())
+	if (g_nativeSmoothPass || !NativeAudio_SpuInit())
 	{
 		return 0;
 	}

@@ -230,6 +230,17 @@ export function settingsRows(v: View, tab: number): Row[] {
       toggle("widescreen", "WIDESCREEN", s, WIDESCREEN_HINT[s.widescreen ? 1 : 0]),
       toggle("vsync", "VSYNC", s, "No tearing: every frame waits for the screen's refresh."),
       {
+        id: "frame_rate",
+        kind: "choice",
+        label: "FRAME RATE",
+        value: s.frame_rate >= 60 ? "60 FPS" : "30 FPS",
+        enabled: true,
+        hint:
+          s.frame_rate >= 60
+            ? "Smoother motion: a picture halfway between each two of the game's own is shown in between. The game itself still runs at the PlayStation's speed, so races, racers and the race clock are unchanged. Menus and pauses stay at 30."
+            : "The PlayStation's 30 frames a second. 60 FPS shows a picture in between each two, without speeding the game up.",
+      },
+      {
         id: "fov",
         kind: "choice",
         label: "FIELD OF VIEW",
@@ -424,6 +435,9 @@ export function change(s: Settings, id: string, dir: 1 | -1, list: Resolution[],
       break;
     case "dither":
       n.dither = wrap(s.dither + dir, DITHER.length);
+      break;
+    case "frame_rate":
+      n.frame_rate = s.frame_rate >= 60 ? 30 : 60;
       break;
     case "crt":
       n.crt = wrap(s.crt + dir, CRT.length);

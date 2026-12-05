@@ -8,6 +8,7 @@
 
 #ifdef CTR_NATIVE
 #include <platform/native_extras.h>
+#include <platform/native_smooth.h>
 #endif
 
 #if defined(CTR_NATIVE) && defined(CTR_INTERNAL)
@@ -618,6 +619,12 @@ u32 main(void)
 				MAIN_GAME_TRACKER->hudFlags &= HUD_FLAG_CLEAR_RACE_HUD_MASK;
 			}
 
+#ifdef CTR_NATIVE
+			// PC only, [video] frame_rate = 60: the picture halfway to this frame, shown at the VBlank in between. Every
+			// byte it draws with is put back (platform/native_smooth.c), so the game runs on as it would at 30.
+			NativeSmooth_Frame(MAIN_GAME_TRACKER, MAIN_GAMEPADS);
+#endif
+
 			// reset vsync calls between drawsync
 			MAIN_GAME_TRACKER->vSync_between_drawSync = 0;
 
@@ -634,6 +641,7 @@ u32 main(void)
 #endif
 #ifdef CTR_NATIVE
 			Platform_EndFrame();
+			NativeSmooth_Capture(MAIN_GAME_TRACKER);
 #endif
 
 

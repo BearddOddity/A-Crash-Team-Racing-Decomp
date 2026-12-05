@@ -17,6 +17,7 @@ function settings(over: Partial<Settings> = {}): Settings {
     true_widescreen: true,
     hud_widescreen: true,
     vsync: true,
+    frame_rate: 30,
     intscale: false,
     upscale: 0,
     sharpness: 1,
@@ -349,6 +350,8 @@ describe("settings", () => {
     expect(change(settings({ renderscale: 0 }), "renderscale", 1, RES).renderscale).toBe(0);
     expect(change(settings({ renderscale: 0 }), "renderscale", -1, RES).renderscale).toBe(8);
     expect(change(settings(), "vsync", 1, RES).vsync).toBe(false);
+    expect(change(settings(), "frame_rate", 1, RES).frame_rate).toBe(60);
+    expect(change({ ...settings(), frame_rate: 60 }, "frame_rate", -1, RES).frame_rate).toBe(30);
   });
 
   test("the keyboard comes back on rather than leaving nothing to drive with", () => {

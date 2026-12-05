@@ -1,5 +1,6 @@
 #include <macros.h>
 #include <platform/native_audio.h>
+#include <platform/native_smooth.h>
 #include <psx/libetc.h>
 #include <psx/libspu.h>
 #include "../game/PSX/PSX_SDK_SpuTransferState.h"
@@ -50,38 +51,53 @@ void SpuInit(void)
 	NativeAudio_SpuInit();
 }
 
+// The in-between picture at 60 fps (platform/native_smooth.c) is drawn by game code that can start a sound (the start
+// lights' beeps, rain): the game's state is put back after it, so the SPU must not hear it either.
+#define NATIVE_LIBSPU_SILENT_IN_SMOOTH(ret) \
+	if (g_nativeSmoothPass)                  \
+	{                                        \
+		return ret;                          \
+	}
+
 internal void NativeLibSpu_SetVoiceAttr(SpuVoiceAttr *arg)
 {
+	NATIVE_LIBSPU_SILENT_IN_SMOOTH()
 	NativeAudio_SpuSetVoiceAttr(arg);
 }
 
 void SpuSetKey(int on_off, unsigned int voice_bit)
 {
+	NATIVE_LIBSPU_SILENT_IN_SMOOTH()
 	NativeAudio_SpuSetKey(on_off, voice_bit);
 }
 
 int SpuSetReverb(int on_off)
 {
+	NATIVE_LIBSPU_SILENT_IN_SMOOTH(0)
 	return NativeAudio_SpuSetReverb(on_off);
 }
 
 int SpuSetReverbModeParam(SpuReverbAttr *attr)
 {
+	NATIVE_LIBSPU_SILENT_IN_SMOOTH(0)
 	return NativeAudio_SpuSetReverbModeParam(attr);
 }
 
 unsigned int SpuSetReverbVoice(int on_off, unsigned int voice_bit)
 {
+	NATIVE_LIBSPU_SILENT_IN_SMOOTH(0)
 	return NativeAudio_SpuSetReverbVoice(on_off, voice_bit);
 }
 
 void SpuSetCommonMasterVolume(short mvol_left, short mvol_right)
 {
+	NATIVE_LIBSPU_SILENT_IN_SMOOTH()
 	NativeAudio_SpuSetCommonMasterVolume(mvol_left, mvol_right);
 }
 
 void SpuSetReverbModeDepth(short depth_left, short depth_right)
 {
+	NATIVE_LIBSPU_SILENT_IN_SMOOTH()
 	NativeAudio_SpuSetReverbModeDepth(depth_left, depth_right);
 }
 
@@ -158,15 +174,18 @@ SpuIRQCallbackProc SpuSetIRQCallback(SpuIRQCallbackProc x)
 
 void SpuSetCommonCDMix(int cd_mix)
 {
+	NATIVE_LIBSPU_SILENT_IN_SMOOTH()
 	NativeAudio_SpuSetCommonCDMix(cd_mix);
 }
 
 void SpuSetCommonCDVolume(short cd_left, short cd_right)
 {
+	NATIVE_LIBSPU_SILENT_IN_SMOOTH()
 	NativeAudio_SpuSetCommonCDVolume(cd_left, cd_right);
 }
 
 void SpuSetCommonCDReverb(int cd_reverb)
 {
+	NATIVE_LIBSPU_SILENT_IN_SMOOTH()
 	NativeAudio_SpuSetCommonCDReverb(cd_reverb);
 }
