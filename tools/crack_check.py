@@ -245,6 +245,86 @@ def filler_why(mark: np.ndarray, x: int, y: int, reach: tuple[float, float]) -> 
     return reasons[0] if reasons[0] == reasons[1] else f"{reasons[0]} / {reasons[1]}"
 
 
+# --- the polygons around a spot (frame-NNNNNN-drawn.txt) -------------------------------------------------------------
+
+def read_drawn(path: Path) -> list[dict]:
+    """Each polygon as drawn: packet, flags, corners as given (raw) and as placed (drawn), PS1 pixels."""
+    polys = []
+    if not path.is_file():
+        return polys
+    for line in path.read_text().splitlines():
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split()
+        n = int(parts[1])
+        values = [float(v) for v in parts[3:3 + 4 * n]]
+        polys.append({"packet": int(parts[0]), "flags": int(parts[2]),
+                      "raw": [(values[2 * i], values[2 * i + 1]) for i in range(n)],
+                      "drawn": [(values[2 * n + 2 * i], values[2 * n + 2 * i + 1]) for i in range(n)]})
+    return polys
+
+
+def triangles(points: list[tuple[float, float]]) -> list[tuple]:
+    """A PS1 polygon's triangles: a quad's corners are 0, 1, 3, 2 around."""
+    return [tuple(points[:3])] + ([(points[1], points[3], points[2])] if len(points) == 4 else [])
+
+
+def point_in(points: list[tuple[float, float]], px: float, py: float) -> bool:
+    for a, b, c in triangles(points):
+        d1 = (px - b[0]) * (a[1] - b[1]) - (a[0] - b[0]) * (py - b[1])
+        d2 = (px - c[0]) * (b[1] - c[1]) - (b[0] - c[0]) * (py - c[1])
+        d3 = (px - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (py - a[1])
+        if not ((d1 < 0 or d2 < 0 or d3 < 0) and (d1 > 0 or d2 > 0 or d3 > 0)):
+            return True
+    return False
+
+
+def segment_distance(px: float, py: float, a: tuple[float, float], b: tuple[float, float]) -> float:
+    ex, ey = b[0] - a[0], b[1] - a[1]
+    length = ex * ex + ey * ey
+    t = 0.0 if length == 0 else max(0.0, min(1.0, ((px - a[0]) * ex + (py - a[1]) * ey) / length))
+    return float(np.hypot(px - a[0] - t * ex, py - a[1] - t * ey))
+
+
+def outline(points: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    return [points[0], points[1], points[3], points[2]] if len(points) == 4 else list(points)
+
+
+def distance_to(points: list[tuple[float, float]], px: float, py: float) -> float:
+    if point_in(points, px, py):
+        return 0.0
+    ring = outline(points)
+    return min(segment_distance(px, py, ring[i], ring[(i + 1) % len(ring)]) for i in range(len(ring)))
+
+
+def explain_spot(polys: list[dict], samples: list[tuple[float, float]]) -> dict:
+    """What lies around a spot: how many of its points the game's own (unrounded-free, as given) polygons cover,
+    and the nearest opaque track or sky polygons, as given and as drawn."""
+    solid = [p for p in polys if (p["flags"] & 6) == 6]
+    raw_cover = sum(1 for x, y in samples if any(point_in(p["raw"], x, y) for p in solid))
+    drawn_cover = sum(1 for x, y in samples if any(point_in(p["drawn"], x, y) for p in solid))
+    cx = float(np.mean([x for x, _ in samples]))
+    cy = float(np.mean([y for _, y in samples]))
+    near = []
+    for p in solid:
+        xs = [v[0] for v in p["drawn"]]
+        ys = [v[1] for v in p["drawn"]]
+        if min(xs) > cx + 8 or max(xs) < cx - 8 or min(ys) > cy + 8 or max(ys) < cy - 8:
+            continue
+        d = min(distance_to(p["drawn"], x, y) for x, y in samples)
+        if d <= 2.0:
+            moved = max(float(np.hypot(a[0] - b[0], a[1] - b[1])) for a, b in zip(p["raw"], p["drawn"]))
+            near.append({"packet": p["packet"], "flags": p["flags"], "distance": round(d, 2), "moved": round(moved, 2),
+                         "raw": [(round(x, 1), round(y, 1)) for x, y in p["raw"]],
+                         "drawn": [(round(x, 2), round(y, 2)) for x, y in p["drawn"]]})
+    near.sort(key=lambda n: n["distance"])
+    shared = None
+    if len(near) >= 2:
+        a, b = near[0]["raw"], near[1]["raw"]
+        shared = sum(1 for v in a if any(abs(v[0] - w[0]) < 0.01 and abs(v[1] - w[1]) < 0.01 for w in b))
+    return {"samples": len(samples), "raw_cover": raw_cover, "drawn_cover": drawn_cover, "near": near[:6], "shared_corners": shared}
+
+
 # --- one frame ------------------------------------------------------------------------------------------------------
 
 def colour_mask(mark: np.ndarray) -> np.ndarray:
@@ -321,8 +401,18 @@ def check_frame(mask_path: Path, out: Path, reach: float, crops: int) -> dict:
                 "same_piece": int(found["same"][part_y, part_x].sum()),
                 "behind": "nothing" if np.mean(behind == 0) > 0.5 else "sky",
                 "filler": max(whys, key=whys.get),
+                # up to 12 of its own points in PS1 px, for explain_spot (dropped before the report)
+                "_samples": [((int(part_x[k]) + 0.5) / scale[0], (int(part_y[k]) + 0.5) / scale[1])
+                             for k in np.linspace(0, n - 1, min(n, 12)).astype(int)],
             })
         spots.sort(key=lambda s: -s["pixels"])
+
+    polys = read_drawn(Path(base + "-drawn.txt"))
+    if polys and count:
+        for spot in spots[:max(crops, 8)]:
+            spot["explain"] = explain_spot(polys, spot["_samples"])
+    for spot in spots:
+        del spot["_samples"]
 
     tenths = np.zeros(10, int)
     if open_.any():
@@ -392,6 +482,21 @@ def main(argv: list[str] | None = None) -> int:
     for r, s in spots[:60]:
         lines.append(f"| {r['dir']}/{r['frame']} | {s['pixels']} | {s['where']} | {s['ps1']} | {s['width_ps1']} | {s['sides_grown']} | "
                      f"{s['behind']} | {s['filler']} | {s.get('crop', '')} |")
+    lines += ["", "## Around the biggest spots", "",
+              "PS1 covers: of up to 12 points in the spot, how many the polygons as the game gave them cover (the PS1's "
+              "picture has no gap there when they do); drawn covers: the same as drawn here. Near: opaque track or sky polygons "
+              "within 2 PS1 px (flags 1 grown, 2 opaque, 4 track/sky, 8 precise, miss << 4); moved: the most a corner moved "
+              "from where the game gave it.", ""]
+    for r, s in spots[:24]:
+        e = s.get("explain")
+        if not e:
+            continue
+        lines.append(f"### {r['dir']}/{r['frame']} {s['where']} {s['ps1']} ({s['pixels']} px, {s['width_ps1']} PS1 px, {s['behind']})")
+        lines.append(f"PS1 covers {e['raw_cover']}/{e['samples']}, drawn covers {e['drawn_cover']}/{e['samples']}, "
+                     f"two nearest share {e['shared_corners']} corner(s)")
+        for n in e["near"]:
+            lines.append(f"- #{n['packet']} flags {n['flags']} at {n['distance']} px, moved {n['moved']}: given {n['raw']} drawn {n['drawn']}")
+        lines.append("")
     (out / "report.md").write_text("\n".join(lines) + "\n")
     (out / "report.json").write_text(json.dumps(results, indent=1))
     print(f"crack check: {out / 'report.md'}")

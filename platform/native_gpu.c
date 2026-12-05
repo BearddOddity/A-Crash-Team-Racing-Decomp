@@ -489,6 +489,37 @@ internal void NativeGpu_Precise(GrVertex *vertex, VERTTYPE **p, int count)
 	}
 }
 
+// The frame dump's record of a polygon as drawn (tools/crack_check.py): its corners as the game gave them and as
+// placed (precise, grown), with what it is.
+internal void NativeGpu_DumpPolygon(const GrVertex *vertex, int count)
+{
+#if defined(CTR_INTERNAL)
+	float rx[4], ry[4], x[4], y[4];
+	unsigned flags = 0;
+
+	if (!NativeFrameDump_Armed())
+	{
+		return;
+	}
+	for (int i = 0; i < count; i++)
+	{
+		rx[i] = (float)vertex[i].x;
+		ry[i] = (float)vertex[i].y;
+		x[i] = (vertex[i].fw != 0.0f) ? vertex[i].fx : rx[i];
+		y[i] = (vertex[i].fw != 0.0f) ? vertex[i].fy : ry[i];
+	}
+	flags |= (s_nativeGpuGrown == vertex) ? 1u : 0u;
+	flags |= s_nativeGpuOpaque ? 2u : 0u;
+	flags |= s_nativeGpuGrowLayer ? 4u : 0u;
+	flags |= (vertex[0].fw != 0.0f) ? 8u : 0u;
+	flags |= (unsigned)NativeGte_PreciseLastMiss() << 4;
+	NativeFrameDump_Polygon(count, rx, ry, x, y, flags);
+#else
+	(void)vertex;
+	(void)count;
+#endif
+}
+
 void MakeLineArray(GrVertex *vertex, VERTTYPE *p0, VERTTYPE *p1)
 {
 	const VERTTYPE dx = p1[0] - p0[0];
@@ -556,6 +587,7 @@ void MakeVertexTriangle(GrVertex *vertex, VERTTYPE *p0, VERTTYPE *p1, VERTTYPE *
 		VERTTYPE *corners[3] = {p0, p1, p2};
 		NativeGpu_Precise(vertex, corners, 3);
 	}
+	NativeGpu_DumpPolygon(vertex, 3);
 	NativeGpu_HudSquash(vertex, 3);
 }
 
@@ -588,6 +620,7 @@ void MakeVertexQuad(GrVertex *vertex, VERTTYPE *p0, VERTTYPE *p1, VERTTYPE *p2, 
 		VERTTYPE *corners[4] = {p0, p1, p2, p3};
 		NativeGpu_Precise(vertex, corners, 4);
 	}
+	NativeGpu_DumpPolygon(vertex, 4);
 	NativeGpu_HudSquash(vertex, 4);
 }
 

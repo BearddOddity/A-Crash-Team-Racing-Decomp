@@ -6,12 +6,19 @@
 // Frame dump (platform/native_frame_dump.c): one frame's picture as the window shows it and every GPU packet the game
 // sent for it, to find a visual bug exactly. F12 dumps the next frame; --frame-dump-at N,M,... dumps those frames
 // (counted from 0 as presented); --frame-dump-dir DIR (default debug/frames). Files: frame-NNNNNN.png and .txt, and
-// while slits are filled frame-NNNNNN-mask.png, -scene.png, -filled.png and .json (tools/crack_check.py reads them).
+// while slits are filled frame-NNNNNN-mask.png, -scene.png, -filled.png and .json, and every polygon as drawn in
+// frame-NNNNNN-drawn.txt (tools/crack_check.py reads them).
 #if defined(CTR_INTERNAL)
 int NativeFrameDump_ConfigureFromArgs(int argc, char **argv);
 void NativeFrameDump_Request(void);
 void NativeFrameDump_Packet(const u32 *tag);
 void NativeFrameDump_EndFrame(void);
+// 1 while this frame is being dumped.
+int NativeFrameDump_Armed(void);
+// A polygon as drawn (native_gpu.c), to frame-NNNNNN-drawn.txt: the packet it came from, its corners as the game
+// gave them (rx, ry) and as placed (x, y: precise and grown), in PS1 pixels from the display's corner, and flags
+// (1 grown, 2 opaque, 4 track or sky, 8 precise, then NativePreciseMiss << 4).
+void NativeFrameDump_Polygon(int count, const float *rx, const float *ry, const float *x, const float *y, unsigned flags);
 // native_renderer.c: the presented picture (the window's viewport, before the swap), top row first, RGBA.
 int NativeRenderer_ReadPresented(u8 **rgba, int *w, int *h);
 // native_renderer.c: the slit mask and the picture before and after filling slits, as <base>-mask.png,
@@ -36,6 +43,10 @@ static inline void NativeFrameDump_Packet(const u32 *tag)
 }
 static inline void NativeFrameDump_EndFrame(void)
 {
+}
+static inline int NativeFrameDump_Armed(void)
+{
+	return 0;
 }
 #endif
 

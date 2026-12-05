@@ -14,6 +14,7 @@ global_variable int s_frameDumpRequested; // F12
 global_variable int s_frameDumpArmed;     // this frame is dumped
 global_variable FILE *s_frameDumpPackets;
 global_variable u32 s_frameDumpPacketCount;
+global_variable FILE *s_frameDumpDrawn;
 
 internal int NativeFrameDump_Wanted(u32 frame)
 {
@@ -58,6 +59,46 @@ int NativeFrameDump_ConfigureFromArgs(int argc, char **argv)
 void NativeFrameDump_Request(void)
 {
 	s_frameDumpRequested = 1;
+}
+
+int NativeFrameDump_Armed(void)
+{
+	return s_frameDumpArmed;
+}
+
+void NativeFrameDump_Polygon(int count, const float *rx, const float *ry, const float *x, const float *y, unsigned flags)
+{
+	if (!s_frameDumpArmed)
+	{
+		return;
+	}
+	if (s_frameDumpDrawn == NULL)
+	{
+		char path[NATIVE_PERF_PATH_MAX + 32];
+		if (!NativePerf_CreateDirs(s_frameDumpDir))
+		{
+			return;
+		}
+		snprintf(path, sizeof(path), "%s/frame-%06u-drawn.txt", s_frameDumpDir, s_frameDumpFrame);
+		s_frameDumpDrawn = fopen(path, "w");
+		if (s_frameDumpDrawn == NULL)
+		{
+			return;
+		}
+		fprintf(s_frameDumpDrawn, "# frame %u: packet count flags(1 grown 2 opaque 4 track/sky 8 precise, miss<<4) then x y per corner as "
+		                          "given, then x y per corner as drawn (PS1 pixels from the display's corner)\n",
+		        s_frameDumpFrame);
+	}
+	fprintf(s_frameDumpDrawn, "%u %d %u", (s_frameDumpPacketCount > 0) ? s_frameDumpPacketCount - 1 : 0, count, flags);
+	for (int i = 0; i < count; i++)
+	{
+		fprintf(s_frameDumpDrawn, " %g %g", rx[i], ry[i]);
+	}
+	for (int i = 0; i < count; i++)
+	{
+		fprintf(s_frameDumpDrawn, " %.3f %.3f", x[i], y[i]);
+	}
+	fputc('\n', s_frameDumpDrawn);
 }
 
 // Every packet ParsePrimitive is given, in the order the GPU draws them: its code, length and words after the tag.
@@ -133,6 +174,11 @@ void NativeFrameDump_EndFrame(void)
 		{
 			fclose(s_frameDumpPackets);
 			s_frameDumpPackets = NULL;
+		}
+		if (s_frameDumpDrawn != NULL)
+		{
+			fclose(s_frameDumpDrawn);
+			s_frameDumpDrawn = NULL;
 		}
 		s_frameDumpRequested = 0;
 	}
