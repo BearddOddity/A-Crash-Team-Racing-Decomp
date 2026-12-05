@@ -103,6 +103,9 @@ pub struct Settings {
     /// Pads SDL has no layout for (generic USB pads, sticks, wheels) get a standard one.
     pub other: bool,
     pub vibration: bool,
+    /// Opt-in: in menus ○ (B) goes back and only ✕ (A) confirms. Off: the PS1's menus.
+    #[serde(default)]
+    pub menu_circle_back: bool,
     /// Keyboard and mouse bindings, one per BINDS button: an SDL key name, "Mouse Left" .. "Mouse X2", or "none".
     #[serde(default)]
     pub keys: Vec<String>,
@@ -331,6 +334,7 @@ impl Settings {
             playstation: ini.get_bool("input", "playstation", true),
             other: ini.get_bool("input", "other", true),
             vibration: ini.get_bool("input", "vibration", true),
+            menu_circle_back: ini.get_bool("input", "menu_circle_back", false),
             keys: BINDS
                 .iter()
                 .enumerate()
@@ -465,6 +469,7 @@ impl Settings {
         ini.set("input", "playstation", b(self.playstation));
         ini.set("input", "other", b(self.other));
         ini.set("input", "vibration", b(self.vibration));
+        ini.set("input", "menu_circle_back", b(self.menu_circle_back));
         for (i, name) in BINDS.iter().enumerate() {
             ini.set("input", &format!("key_{name}"), self.keys.get(i).map_or(DEFAULT_KEYS[i], |k| k.as_str()));
             ini.set("input", &format!("pad_{name}"), self.pad.get(i).map_or(DEFAULT_PAD[i], |p| p.as_str()));

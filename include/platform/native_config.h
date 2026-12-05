@@ -41,8 +41,8 @@ struct NativeConfig
 	int playstationControllers;
 	// Pads SDL has no layout for (generic USB pads, sticks, wheels): opened with a standard layout guessed.
 	int otherControllers;
-	// In menus, Circle (B on an Xbox layout) goes back as Triangle does, so only Cross (A) confirms (1, the default);
-	// 0 keeps the PS1's menus, where Circle confirms too. Racing never changes.
+	// Opt-in: in menus, Circle (B on an Xbox layout) goes back as Triangle does, so only Cross (A) confirms (1);
+	// 0, the default, keeps the PS1's menus, where Circle confirms too. Racing never changes.
 	int menuCircleBack;
 	int vibration;
 	// Bindings (the launcher's Controls > Bind pages): what each PlayStation button is on the keyboard or mouse

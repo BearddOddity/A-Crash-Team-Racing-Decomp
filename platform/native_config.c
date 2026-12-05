@@ -28,7 +28,7 @@ void NativeConfig_SetDefaults(struct NativeConfig *config)
 	config->xboxControllers = 1;
 	config->playstationControllers = 1;
 	config->otherControllers = 1;
-	config->menuCircleBack = 1;
+	config->menuCircleBack = 0;
 	config->vibration = 1;
 	memset(config->keyBinds, 0, sizeof(config->keyBinds));
 	memset(config->padBinds, 0, sizeof(config->padBinds));
@@ -591,9 +591,9 @@ void NativeConfig_ApplyArgs(struct NativeConfig *config, int argc, char **argv)
 		{
 			config->playstationControllers = 0;
 		}
-		else if (strcmp(arg, "--ps1-menu-buttons") == 0)
+		else if (strcmp(arg, "--menu-circle-back") == 0)
 		{
-			config->menuCircleBack = 0;
+			config->menuCircleBack = 1;
 		}
 		else if (strcmp(arg, "--no-other-pads") == 0)
 		{
