@@ -609,6 +609,12 @@ static __inline__ void RenderAllLevelGeometry(struct GameTracker *gGT, struct Le
 		// camera of player 1
 		scratch = CTR_SCRATCHPAD_PTR(struct MainRenderLevelGeometryScratch, MAIN_RENDER_LEVEL_GEOMETRY_SCRATCH_OFFSET);
 		distToScreen = GAME_TRACKER->pushBuffer[0].distanceToScreen_PREV;
+#ifdef CTR_NATIVE
+		// Display's field of view (CAM.c) changes H. The thresholds below are depths: how far away the level
+		// changes to its far pieces and blurrier textures. They stay the PS1's at any field of view; from H they
+		// came 16% nearer at 100 degrees (beard 2026-12-05: "texture render distance").
+		distToScreen = NativeExtras_Ps1DistanceToScreen(distToScreen);
+#endif
 
 		if (
 		    // adv character selection screen

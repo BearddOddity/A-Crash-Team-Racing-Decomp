@@ -39,6 +39,10 @@ void NativeExtras_DemoFrame(void);
 // gives h back. Every reader of the view's H (projection, frustum, skids, effects) then agrees on it.
 int NativeExtras_DistanceToScreen(int h);
 
+// The other way: the H the PS1 would have used for a view whose H the field of view changed. The level's detail
+// distances (MainFrame_RenderFrame.c) are H times a number on the PS1, so they come from this one.
+int NativeExtras_Ps1DistanceToScreen(int h);
+
 // The race camera's distance behind the kart, scaled by the camera distance picked (100% = the PS1's).
 int NativeExtras_CameraDistance(int distance);
 

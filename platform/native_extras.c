@@ -406,6 +406,19 @@ int NativeExtras_DistanceToScreen(int h)
 	return scaled < 1 ? 1 : scaled;
 }
 
+int NativeExtras_Ps1DistanceToScreen(int h)
+{
+	const int fov = g_nativeConfig.fov;
+
+	if ((fov == NATIVE_CONFIG_FOV_DEFAULT) || (h <= 0))
+	{
+		return h;
+	}
+	const double half = (double)fov * 0.5 * 3.14159265358979323846 / 180.0;
+	const int ps1 = (int)((double)h * tan(half) + 0.5);
+	return ps1 < 1 ? 1 : ps1;
+}
+
 int NativeExtras_CameraDistance(int distance)
 {
 	if (g_nativeConfig.cameraDistance == 100)
