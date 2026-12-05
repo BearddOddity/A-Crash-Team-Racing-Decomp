@@ -383,7 +383,16 @@ export function settingsRows(v: View, tab: number): Row[] {
       toggle("playstation", "PLAYSTATION PADS", s, "DualShock 3 and 4, DualSense. ✕ accelerate, □ brake, ○ item, R1 hop.", s.controller),
       toggle("other", "OTHER PADS", s, "Switch, 8BitDo, Steam Controller (no Steam needed), sticks, wheels and generic USB pads.", s.controller),
       toggle("vibration", "VIBRATION", s, "Rumble on pads that have it.", s.controller),
-      toggle("menu_circle_back", "B GOES BACK IN MENUS", s, "In menus only ✕ (A) confirms and ○ (B) goes back. Off: the PS1's menus, where ○ confirms too. Races never change."),
+      {
+        id: "menu_circle_back",
+        kind: "choice",
+        label: "MENU BUTTONS",
+        value: s.menu_circle_back ? "MODERN" : "PS1",
+        enabled: true,
+        hint: s.menu_circle_back
+          ? "Modern: in menus ✕ (A) confirms and ○ (B) goes back. Races never change."
+          : "PS1: in menus ✕ (A) and ○ (B) both confirm, △ (Y) and □ (X) go back, as on the disc. Races never change.",
+      },
       { id: "bindkeys", kind: "action", label: "BIND KEYBOARD & MOUSE", enabled: s.keyboard, hint: "Pick the key or mouse button for each PlayStation button." },
       { id: "bindpad", kind: "action", label: "BIND CONTROLLER", enabled: s.controller, hint: "Pick the pad button for each PlayStation button: any pad, the Steam Controller's back grips and stick directions too. Every pad plugged in uses the same." },
     );
@@ -431,6 +440,9 @@ export function change(s: Settings, id: string, dir: 1 | -1, list: Resolution[],
       break;
     case "aa":
       n.aa = wrap(s.aa + dir, ANTIALIASING.length);
+      break;
+    case "menu_circle_back":
+      n.menu_circle_back = !s.menu_circle_back;
       break;
     case "dither":
       n.dither = wrap(s.dither + dir, DITHER.length);
