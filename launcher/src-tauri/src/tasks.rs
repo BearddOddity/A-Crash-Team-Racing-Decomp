@@ -748,6 +748,7 @@ impl Worker {
         drop(cmd);
         drop(log);
         let start = Instant::now();
+        let started_at = std::time::SystemTime::now() - std::time::Duration::from_secs(2);
         self.phase(Phase::Playing);
         self.status("Playing");
         self.detail("The launcher comes back when you quit the game.");
@@ -755,15 +756,21 @@ impl Worker {
         let code = child.wait().ok().and_then(|s| s.code()).unwrap_or(-1);
         self.window(true);
         if code != 0 {
-            self.status(if code < 0 {
-                format!("The game stopped (exit code {:#010X})", code as u32)
-            } else {
-                format!("The game stopped (exit code {code})")
-            });
-            self.detail(if start.elapsed().as_secs() < 15 {
-                "It closed right away. Show log has what it said."
-            } else {
-                "Show log has what it said."
+            // The crash log: the game's own report (its console output added), else one of the launcher's.
+            let dir = crate::crashes::dir(&paths.data_root);
+            let ran = start.elapsed().as_secs();
+            let crash = match crate::crashes::reported_since(&dir, started_at) {
+                Some(c) => {
+                    crate::crashes::attach_console(&dir, &c, &paths.game_log);
+                    Some(c)
+                }
+                None => crate::crashes::record_exit(&dir, code, ran, &paths.game_log, crate::crashes::now()),
+            };
+            self.status(format!("The game crashed ({})", crate::crashes::exit_text(code)));
+            self.detail(match &crash {
+                Some(c) => format!("{}. Settings > Crashes has the full report.", c.summary),
+                None if ran < 15 => "It closed right away. Show log has what it said.".to_string(),
+                None => "Show log has what it said.".to_string(),
             });
             return false;
         }

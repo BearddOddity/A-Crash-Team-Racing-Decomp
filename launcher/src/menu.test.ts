@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Settings, View } from "./api";
-import { CHEATS, CHEATS_TAB, change, fixRow, fixTab, homeRows, newProgress, onPhase, onStage, onStep, playLabel, settingsRows, shownTabs, stepRow, stepTab, targetPct, tick } from "./menu";
+import { CHEATS, CHEATS_TAB, CRASH, change, fixRow, fixTab, homeRows, newProgress, onPhase, onStage, onStep, playLabel, settingsRows, shownTabs, stepRow, stepTab, targetPct, tick } from "./menu";
 
 const RES = [
   { w: 1280, h: 800, aspect: "16:10" },
@@ -81,6 +81,7 @@ function view(over: Partial<View> = {}): View {
     has_log: false,
     has_game: false,
     mods_found: [],
+    crashes: [],
     skins_found: [],
     fonts_found: [],
     hd_key: "",
@@ -216,14 +217,14 @@ describe("settings", () => {
   });
 
   test("the Cheats tab opens only while Show cheats in Extras is on, and folding it away turns the cheats off", () => {
-    expect(shownTabs(settings())).toEqual([0, 1, 2, 3, 5]);
+    expect(shownTabs(settings())).toEqual([0, 1, 2, 3, 5, 6]);
     expect(settingsRows(view(), 3).find((r) => r.id === "show_cheats")!.value).toBe("OFF");
     expect(stepTab(settings(), 3, 1)).toBe(5);
     expect(stepTab(settings(), 5, -1)).toBe(3);
-    expect(stepTab(settings(), 5, 1)).toBe(0);
+    expect(stepTab(settings(), 5, 1)).toBe(6);
     expect(fixTab(settings(), CHEATS_TAB)).toBe(3);
     const open = change(settings(), "show_cheats", 1, RES);
-    expect(shownTabs(open)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(shownTabs(open)).toEqual([0, 1, 2, 3, 4, 5, 6]);
     expect(stepTab(open, 3, 1)).toBe(CHEATS_TAB);
     expect(fixTab(open, CHEATS_TAB)).toBe(CHEATS_TAB);
     const on = change(change(open, "cheat_icy", 1, RES), "cheat_one_lap", 1, RES);
@@ -232,6 +233,21 @@ describe("settings", () => {
     expect(folded.show_cheats).toBe(false);
     for (const c of CHEATS) expect(folded[c]).toBe(false);
     expect(change(folded, "show_cheats", 1, RES).cheat_icy).toBe(false);
+  });
+
+  test("the Crashes tab lists each report newest first, opens one with Enter and says when there are none", () => {
+    expect(settingsRows(view(), 6).map((r) => [r.id, r.enabled])).toEqual([
+      ["tabs", true],
+      ["opencrashes", true],
+      ["nocrashes", false],
+      ["back", true],
+    ]);
+    const crash = { file: "crash-2026-12-05_04-12-33.txt", when: "2026-12-05 04:12:33", version: "v1", summary: "Access violation in X" };
+    const rows = settingsRows(view({ crashes: [crash] }), 6);
+    expect(rows[2]).toMatchObject({ id: CRASH + crash.file, kind: "action", label: "2026-12-05 04:12:33", enabled: true });
+    expect(rows[2].hint).toContain("Access violation in X");
+    expect(stepTab(settings(), 5, 1)).toBe(6);
+    expect(stepTab(settings(), 6, 1)).toBe(0);
   });
 
   test("mods are offered by folder, turn on in the order picked and a gone one can be turned off", () => {

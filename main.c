@@ -24,6 +24,7 @@
 #include "platform/native_font.h"
 #include "platform/native_skins.h"
 #include "platform/native_log.h"
+#include "platform/native_crash.h"
 #include "platform/native_memory.h"
 #include "platform/native_perf.h"
 #include "platform/native_frame_dump.h"
@@ -70,6 +71,7 @@
 #include "platform/native_libpad.c"
 #include "platform/native_libspu.c"
 #include "platform/native_log.c"
+#include "platform/native_crash.c"
 #include "platform/native_memcard.c"
 #include "platform/native_memcard_adapter.c"
 #include "platform/native_perf.c"
@@ -153,6 +155,9 @@ static int NativeArg_IsVersion(const char *arg)
 
 int main(int argc, char *argv[])
 {
+	// A crash from here on leaves a report in crashes\ (platform/native_crash.c).
+	NativeCrash_Install(argc, argv);
+
 	for (int argIndex = 1; argIndex < argc; argIndex++)
 	{
 		if (NativeArg_IsVersion(argv[argIndex]))
@@ -221,6 +226,7 @@ int main(int argc, char *argv[])
 		{
 			printf("[CTR Native] Settings: %s\n", configPath);
 		}
+		NativeCrash_SetConfigPath(configPath);
 	}
 	NativeConfig_ApplyEnv(&g_nativeConfig);
 	NativeConfig_ApplyArgs(&g_nativeConfig, argc, argv);

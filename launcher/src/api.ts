@@ -124,6 +124,17 @@ export interface UpdateInfo {
   launcher_version: string;
 }
 
+/** One crash the game (or the launcher, when the game wrote none) saved a report for. */
+export interface Crash {
+  /** the report's file name in crashes\ */
+  file: string;
+  /** "2026-12-05 04:12:33", this PC's time */
+  when: string;
+  version: string;
+  /** what went wrong and where, in one line */
+  summary: string;
+}
+
 export interface View {
   mode: "package" | "dev" | "prebuilt";
   has_source: boolean;
@@ -145,6 +156,8 @@ export interface View {
   skins_found: Skin[];
   /** the font files found in the data folder's fonts\ */
   fonts_found: string[];
+  /** the game's crash reports, newest first (data folder's crashes\) */
+  crashes: Crash[];
   /** changes when the game writes its rebuilt letters again (HD text on); empty with none */
   hd_key: string;
   version: string;
@@ -196,6 +209,10 @@ export interface Backend {
   showLog(): Promise<void>;
   openMods(): Promise<View>;
   openFonts(): Promise<View>;
+  /** opens one crash report (by its file name in crashes\) */
+  openCrash(file: string): Promise<void>;
+  /** opens the crashes folder: the reports and their minidumps */
+  openCrashes(): Promise<void>;
   /** the game's rebuilt letters, or null (HD text off, or the game has not written them yet) */
   hdLetters(): Promise<HdFont | null>;
   quit(): Promise<void>;
@@ -228,6 +245,8 @@ function tauriBackend(): Backend {
     showLog: () => invoke<void>("show_log"),
     openMods: () => invoke<View>("open_mods"),
     openFonts: () => invoke<View>("open_fonts"),
+    openCrash: (file: string) => invoke<void>("open_crash", { file }),
+    openCrashes: () => invoke<void>("open_crashes"),
     hdLetters: () => invoke<HdFont | null>("hd_letters"),
     quit: () => invoke<void>("quit"),
     checkUpdate: () => invoke<UpdateInfo>("check_update"),

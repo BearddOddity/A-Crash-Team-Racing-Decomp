@@ -7,6 +7,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod cover;
+mod crashes;
 mod disc;
 mod hdtext;
 mod ini;
@@ -69,6 +70,8 @@ struct View {
     busy: bool,
     has_log: bool,
     has_game: bool,
+    /// Every time the game crashed, newest first (crashes\ in the data folder).
+    crashes: Vec<crashes::Crash>,
     /// The mod folders under the data folder's mods\.
     mods_found: Vec<String>,
     /// The skin folders under mods\, each with the racer it dresses.
@@ -97,6 +100,7 @@ fn view(app: &Shared) -> View {
         busy: app.busy.load(Ordering::SeqCst),
         has_log: app.paths.newest_log().is_some(),
         has_game: app.paths.game_exe().is_some(),
+        crashes: crashes::list(&crashes::dir(&app.paths.data_root)),
         mods_found: settings::find_mods(&app.paths.mods_dir()),
         skins_found: settings::find_skins(&app.paths.mods_dir()),
         fonts_found: settings::find_fonts(&app.paths.fonts_dir()),
@@ -283,6 +287,21 @@ fn cancel(app: State<'_, App>) {
 fn show_log(app: State<'_, App>) -> Result<(), String> {
     let log = app.paths.newest_log().ok_or("There is no log yet.")?;
     open_with_default(&log).map_err(|e| format!("Could not open the log: {e}"))
+}
+
+/// One crash's report, in the PC's text editor.
+#[tauri::command]
+fn open_crash(app: State<'_, App>, file: String) -> Result<(), String> {
+    let path = crashes::report_path(&crashes::dir(&app.paths.data_root), &file).ok_or("That report is not there any more.")?;
+    open_with_default(&path).map_err(|e| format!("Could not open the report: {e}"))
+}
+
+/// The crashes folder: the reports and the minidumps beside them.
+#[tauri::command]
+fn open_crashes(app: State<'_, App>) -> Result<(), String> {
+    let dir = crashes::dir(&app.paths.data_root);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not make the crashes folder: {e}"))?;
+    open_with_default(&dir).map_err(|e| format!("Could not open the crashes folder: {e}"))
 }
 
 fn open_with_default(path: &Path) -> std::io::Result<()> {
@@ -538,6 +557,8 @@ fn run(paths: Paths) -> tauri::Result<()> {
             start,
             cancel,
             show_log,
+            open_crash,
+            open_crashes,
             quit,
             check_update,
             install_update,

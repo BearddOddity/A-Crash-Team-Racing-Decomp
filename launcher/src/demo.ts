@@ -95,6 +95,14 @@ export function demoBackend(q: URLSearchParams): Backend {
     has_log: true,
     has_game: true,
     mods_found: ["HD Karts", "Night Tracks"],
+    crashes: [
+      {
+        file: "crash-2026-12-05_04-12-33.txt",
+        when: "2026-12-05 04:12:33",
+        version: "ctr-native (demo)",
+        summary: "Access violation reading 0x3BE3007E in CTR_CycleTex_AllModels (level 38, loading)",
+      },
+    ],
     skins_found: [{ folder: "Gold Crash", character: "crash", name: "Gold Crash" }, { folder: "Pink Coco", character: "coco", name: "Pink Coco" }],
     fonts_found: ["Crash-a-like.ttf"],
     hd_key: "",
@@ -164,6 +172,8 @@ export function demoBackend(q: URLSearchParams): Backend {
     showLog: async () => {},
     openMods: async () => structuredClone(v),
     openFonts: async () => structuredClone(v),
+    openCrash: async () => {},
+    openCrashes: async () => {},
     hdLetters: async () => null,
     quit: async () => {},
     pickDisc: async () => "D:\\Games\\PS1\\Crash Team Racing (USA)\\Crash Team Racing (USA).cue",
