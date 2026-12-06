@@ -193,13 +193,42 @@ internal int NativeSmooth_On(void)
 	return g_nativeConfig.frameRate >= 60;
 }
 
+// Whether the game's memory holds the level's objects as they are. Not while a level loads: the instance pool's lists
+// then still point into memory the load is writing over (beard 2026-12-05, "60FPS crashes on play": the walk below read
+// a link of that memory, 0xf7dff7df, during the main menu's load).
+internal int NativeSmooth_Settled(const struct GameTracker *gGT)
+{
+	return (sdata->Loading.stage == LOAD_IDLE) && ((gGT->gameMode1 & LOADING) == 0);
+}
+
+// The next instance of the pool's taken list, NULL at its end or where the list leaves the pool (a link no instance
+// of this pool holds: the list is not one to follow any further). *steps counts the walk, so a list that loops ends.
+internal struct Instance *NativeSmooth_Next(const struct JitPool *pool, struct Instance *inst, int *steps)
+{
+	struct Instance *next;
+
+	if (++*steps > pool->maxItems)
+	{
+		return NULL;
+	}
+	next = (inst == NULL) ? (struct Instance *)LIST_GetFirstItem((struct LinkedList *)&pool->taken)
+	                      : (struct Instance *)LIST_GetNextItem((struct Item *)inst);
+	if ((next != NULL) && (NativeSmooth_Slot(pool, next) < 0))
+	{
+		*steps = -1;
+		return NULL;
+	}
+	return next;
+}
+
 void NativeSmooth_Capture(struct GameTracker *gGT)
 {
 	struct JitPool *pool;
 	struct Instance *inst;
+	int steps = 0;
 
 	s_smoothValid = 0;
-	if (!NativeSmooth_On() || (gGT == NULL))
+	if (!NativeSmooth_On() || (gGT == NULL) || !NativeSmooth_Settled(gGT))
 	{
 		return;
 	}
@@ -223,17 +252,18 @@ void NativeSmooth_Capture(struct GameTracker *gGT)
 	memset(s_smoothInst, 0, sizeof(*s_smoothInst) * (size_t)pool->maxItems);
 	s_smoothPool = pool->ptrPoolData;
 
-	for (inst = (struct Instance *)LIST_GetFirstItem(&pool->taken); inst != NULL; inst = (struct Instance *)LIST_GetNextItem((struct Item *)inst))
+	for (inst = NativeSmooth_Next(pool, NULL, &steps); inst != NULL; inst = NativeSmooth_Next(pool, inst, &steps))
 	{
 		const int slot = NativeSmooth_Slot(pool, inst);
 
-		if (slot < 0)
-		{
-			continue;
-		}
 		s_smoothInst[slot].inst = inst;
 		s_smoothInst[slot].model = inst->model;
 		s_smoothInst[slot].matrix = inst->matrix;
+	}
+	if (steps < 0)
+	{
+		// The list ran out of the pool: nothing kept, so the next frame gets no picture in between.
+		return;
 	}
 
 	for (int i = 0; i < NATIVE_SMOOTH_CAMERAS; i++)
@@ -260,15 +290,16 @@ internal void NativeSmooth_Blend(struct GameTracker *gGT)
 {
 	struct JitPool *pool = &gGT->JitPools.instance;
 	struct Instance *inst;
+	int steps = 0;
 
-	for (inst = (struct Instance *)LIST_GetFirstItem(&pool->taken); inst != NULL; inst = (struct Instance *)LIST_GetNextItem((struct Item *)inst))
+	for (inst = NativeSmooth_Next(pool, NULL, &steps); inst != NULL; inst = NativeSmooth_Next(pool, inst, &steps))
 	{
 		const int slot = NativeSmooth_Slot(pool, inst);
 		const struct NativeSmoothInst *prev;
 		MATRIX blended;
 		int jumped = 0;
 
-		if ((slot < 0) || (slot >= s_smoothInstCap))
+		if (slot >= s_smoothInstCap)
 		{
 			continue;
 		}
@@ -348,11 +379,11 @@ internal void NativeSmooth_Blend(struct GameTracker *gGT)
 internal int NativeSmooth_Fits(struct GameTracker *gGT)
 {
 	if (!NativeSmooth_On() || !s_smoothValid || (gGT == NULL) || (gGT->levelID != s_smoothLevel) ||
-	    (gGT->JitPools.instance.ptrPoolData != s_smoothPool))
+	    (gGT->JitPools.instance.ptrPoolData != s_smoothPool) || !NativeSmooth_Settled(gGT))
 	{
 		return 0;
 	}
-	if ((sdata->Loading.stage != LOAD_IDLE) || ((gGT->gameMode1 & (LOADING | PAUSE_ALL | MAIN_MENU | GAME_CUTSCENE)) != 0) ||
+	if (((gGT->gameMode1 & (PAUSE_ALL | MAIN_MENU | GAME_CUTSCENE)) != 0) ||
 	    (sdata->ptrActiveMenu != NULL) || (sdata->boolPlayVideoSTR != 0))
 	{
 		return 0;
@@ -362,7 +393,10 @@ internal int NativeSmooth_Fits(struct GameTracker *gGT)
 		return 0;
 	}
 	// Two VBlanks to the game's next picture, as at 30 fps: one is ours. Fewer: the frame is late, it gets none.
-	return (sdata->vsyncTillFlip >= 2) && (gGT->bool_DrawOTag_InProgress == 0);
+	// (Not bool_DrawOTag_InProgress: here DrawOTag draws at once, and the flag stays set until the next DrawSync()
+	// calls the game's draw-sync callback, which only the next frame's RenderVSYNC does. Asking for it kept every
+	// in-between picture out: 60 FPS ran at 30 on beard's PC, 2026-12-05.)
+	return sdata->vsyncTillFlip >= 2;
 }
 
 void NativeSmooth_Frame(struct GameTracker *gGT, struct GamepadSystem *gGamepads)
