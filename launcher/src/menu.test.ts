@@ -26,6 +26,7 @@ function settings(over: Partial<Settings> = {}): Settings {
     brightness: 0,
     texfilter: false,
     dither: 1,
+    texture_distance: 0,
     precise_vertices: false,
     perspective_textures: false,
     hd_skins: false,
@@ -175,6 +176,13 @@ describe("settings", () => {
     expect(change(settings(), "hd_assets", 1, RES).hd_assets).toBe(true);
   });
 
+  test("texture distance cycles PS1, 2X, 4X", () => {
+    expect(settingsRows(view(), 1).find((r) => r.id === "texture_distance")!.value).toBe("PS1");
+    expect(change(settings(), "texture_distance", 1, RES).texture_distance).toBe(1);
+    expect(change(settings(), "texture_distance", -1, RES).texture_distance).toBe(2);
+    expect(change({ ...settings(), texture_distance: 2 }, "texture_distance", 1, RES).texture_distance).toBe(0);
+  });
+
   test("dithering cycles off, PS1, fine", () => {
     expect(settingsRows(view(), 1).find((r) => r.id === "dither")!.value).toBe("PS1");
     expect(change(settings(), "dither", 1, RES).dither).toBe(2);
@@ -244,9 +252,17 @@ describe("settings", () => {
       ["nocrashes", false],
       ["back", true],
     ]);
-    const crash = { file: "crash-2026-12-05_04-12-33.txt", when: "2026-12-05 04:12:33", version: "v1", summary: "Access violation in X" };
+    const crash = { file: "crash-2026-12-05_04-12-33.txt", when: "2026-12-05 04:12:33", version: "v1", summary: "Access violation in X", code: "", fix: "" };
     const rows = settingsRows(view({ crashes: [crash] }), 6);
     expect(rows[2]).toMatchObject({ id: CRASH + crash.file, kind: "action", label: "2026-12-05 04:12:33", enabled: true });
+    expect(rows[2].hint).toBe("Access violation in X. v1. Enter opens the report.");
+    // A report with an error code shows it beside the time, and what to try first.
+    const coded = { ...crash, summary: "The 60 FPS smoother read memory that wasn't there, while loading the main menu.", code: "60FPS-READ", fix: "Set Display > FRAME RATE back to 30, then play again." };
+    const codedRows = settingsRows(view({ crashes: [coded] }), 6);
+    expect(codedRows[2].label).toBe("2026-12-05 04:12:33  60FPS-READ");
+    expect(codedRows[2].hint).toBe(
+      "The 60 FPS smoother read memory that wasn't there, while loading the main menu. Set Display > FRAME RATE back to 30, then play again. v1. Enter opens the report.",
+    );
     expect(rows[2].hint).toContain("Access violation in X");
     expect(stepTab(settings(), 5, 1)).toBe(6);
     expect(stepTab(settings(), 6, 1)).toBe(0);

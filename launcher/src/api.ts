@@ -29,6 +29,8 @@ export interface Settings {
   texfilter: boolean;
   /** 0 off, 1 the PS1's, 2 fine (on the screen's own pixels) */
   dither: number;
+  /** How far the level keeps its sharp textures: 0 the PlayStation's, 1 twice, 2 four times as far. */
+  texture_distance: number;
   /** each 3D point where the 3D puts it, not rounded to a whole PS1 pixel (no vertex wobble) */
   precise_vertices: boolean;
   /** textures laid on in perspective, not flat on the screen (no texture warping) */
@@ -140,6 +142,10 @@ export interface Crash {
   version: string;
   /** what went wrong and where, in one line */
   summary: string;
+  /** the error code to quote ("60FPS-READ", "NO-DISC"); "" in a report from before 2026-12-05 */
+  code: string;
+  /** what to try; "" as code */
+  fix: string;
 }
 
 export interface View {

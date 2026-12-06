@@ -22,6 +22,7 @@ brightness = 0        ; -2 .. 2
 texture_filter = 0    ; bilinear filtering in 3D
 precise_vertices = 1  ; 1 = no vertex wobble (3D points not rounded to whole pixels); 0 = PS1 wobble
 perspective_textures = 1 ; 1 = no texture warping (textures laid on in perspective); 0 = PS1 warping
+texture_distance = ps1 ; ps1 | 2x | 4x: how far away the track keeps its sharp textures before it changes to blurrier ones (one player)
 fill_slits = 1        ; 1 = thin slits of sky between two track pieces (holes in the levels, the PS1 shows them too) closed above the PS1's resolution; 0 = shown
 hd_skins = 0          ; 1 = a worn skin's model_hd.glb (high-poly mesh, full-size textures) is drawn in its place
 integer_scale = 0     ; same-height scanlines, only where they fill the window exactly (never zooms or cuts)
@@ -60,3 +61,20 @@ Bluetooth or the dongle) and the Steam Deck over HID, and every other pad throug
 those know gets a standard layout (`other`); a `gamecontrollerdb.txt` (SDL's format) in the folder the game
 starts in or beside the exe maps one by hand. With Steam open, Steam Input owns the Steam Controller and gives
 the game its own virtual pad, which works the same.
+
+## Error codes
+
+When the game can't start or crashes, the launcher says what happened, what to try, and an error code to quote.
+
+| Code | What happened |
+|---|---|
+| `NO-FOLDER` (exit 20) | The game couldn't find or open its own folder. |
+| `NO-DISC` (exit 21) | The files it needs from your disc are missing or unreadable: choose the disc again. |
+| `NO-WINDOW` (exit 22) | No window or no OpenGL 3.3: update the graphics driver. |
+| `BAD-OPTION` (exit 23) | A command-line option it couldn't use. |
+| `<WHAT>-<HOW>` | A crash, from the game's own report: what crashed (`60FPS`, `WOBBLE`, `HDTEXT`, `MODS`, `SKINS`, `HUD`, `EXTRAS`, `AUDIO`, `INPUT`, `DISC`, `MOVIE`, `SAVE`, `SETTINGS`, `RENDER`, `STATE`, `PC`, `DRIVER`, `SDL`, `WINDOWS`, `GAME` for the game's own code), then how (`READ`, `WRITE`, `RUN`, `MEMORY`, `STACK`, `DIV0`, `ABORT`, `CRT`, `CPU`, `DISK`, `ERROR`). |
+| `CRASH-...`, `EXIT-...` | A crash the game could not report itself (the launcher's words for Windows' exit code). |
+
+Each crash report (`crashes\crash-<date>_<time>.txt`, Settings > Crashes) opens with the code, what happened and
+what to try, then the technical details: the exception, the function it was in, the calls that led there, the
+level, the settings and the log's last lines.

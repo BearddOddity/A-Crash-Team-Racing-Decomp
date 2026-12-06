@@ -72,6 +72,10 @@ struct NativeConfig
 	// warping). Both off by default: only how the frame looks changes, never what the game does.
 	int preciseVertices;
 	int perspectiveTextures;
+	// How far away the level keeps its sharp textures (beard 2026-12-05 "texture render distance"): the PS1's
+	// distances, or twice or four times as far before it changes to its far pieces and blurrier textures (one
+	// player; game/MAIN/MainFrame_RenderFrame.c). More polygons, more sharp texture. The PS1's by default.
+	int textureDistance; // NATIVE_TEXTURE_DISTANCE_*
 	// Thin slits of sky between two track pieces closed at more pixels than the PS1's (platform/native_renderer.c's
 	// NativeRenderer_FillSlits): holes in the levels themselves, which the PS1 shows too (beard 2026-12-02: on in
 	// HD). 0 shows them as the disc does.
@@ -171,6 +175,13 @@ enum
 	NATIVE_DITHER_OFF,
 	NATIVE_DITHER_PS1,  // the PlayStation's 4x4 pattern, one step per PS1 pixel
 	NATIVE_DITHER_FINE, // the same pattern on the screen's own pixels
+};
+
+enum
+{
+	NATIVE_TEXTURE_DISTANCE_PS1, // the PlayStation's
+	NATIVE_TEXTURE_DISTANCE_2X,  // twice as far
+	NATIVE_TEXTURE_DISTANCE_4X,  // four times as far
 };
 
 enum

@@ -5,6 +5,8 @@
 // settings file: what went wrong, the function it was in and the calls that led there (by name), the game's state
 // (level, mode, frame), the settings and the log's last lines; on Windows a .dmp minidump beside it, and one line per
 // crash in crashes/crashes.txt, the list the CTR Launcher's Crashes tab reads. The newest 30 reports are kept.
+// Each report opens with an error code to quote (60FPS-READ: what crashed, then how), what happened and what to try,
+// in words a player reads (native_crash_words.c); crashes.txt carries them too.
 
 // First thing in main: catches a crash from then on. `argc`/`argv` name the settings file (--config).
 void NativeCrash_Install(int argc, char **argv);

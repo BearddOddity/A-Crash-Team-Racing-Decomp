@@ -68,6 +68,7 @@ On Linux, or to build without the launcher, see [Build it yourself](#build-it-yo
 - **Widescreen**: true 16:9 3D view and a 16:9 HUD
 - **60 fps pictures**: a frame between each two of the game's own. Race, racer and game speed never change
 - **No vertex wobble and no texture warping**
+- Texture distance up to 4x: sharp textures further down the track
 - FSR 1 upscaling, FXAA, dither control
 - CRT looks: scanlines, curved, and a Tube TV with its border
 - Track seams and slits filled above the PS1's resolution
@@ -83,7 +84,7 @@ On Linux, or to build without the launcher, see [Build it yourself](#build-it-yo
 - Extras: skip the intro, unlock everything, and cheats on their own tab
 - Mods and character skins from a `mods` folder, never over the original
 - Keyboard, mouse and every common pad, rebindable, no Steam needed
-- Crash log tracker in the launcher
+- Crash log tracker in the launcher, with plain error codes
 
 </td>
 </tr>
@@ -158,7 +159,7 @@ Put your disc at `assets/ctr-u.bin` beside the build. Everything else is in
 | [BUILDING.md](docs/BUILDING.md) | Toolchains, presets, clean builds, the architecture |
 | [RUNNING.md](docs/RUNNING.md) | The disc image, and extracted files for development and modding |
 | [LAUNCHER.md](docs/LAUNCHER.md) | The launcher, its package, its compiler, updates and WebView2 |
-| [SETTINGS.md](docs/SETTINGS.md) | Every `ctr_native.ini` key, environment variable and command-line flag |
+| [SETTINGS.md](docs/SETTINGS.md) | Every `ctr_native.ini` key, environment variable and command-line flag, and the error codes |
 | [REPLAYS.md](docs/REPLAYS.md) | Bug report folders and replays |
 | [REGRESSION.md](docs/REGRESSION.md) | The checks every change runs |
 | [MEMORY_MODEL.md](docs/MEMORY_MODEL.md), [LAYERS.md](docs/LAYERS.md), [OVERLAYS.md](docs/OVERLAYS.md), [DATA_SECTIONS.md](docs/DATA_SECTIONS.md) | How the PS1's memory, overlays and data map onto a PC |

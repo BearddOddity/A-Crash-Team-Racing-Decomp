@@ -9,6 +9,8 @@ pub const SHARPNESS: [&str; 3] = ["low", "medium", "high"];
 pub const ANTIALIASING: [&str; 2] = ["off", "fxaa"];
 pub const CRT: [&str; 4] = ["off", "scanlines", "curved", "true"];
 pub const DITHER: [&str; 3] = ["off", "ps1", "fine"];
+/// How far the level keeps its sharp textures, [graphics] texture_distance: the PS1's, twice, four times.
+pub const TEXTURE_DISTANCE: [&str; 3] = ["ps1", "2x", "4x"];
 
 /// The PlayStation buttons a binding names, in the game's order (g_nativeConfigBindNames): [input] key_<b>, pad_<b>.
 pub const BINDS: [&str; 16] =
@@ -90,6 +92,8 @@ pub struct Settings {
     pub brightness: i32,
     pub texfilter: bool,
     pub dither: usize,
+    /// How far the level keeps its sharp textures: 0 the PS1's distances, 1 twice, 2 four times as far.
+    pub texture_distance: usize,
     /// The 3D's points where the 3D puts them, not rounded to whole pixels (no vertex wobble).
     pub precise_vertices: bool,
     /// Textures laid on in perspective (no texture warping).
@@ -324,6 +328,7 @@ impl Settings {
             brightness: ini.get_int("graphics", "brightness", 0) as i32,
             texfilter: ini.get_bool("graphics", "texture_filter", false),
             dither: choice(ini, "graphics", "dither", &DITHER, 1),
+            texture_distance: choice(ini, "graphics", "texture_distance", &TEXTURE_DISTANCE, 0),
             precise_vertices: ini.get_bool("graphics", "precise_vertices", true),
             perspective_textures: ini.get_bool("graphics", "perspective_textures", true),
             hd_skins: ini.get_bool("graphics", "hd_skins", false),
@@ -422,6 +427,9 @@ impl Settings {
         if self.dither >= DITHER.len() {
             self.dither = 1;
         }
+        if self.texture_distance >= TEXTURE_DISTANCE.len() {
+            self.texture_distance = 0;
+        }
         if !(-2..=2).contains(&self.brightness) {
             self.brightness = 0;
         }
@@ -494,6 +502,7 @@ impl Settings {
         ini.set("graphics", "brightness", &self.brightness.to_string());
         ini.set("graphics", "texture_filter", b(self.texfilter));
         ini.set("graphics", "dither", DITHER[self.dither]);
+        ini.set("graphics", "texture_distance", TEXTURE_DISTANCE[self.texture_distance]);
         ini.set("graphics", "precise_vertices", b(self.precise_vertices));
         ini.set("graphics", "perspective_textures", b(self.perspective_textures));
         ini.set("graphics", "hd_skins", b(self.hd_skins));
@@ -566,8 +575,11 @@ mod tests {
         s.show_cheats = true;
         s.cheat_one_lap = true;
         assert!(s.precise_vertices && s.perspective_textures && !s.hd_skins);
+        assert_eq!(out.get("graphics", "texture_distance").as_deref(), Some("ps1"));
         s.precise_vertices = false;
+        s.texture_distance = 2;
         s.save(&mut out);
+        assert_eq!(out.get("graphics", "texture_distance").as_deref(), Some("4x"));
         assert_eq!(out.get("extras", "skip_intro").as_deref(), Some("1"));
         assert_eq!(out.get("graphics", "precise_vertices").as_deref(), Some("0"));
         assert_eq!(out.get("graphics", "perspective_textures").as_deref(), Some("1"));

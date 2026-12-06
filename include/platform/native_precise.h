@@ -43,14 +43,18 @@ u32 NativeGte_PreciseOverflow(void);
 void NativeGte_PreciseFrameEnd(void);
 
 // Closing the track's cracks at more pixels than the PS1's (platform/native_gpu.c): a polygon's outline pushed out
-// by d (PS1 pixels) along each edge's outward normal, each corner where its two pushed edges meet (no further out
-// than 2 d at a corner sharper than 60 degrees: further, a hill's peak or a crate's corner against the sky grew a
-// spike, beard 2026-12-02; a sliver under 4 d across, the road at the horizon, goes out to 4 d, its sharp ends
-// pointing along the road under its neighbours, or a thin line of the verge showed between them). Grown that way the polygon covers all of itself and d beyond every edge, so two
-// polygons sharing an edge overlap however it slants. Corners come in order around the outline: a quad as
+// by d (PS1 pixels) along each edge's outward normal, each corner where its two pushed edges meet, but no further
+// out than a right angle's corner goes (d times the square root of 2): further, a hill's peak, a crate's corner or a
+// claw against the sky grew a spike that flickered as the camera moved (beard 2026-12-02, and 2026-12-05 in Roo's
+// Tubes, where 2 d still showed). A sliver under 4 d across, the road at the horizon, goes out to 2.5 d, its sharp
+// ends pointing along the road under its neighbours, or a thin line of the verge showed between them (4 d before:
+// a claw's edge seen side on is such a sliver, and its needles were the longest). Grown that way the polygon covers
+// all of itself and d beyond every edge, so two polygons sharing an edge overlap however it slants. Corners come in order around the outline: a quad as
 // MakeVertexQuad lays it out (the PS1's 0, 1, 3, 2), not in the PS1's own order. Two corners on one spot (a quad
 // drawn as a triangle) move together. With no area to speak of (a sliver on one line) each corner moves d along
 // x and y away from the middle.
+#define NATIVE_PRECISE_CORNER_CAP 1.4143f // a right angle's corner (sqrt 2), and no further
+#define NATIVE_PRECISE_SLIVER_CAP 2.5f
 static inline void NativePrecise_Grow(float *x, float *y, int count, float d)
 {
 	float ox[4], oy[4], mx[4], my[4];
@@ -109,7 +113,7 @@ static inline void NativePrecise_Grow(float *x, float *y, int count, float d)
 			longest = fmaxf(longest, (ex * ex) + (ey * ey));
 		}
 		// Twice the area over the longest edge: about how far across the polygon is (a triangle's height).
-		cap = (fabsf(area) < 4.0f * d * sqrtf(longest)) ? 4.0f * d : 2.0f * d;
+		cap = (fabsf(area) < 4.0f * d * sqrtf(longest)) ? NATIVE_PRECISE_SLIVER_CAP * d : NATIVE_PRECISE_CORNER_CAP * d;
 		for (int j = 0; j < n; j++)
 		{
 			const int prev = (j + n - 1) % n, next = (j + 1) % n;

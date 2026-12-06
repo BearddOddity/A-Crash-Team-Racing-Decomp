@@ -66,6 +66,13 @@ const DITHER_HINT = [
   "The PlayStation's own dither pattern, the size of its pixels.",
   "The same pattern on your screen's own pixels: barely visible at high resolutions.",
 ];
+/** TEXTURE DISTANCE: how far away the track keeps its sharp textures ([graphics] texture_distance). */
+export const TEXTURE_DISTANCE = ["PS1", "2X", "4X"];
+const TEXTURE_DISTANCE_HINT = [
+  "The PlayStation's: further away the track changes to blurrier textures and simpler pieces, as it did in 1999.",
+  "The track keeps its sharp textures twice as far away before it changes to the blurrier ones.",
+  "The track keeps its sharp textures four times as far away: sharp almost as far as you can see. The most polygons.",
+];
 export const BRIGHTNESS = ["DARKER", "DARK", "NORMAL", "BRIGHT", "BRIGHTER"];
 export const MAX_RENDER_SCALE = 8;
 /** WIDESCREEN is ON (true widescreen, the HUD keeping its shape) or OFF (4:3) (beard 2026-12-05: stretched and the
@@ -281,6 +288,14 @@ export function settingsRows(v: View, tab: number): Row[] {
       toggle("texfilter", "TEXTURE FILTER", s, "Smooths the 3D textures (the PlayStation drew them unfiltered)."),
       { id: "dither", kind: "choice", label: "DITHERING", value: DITHER[s.dither], enabled: true, hint: DITHER_HINT[s.dither] },
       {
+        id: "texture_distance",
+        kind: "choice",
+        label: "TEXTURE DISTANCE",
+        value: TEXTURE_DISTANCE[s.texture_distance] ?? TEXTURE_DISTANCE[0],
+        enabled: true,
+        hint: TEXTURE_DISTANCE_HINT[s.texture_distance] ?? TEXTURE_DISTANCE_HINT[0],
+      },
+      {
         id: "wobble",
         kind: "toggle",
         label: "PS1 WOBBLE EFFECT",
@@ -369,7 +384,13 @@ export function settingsRows(v: View, tab: number): Row[] {
     if (v.crashes.length === 0)
       rows.push({ id: "nocrashes", kind: "action", label: "NO CRASHES YET", enabled: false, hint: "" });
     for (const c of v.crashes)
-      rows.push({ id: CRASH + c.file, kind: "action", label: c.when.toUpperCase(), enabled: true, hint: `${c.summary}. ${c.version}. Enter opens the report.` });
+      rows.push({
+        id: CRASH + c.file,
+        kind: "action",
+        label: c.code ? `${c.when}  ${c.code}`.toUpperCase() : c.when.toUpperCase(),
+        enabled: true,
+        hint: `${c.summary.replace(/\.$/, "")}. ${c.fix ? c.fix + " " : ""}${c.version}. Enter opens the report.`,
+      });
   } else if (tab === 2) {
     rows.push(
       toggle("keyboard", "KEYBOARD & MOUSE", s, "Arrows steer · C gas · X brake · V item · Shift hop · Enter start · Space select, unless you bind them otherwise below."),
@@ -448,6 +469,9 @@ export function change(s: Settings, id: string, dir: 1 | -1, list: Resolution[],
       break;
     case "dither":
       n.dither = wrap(s.dither + dir, DITHER.length);
+      break;
+    case "texture_distance":
+      n.texture_distance = wrap(s.texture_distance + dir, TEXTURE_DISTANCE.length);
       break;
     case "frame_rate":
       n.frame_rate = s.frame_rate >= 60 ? 30 : 60;

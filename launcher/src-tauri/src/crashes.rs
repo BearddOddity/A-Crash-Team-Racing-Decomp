@@ -26,20 +26,26 @@ pub struct Crash {
     pub version: String,
     /// What went wrong and where, in one line.
     pub summary: String,
+    /// The error code to quote ("60FPS-READ", "NO-DISC"); empty in a report of a game from before 2026-12-05.
+    pub code: String,
+    /// What to try; empty as `code`.
+    pub fix: String,
 }
 
 pub fn dir(data_root: &Path) -> PathBuf {
     data_root.join("crashes")
 }
 
-/// One line of crashes.txt: when, version, summary, file, tab-separated.
+/// One line of crashes.txt: when, version, summary, file, then the error code and what to try (both since
+/// 2026-12-05), tab-separated.
 fn parse(line: &str) -> Option<Crash> {
     let mut f = line.trim_end_matches(['\r', '\n']).split('\t');
     let (when, version, summary, file) = (f.next()?, f.next()?, f.next()?, f.next()?);
     if file.contains(['/', '\\']) || !file.starts_with("crash-") {
         return None;
     }
-    Some(Crash { file: file.into(), when: when.into(), version: version.into(), summary: summary.into() })
+    let (code, fix) = (f.next().unwrap_or(""), f.next().unwrap_or(""));
+    Some(Crash { file: file.into(), when: when.into(), version: version.into(), summary: summary.into(), code: code.into(), fix: fix.into() })
 }
 
 /// The crashes whose report is still there (the game removes the oldest), newest first.
@@ -109,35 +115,149 @@ pub fn exit_text(code: i32) -> String {
     }
 }
 
+/// What the game's ending with `code` after `ran_secs` means, in words a player reads.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExitWords {
+    /// The error code to quote: "NO-DISC", "CRASH-MEMORY".
+    pub code: String,
+    /// What happened, as a sentence.
+    pub what: String,
+    /// What to try, as a sentence.
+    pub fix: String,
+    /// The game never got going (no folder, no disc, no window): not a crash.
+    pub start: bool,
+}
+
+const SEND: &str = "If it keeps happening, send the newest report under Settings > Crashes along.";
+
+/// The words for an exit code: the game's own when it can't start (include/platform/native_exit.h: keep the two
+/// the same), Windows' for a crash the game could not report itself.
+pub fn exit_words(code: i32, ran_secs: u64) -> ExitWords {
+    let w = |c: &str, what: &str, fix: &str, start: bool| ExitWords { code: c.into(), what: what.into(), fix: fix.into(), start };
+    match code {
+        -1 => {
+            return w("KILLED", "The game was ended from outside it (Task Manager, or another program).", "Press Play to start it again.", false)
+        }
+        // Older builds ended every failed start with 1; Task Manager's End task ends a game with 1 too.
+        1 if ran_secs < 15 => {
+            let fix = "Show log has what it said. If it names missing files, choose your disc again with CHOOSE DISC.";
+            return w("START-FAILED", "The game stopped as it started.", fix, true);
+        }
+        1 => {
+            let what = "The game was ended with exit code 1 (Task Manager's End task does that).";
+            return w("ENDED", what, "Press Play to start it again. Show log has what it said.", false);
+        }
+        _ => {}
+    }
+    match code as u32 {
+        20 => w(
+            "NO-FOLDER",
+            "The game couldn't find or open its own folder.",
+            "Unpack the launcher's zip again into a folder you can write to, then press Play.",
+            true,
+        ),
+        21 => w(
+            "NO-DISC",
+            "The game couldn't read the files it needs from your disc.",
+            "Choose your disc again with CHOOSE DISC (the whole .cue and .bin, or the .iso), then press Play.",
+            true,
+        ),
+        22 => w(
+            "NO-WINDOW",
+            "The game couldn't open its window: it needs OpenGL 3.3 from your graphics driver.",
+            "Update your graphics driver, then press Play again. Show log says which step failed.",
+            true,
+        ),
+        23 => w("BAD-OPTION", "The game was started with an option it couldn't use.", "Show log names the option.", true),
+        3 | 0xE0000CA1 | 0xC0000409 => w("CRASH-ABORT", "The game stopped itself when it found something wrong.", SEND, false),
+        0xC0000005 => w("CRASH-MEMORY", "The game crashed: it used memory that wasn't there.", SEND, false),
+        0xC00000FD => w("CRASH-STACK", "The game crashed: it ran out of stack.", SEND, false),
+        0xC0000094 | 0xC000008E => w("CRASH-DIV0", "The game crashed: it divided by zero.", SEND, false),
+        0xC000001D | 0xC0000096 => w("CRASH-CPU", "The game crashed: your processor met an instruction it doesn't run.", SEND, false),
+        0xC0000006 => {
+            w("CRASH-DISK", "The game crashed: part of it could not be read from the drive.", "Check the drive the game is on, then press Play again.", false)
+        }
+        0xC0000017 => w("NO-MEMORY", "Windows ran out of memory for the game.", "Close other programs, then press Play again.", true),
+        0xC0000135 => w(
+            "NO-DLL",
+            "Windows couldn't start the game: a DLL it needs is missing.",
+            "Press REBUILD FROM SCRATCH, or unpack the launcher's zip again.",
+            true,
+        ),
+        0xC0000142 => {
+            w("DLL-FAILED", "Windows couldn't start the game: a DLL it needs failed to start.", "Restart the PC, then press Play again.", true)
+        }
+        0xC000013A => w("CLOSED", "The game was closed from its console window (or with Ctrl+C).", "Press Play to start it again.", false),
+        _ => ExitWords {
+            code: format!("EXIT-{}", if code < 0 || code as u32 > 0xFFFF { format!("{:08X}", code as u32) } else { code.to_string() }),
+            what: format!("The game stopped with {}.", exit_text(code)),
+            fix: "Show log has what it said.".into(),
+            start: false,
+        },
+    }
+}
+
+/// The launcher's status and detail lines once the game ended with `code` after `ran_secs`, with the report it
+/// left: the game's own (`game_wrote`), or the launcher's (`record_exit`).
+pub fn after_exit(code: i32, ran_secs: u64, crash: Option<&Crash>, game_wrote: bool) -> (String, String) {
+    let words = exit_words(code, ran_secs);
+    let full = "Settings > Crashes has the full report.";
+    match crash {
+        // The game's own report (2026-12-05 on): its own words.
+        Some(c) if game_wrote && !c.code.is_empty() => (format!("The game crashed: {}", c.code), format!("{} {} {full}", c.summary, c.fix)),
+        // A report of a game from before then: what it said, and the exit code's words.
+        Some(c) if game_wrote => {
+            (format!("The game crashed: {}", words.code), format!("{}. {} {full}", c.summary.trim_end_matches('.'), words.fix))
+        }
+        _ => {
+            let head = if words.start {
+                "The game couldn't start"
+            } else if matches!(words.code.as_str(), "CLOSED" | "KILLED" | "ENDED") {
+                "The game was closed"
+            } else {
+                "The game crashed"
+            };
+            let tail = if crash.is_some() { format!(" {full}") } else { String::new() };
+            (format!("{head}: {}", words.code), format!("{} {}{tail}", words.what, words.fix))
+        }
+    }
+}
+
 /// A report of the launcher's own when the game ended with `code` and wrote none.
 pub fn record_exit(dir: &Path, code: i32, ran_secs: u64, game_log: &Path, now: (String, String)) -> Option<Crash> {
     let (when, stamp) = now;
     fs::create_dir_all(dir).ok()?;
     let log = fs::read(game_log).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-    let version = log
+    let game = log
         .lines()
         .find_map(|l| l.strip_prefix("[CTR Native] Version: "))
         .unwrap_or("unknown")
         .trim()
         .to_string();
-    let summary = format!("The game stopped with {} after {ran_secs} s and left no report of its own", exit_text(code));
+    // Marked as the launcher's, so a later look tells it from the game's own.
+    let version = format!("{game} (launcher's report)");
+    let words = exit_words(code, ran_secs);
     let file = format!("crash-{stamp}.txt");
     let body = format!(
-        "CTR Native crash report (written by the launcher)\nsummary: {summary}\nwhen: {when}\nversion: {version}\n\
-         what: {}\nwhere: unknown: the game wrote no report (killed, or it stopped before it could)\n\
-         \n---- the game's console output (logs\\game.log) ----\n{}\n",
+        "CTR Native crash report (written by the launcher: the game wrote none)\nerror code: {}\nwhat happened: {}\nwhat to try: {}\n\n\
+         when: {when}\nversion: {game}\nwhat: {} after {ran_secs} s\nwhere: unknown: the game wrote no report (it could not start, was \
+         ended, or stopped before it could)\n\n---- the game's console output (logs\\game.log) ----\n{}\n",
+        words.code,
+        words.what,
+        words.fix,
         exit_text(code),
         tail(&log, 32 * 1024)
     );
     fs::write(dir.join(&file), body).ok()?;
-    let crash = Crash { file, when, version, summary };
+    let crash = Crash { file, when, version, summary: words.what, code: words.code, fix: words.fix };
     append_index(dir, &crash);
     Some(crash)
 }
 
 fn append_index(dir: &Path, c: &Crash) {
     let path = dir.join("crashes.txt");
-    let line = format!("{}\t{}\t{}\t{}\n", c.when, c.version, c.summary.replace(['\t', '\n'], " "), c.file);
+    let clean = |t: &str| t.replace(['\t', '\n'], " ");
+    let line = format!("{}\t{}\t{}\t{}\t{}\t{}\n", c.when, clean(&c.version), clean(&c.summary), c.file, clean(&c.code), clean(&c.fix));
     if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&path) {
         let _ = f.write_all(line.as_bytes());
     }
@@ -214,6 +334,7 @@ mod tests {
         let l = list(&d);
         assert_eq!(l.iter().map(|c| c.file.as_str()).collect::<Vec<_>>(), ["crash-2026-12-02_02-00-00.txt", "crash-2026-12-01_01-00-00.txt"]);
         assert_eq!(l[0].summary, "access violation in B, level 2");
+        assert_eq!(l[0].code, "");
         assert!(report_path(&d, "..\\x.txt").is_none());
         assert!(report_path(&d, "crash-2026-12-01_01-00-00.txt").is_some());
         let _ = fs::remove_dir_all(&d);
@@ -225,13 +346,69 @@ mod tests {
         let log = d.join("game.log");
         fs::write(&log, "[CTR Native] Starting...\n[CTR Native] Version: 0.1.0 (abc)\nlast words\n").unwrap();
         let c = record_exit(&d.join("crashes"), 0xC0000005u32 as i32, 66, &log, ("2026-12-05 04:12:33".into(), "2026-12-05_04-12-33".into())).unwrap();
-        assert_eq!(c.version, "0.1.0 (abc)");
-        assert!(c.summary.contains("0xC0000005 (access violation)"));
+        assert_eq!(c.version, "0.1.0 (abc) (launcher's report)");
+        assert_eq!(c.code, "CRASH-MEMORY");
+        assert!(c.summary.contains("memory that wasn't there"));
         let l = list(&d.join("crashes"));
         assert_eq!(l, vec![c.clone()]);
         let body = fs::read_to_string(d.join("crashes").join(&c.file)).unwrap();
         assert!(body.contains("last words"));
+        assert!(body.contains("error code: CRASH-MEMORY"));
+        assert!(body.contains("exit code 0xC0000005 (access violation) after 66 s"));
+        let (status, detail) = after_exit(0xC0000005u32 as i32, 66, Some(&c), false);
+        assert_eq!(status, "The game crashed: CRASH-MEMORY");
+        assert!(detail.ends_with("Settings > Crashes has the full report."));
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn reads_the_games_error_code_and_advice() {
+        let d = temp("words");
+        fs::write(
+            d.join("crashes.txt"),
+            "2026-12-05 13:18:49\t0.1.0 (02a456c)\tThe 60 FPS smoother read memory that wasn't there, while loading the main menu.\t\
+             crash-2026-12-05_13-18-49.txt\t60FPS-READ\tSet Display > FRAME RATE back to 30, then play again.\n",
+        )
+        .unwrap();
+        fs::write(d.join("crash-2026-12-05_13-18-49.txt"), "x").unwrap();
+        let l = list(&d);
+        assert_eq!(l.len(), 1);
+        assert_eq!(l[0].code, "60FPS-READ");
+        let (status, detail) = after_exit(0xC0000005u32 as i32, 9, Some(&l[0]), true);
+        assert_eq!(status, "The game crashed: 60FPS-READ");
+        assert_eq!(
+            detail,
+            "The 60 FPS smoother read memory that wasn't there, while loading the main menu. Set Display > FRAME RATE back to 30, then play again. \
+             Settings > Crashes has the full report."
+        );
+        // A game from before then: its summary, the exit code's words.
+        let old = Crash {
+            file: "crash-x.txt".into(),
+            when: "w".into(),
+            version: "0.1.0 (a)".into(),
+            summary: "access violation in X, level 3".into(),
+            code: "".into(),
+            fix: "".into(),
+        };
+        let (status, detail) = after_exit(0xC0000005u32 as i32, 9, Some(&old), true);
+        assert_eq!(status, "The game crashed: CRASH-MEMORY");
+        assert!(detail.starts_with("access violation in X, level 3. If it keeps happening"));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_start_that_failed_says_why() {
+        let (status, detail) = after_exit(21, 2, None, false);
+        assert_eq!(status, "The game couldn't start: NO-DISC");
+        assert!(detail.contains("CHOOSE DISC"));
+        assert_eq!(after_exit(22, 1, None, false).0, "The game couldn't start: NO-WINDOW");
+        assert_eq!(after_exit(20, 1, None, false).0, "The game couldn't start: NO-FOLDER");
+        assert_eq!(after_exit(1, 3, None, false).0, "The game couldn't start: START-FAILED");
+        assert_eq!(after_exit(1, 300, None, false).0, "The game was closed: ENDED");
+        assert_eq!(after_exit(0xC000013Au32 as i32, 300, None, false).0, "The game was closed: CLOSED");
+        assert_eq!(exit_words(0xC00000FDu32 as i32, 5).code, "CRASH-STACK");
+        assert_eq!(exit_words(77, 5).code, "EXIT-77");
+        assert_eq!(exit_words(0xC0001234u32 as i32, 5).code, "EXIT-C0001234");
     }
 
     #[test]

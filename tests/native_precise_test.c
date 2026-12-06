@@ -291,7 +291,8 @@ int main(void)
 		}
 		EXPECT(gy[0] < 0.0f && gy[1] < 0.0f);
 	}
-	// Two triangles sharing a slanted edge both cover a strip past it, so they overlap all along it.
+	// Two triangles sharing a slanted edge both cover a strip past it, so they overlap all along it: 0.2 past it
+	// all along, though a's corner at (10, 3) is sharp (37 degrees) and goes out only as far as a right angle's.
 	{
 		float ax[3] = {0, 10, 2}, ay[3] = {0, 3, -8};  // below the edge (0,0)-(10,3)
 		float bx[3] = {10, 0, 3}, by[3] = {3, 0, 9};   // above it
@@ -300,7 +301,8 @@ int main(void)
 		for (int k = 0; k <= 10; k++)
 		{
 			const float t = (float)k / 10.0f, ex = 10.0f * t, ey = 3.0f * t;
-			const float nx = -3.0f / 10.44f * 0.3f, ny = 10.0f / 10.44f * 0.3f; // 0.3 toward the upper side
+			const float past = 0.2f;
+			const float nx = -3.0f / 10.44f * past, ny = 10.0f / 10.44f * past; // toward the upper side
 			EXPECT(Inside(ax, ay, 0, 1, 2, ex + nx, ey + ny));
 			EXPECT(Inside(bx, by, 0, 1, 2, ex - nx, ey - ny));
 		}
@@ -317,17 +319,24 @@ int main(void)
 			EXPECT(Inside(ax, ay, 0, 1, 2, ex, ey) && Inside(bx, by, 0, 1, 2, ex, ey));
 		}
 	}
-	// A sharp corner (20 degrees, a hill's peak against the sky) moves no further than 2 d, not out to a spike.
+	// A sharp corner (20 degrees, a hill's peak or a claw against the sky) moves no further than a right angle's
+	// corner does (d times the square root of 2), not out to a spike.
 	{
 		float gx[3] = {0, 100, 100}, gy[3] = {0, -18.2f, 18.2f};
 		NativePrecise_Grow(gx, gy, 3, 0.5f);
-		EXPECT(gx[0] < 0.0f && sqrtf((gx[0] * gx[0]) + (gy[0] * gy[0])) <= 1.0f + 0.001f);
+		EXPECT(gx[0] < -0.69f && sqrtf((gx[0] * gx[0]) + (gy[0] * gy[0])) <= 0.5f * 1.4143f + 0.001f);
 	}
-	// A sliver (1 across, the road at the horizon) still goes out to 4 d at its sharp ends.
+	// A 70 degree corner the same: its meeting point (0.87 out) is past the right angle's.
+	{
+		float gx[3] = {0, 100, 100}, gy[3] = {0, -70.0f, 70.0f};
+		NativePrecise_Grow(gx, gy, 3, 0.5f);
+		EXPECT(sqrtf((gx[0] * gx[0]) + (gy[0] * gy[0])) <= 0.5f * 1.4143f + 0.001f);
+	}
+	// A sliver (1 across, the road at the horizon) goes out to 2.5 d at its sharp ends, no further.
 	{
 		float gx[3] = {0, 40, 40}, gy[3] = {0, -0.5f, 0.5f};
 		NativePrecise_Grow(gx, gy, 3, 0.5f);
-		EXPECT(gx[0] < -1.9f && gx[0] > -2.0f - 0.001f);
+		EXPECT(gx[0] < -1.2f && gx[0] > -1.25f - 0.001f);
 	}
 	// A quad drawn as a triangle (two corners on one spot): those two move together.
 	{
