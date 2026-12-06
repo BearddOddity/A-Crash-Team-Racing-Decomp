@@ -1,4 +1,5 @@
 #include "platform/native_crash.h"
+#include "platform/native_crash_words.h"
 #include "platform/native_log.h"
 
 #include <signal.h>
@@ -40,7 +41,8 @@ global_variable char s_crashConfig[512];
 global_variable char s_crashLast[600];
 global_variable char s_crashText[96 * 1024];
 global_variable u32 s_crashLen;
-global_variable char s_crashSummary[300];
+global_variable char s_crashSummary[320]; // what happened, in words (s_crashWords.what)
+global_variable struct NativeCrashWords s_crashWords;
 global_variable char s_crashWhen[32];
 global_variable char s_crashStamp[32];
 global_variable time_t s_crashStarted;
@@ -108,10 +110,24 @@ internal void NativeCrash_Clock(void)
 internal void NativeCrash_GameState(void)
 {
 	const struct GameTracker *gGT = &sdata_static.gameTracker;
-	NativeCrash_Put("level: %d (%.*s), previous %d\n", gGT->levelID, (int)sizeof(gGT->levelName), gGT->levelName, gGT->prevLEV);
+	const char *name = NativeCrashWords_Level(gGT->levelID);
+	NativeCrash_Put("level: %d (%.*s%s%s), previous %d\n", gGT->levelID, (int)sizeof(gGT->levelName), gGT->levelName, (name != NULL) ? ", " : "",
+	                (name != NULL) ? name : "", gGT->prevLEV);
 	NativeCrash_Put("mode: %08x %08x, players %d, loading stage %d%s\n", (unsigned)gGT->gameMode1, (unsigned)gGT->gameMode2,
 	                gGT->numPlyrCurrGame, sdata_static.Loading.stage, sdata_static.load_inProgress ? ", a file loading" : "");
 	NativeCrash_Put("frame: %d, playing for %ld s\n", gGT->timer, (long)(time(NULL) - s_crashStarted));
+}
+
+// The crash in a player's words (native_crash_words.c), and the summary crashes.txt and the launcher show.
+internal void NativeCrash_Words(enum NativeCrashKind kind, const char *place)
+{
+	const struct GameTracker *gGT = &sdata_static.gameTracker;
+	struct NativeCrashWhen when;
+	when.levelID = gGT->levelID;
+	when.loading = (sdata_static.Loading.stage != LOAD_IDLE) || ((gGT->gameMode1 & LOADING) != 0);
+	when.smoothPass = g_nativeSmoothPass;
+	NativeCrashWords_Make(&s_crashWords, kind, place, &when);
+	snprintf(s_crashSummary, sizeof(s_crashSummary), "%s", s_crashWords.what);
 }
 
 internal void NativeCrash_FileTail(const char *title, const char *path, u32 maxBytes)
@@ -275,8 +291,10 @@ internal void NativeCrash_Save(void)
 		s_crashLast[0] = '\0';
 		return;
 	}
-	int n = snprintf(index, sizeof(index), "%s\t%s (%s)\t%s\tcrash-%s.txt\n", s_crashWhen, CTR_NATIVE_VERSION, CTR_NATIVE_BUILD_ID,
-	                 s_crashSummary, s_crashStamp);
+	// when, version, what happened, the report, then (since 2026-12-05) the error code and what to try: a launcher that
+	// reads only the first four still reads this line.
+	int n = snprintf(index, sizeof(index), "%s\t%s (%s)\t%s\tcrash-%s.txt\t%s\t%s\n", s_crashWhen, CTR_NATIVE_VERSION, CTR_NATIVE_BUILD_ID,
+	                 s_crashSummary, s_crashStamp, s_crashWords.code, s_crashWords.fix);
 	if (n > 0)
 	{
 		char indexPath[700];
@@ -285,7 +303,8 @@ internal void NativeCrash_Save(void)
 	}
 	NativeCrash_Prune(dir, "crash-*.txt", NATIVE_CRASH_KEEP);
 	NativeCrash_Prune(dir, "crash-*.dmp", NATIVE_CRASH_KEEP_DUMPS);
-	Platform_LogError("[CTR Native] CRASH: %s\n[CTR Native] CRASH: report saved as %s\n", s_crashSummary, s_crashLast);
+	Platform_LogError("[CTR Native] CRASH %s: %s\n[CTR Native] CRASH: what to try: %s\n[CTR Native] CRASH: report saved as %s\n", s_crashWords.code,
+	                  s_crashSummary, s_crashWords.fix, s_crashLast);
 	Platform_LogFlush();
 }
 
@@ -293,7 +312,9 @@ internal void NativeCrash_Head(const char *what, const char *where)
 {
 	s_crashLen = 0;
 	NativeCrash_Put("CTR Native crash report\n");
-	NativeCrash_Put("summary: %s\n", s_crashSummary);
+	NativeCrash_Put("error code: %s\n", s_crashWords.code);
+	NativeCrash_Put("what happened: %s\n", s_crashWords.what);
+	NativeCrash_Put("what to try: %s Send this report along if it keeps happening.\n\n", s_crashWords.fix);
 	NativeCrash_Put("when: %s\n", s_crashWhen);
 	NativeCrash_Put("version: %s (%s)\n", CTR_NATIVE_VERSION, CTR_NATIVE_BUILD_ID);
 	NativeCrash_Put("what: %s\n", what);
@@ -559,6 +580,31 @@ internal void NativeCrash_Dump(EXCEPTION_POINTERS *info, DWORD threadId)
 	}
 }
 
+internal enum NativeCrashKind NativeCrash_Kind(const EXCEPTION_RECORD *rec)
+{
+	switch (rec->ExceptionCode)
+	{
+	case EXCEPTION_ACCESS_VIOLATION:
+		if (rec->NumberParameters >= 1)
+		{
+			return (rec->ExceptionInformation[0] == 0) ? NATIVE_CRASH_KIND_READ
+			       : (rec->ExceptionInformation[0] == 8) ? NATIVE_CRASH_KIND_RUN
+			                                              : NATIVE_CRASH_KIND_WRITE;
+		}
+		return NATIVE_CRASH_KIND_MEMORY;
+	case EXCEPTION_IN_PAGE_ERROR: return NATIVE_CRASH_KIND_DISK;
+	case EXCEPTION_STACK_OVERFLOW: return NATIVE_CRASH_KIND_STACK;
+	case EXCEPTION_INT_DIVIDE_BY_ZERO:
+	case EXCEPTION_FLT_DIVIDE_BY_ZERO: return NATIVE_CRASH_KIND_DIV0;
+	case 0xC0000409:
+	case 0xE0000CA1: return NATIVE_CRASH_KIND_ABORT;
+	case 0xE0000CA2: return NATIVE_CRASH_KIND_CRT;
+	case EXCEPTION_ILLEGAL_INSTRUCTION:
+	case EXCEPTION_PRIV_INSTRUCTION: return NATIVE_CRASH_KIND_CPU;
+	default: return NATIVE_CRASH_KIND_OTHER;
+	}
+}
+
 internal void NativeCrash_Report(EXCEPTION_POINTERS *info, DWORD threadId)
 {
 	const EXCEPTION_RECORD *rec = info->ExceptionRecord;
@@ -586,7 +632,8 @@ internal void NativeCrash_Report(EXCEPTION_POINTERS *info, DWORD threadId)
 	{
 		*cut = '\0';
 	}
-	snprintf(s_crashSummary, sizeof(s_crashSummary), "%s in %s, level %d", what, fn, sdata_static.gameTracker.levelID);
+	// fn: the function's name, "exe" (no name for that spot), a DLL's file name, or "0x... (no module)": nowhere.
+	NativeCrash_Words(NativeCrash_Kind(rec), (strstr(fn, "(no module)") != NULL) ? NULL : fn);
 
 	NativeCrash_Head(what, where);
 #if defined(_M_IX86) || defined(__i386__)
@@ -755,7 +802,12 @@ internal void NativeCrash_Signal(int sig)
 	s_crashing = 1;
 	NativeCrash_Clock();
 	snprintf(what, sizeof(what), "%s (signal %d)", NativeCrash_SignalName(sig), sig);
-	snprintf(s_crashSummary, sizeof(s_crashSummary), "%s, level %d", what, sdata_static.gameTracker.levelID);
+	NativeCrash_Words((sig == SIGSEGV)   ? NATIVE_CRASH_KIND_MEMORY
+	                  : (sig == SIGFPE)  ? NATIVE_CRASH_KIND_DIV0
+	                  : (sig == SIGILL)  ? NATIVE_CRASH_KIND_CPU
+	                  : (sig == SIGABRT) ? NATIVE_CRASH_KIND_ABORT
+	                                     : NATIVE_CRASH_KIND_OTHER,
+	                  NULL);
 	NativeCrash_Head(what, "see the calls");
 #if defined(__GLIBC__)
 	{

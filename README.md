@@ -309,6 +309,23 @@ those know gets a standard layout (`other`); a `gamecontrollerdb.txt` (SDL's for
 starts in or beside the exe maps one by hand. With Steam open, Steam Input owns the Steam Controller and gives
 the game its own virtual pad, which works the same.
 
+### Error codes
+
+When the game can't start or crashes, the launcher says what happened, what to try, and an error code to quote.
+
+| Code | What happened |
+|---|---|
+| `NO-FOLDER` (exit 20) | The game couldn't find or open its own folder. |
+| `NO-DISC` (exit 21) | The files it needs from your disc are missing or unreadable: choose the disc again. |
+| `NO-WINDOW` (exit 22) | No window or no OpenGL 3.3: update the graphics driver. |
+| `BAD-OPTION` (exit 23) | A command-line option it couldn't use. |
+| `<WHAT>-<HOW>` | A crash, from the game's own report: what crashed (`60FPS`, `WOBBLE`, `HDTEXT`, `MODS`, `SKINS`, `HUD`, `EXTRAS`, `AUDIO`, `INPUT`, `DISC`, `MOVIE`, `SAVE`, `SETTINGS`, `RENDER`, `STATE`, `PC`, `DRIVER`, `SDL`, `WINDOWS`, `GAME` for the game's own code), then how (`READ`, `WRITE`, `RUN`, `MEMORY`, `STACK`, `DIV0`, `ABORT`, `CRT`, `CPU`, `DISK`, `ERROR`). |
+| `CRASH-...`, `EXIT-...` | A crash the game could not report itself (the launcher's words for Windows' exit code). |
+
+Each crash report (`crashes\crash-<date>_<time>.txt`, Settings > Crashes) opens with the code, what happened and
+what to try, then the technical details: the exception, the function it was in, the calls that led there, the
+level, the settings and the log's last lines.
+
 ### Extracted Asset Override
 
 You do not need extracted assets for normal play.

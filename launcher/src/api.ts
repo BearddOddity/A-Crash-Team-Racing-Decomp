@@ -140,6 +140,10 @@ export interface Crash {
   version: string;
   /** what went wrong and where, in one line */
   summary: string;
+  /** the error code to quote ("60FPS-READ", "NO-DISC"); "" in a report from before 2026-12-05 */
+  code: string;
+  /** what to try; "" as code */
+  fix: string;
 }
 
 export interface View {

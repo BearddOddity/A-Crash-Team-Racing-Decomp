@@ -25,6 +25,7 @@
 #include "platform/native_skins.h"
 #include "platform/native_log.h"
 #include "platform/native_crash.h"
+#include "platform/native_exit.h"
 #include "platform/native_memory.h"
 #include "platform/native_perf.h"
 #include "platform/native_frame_dump.h"
@@ -73,6 +74,7 @@
 #include "platform/native_libpad.c"
 #include "platform/native_libspu.c"
 #include "platform/native_log.c"
+#include "platform/native_crash_words.c"
 #include "platform/native_crash.c"
 #include "platform/native_memcard.c"
 #include "platform/native_memcard_adapter.c"
@@ -187,7 +189,7 @@ int main(int argc, char *argv[])
 	if (!NativeAssets_Init(sdlBasePath))
 	{
 		fprintf(stderr, "[CTR Native] Failed to initialize asset paths.\n");
-		return NativeConsole_Return(1);
+		return NativeConsole_Return(NATIVE_EXIT_NO_FOLDER);
 	}
 
 	printf("[CTR Native] Version: %s (%s)\n", CTR_NATIVE_VERSION, CTR_NATIVE_BUILD_ID);
@@ -199,18 +201,18 @@ int main(int argc, char *argv[])
 	if (chdir(NativeAssets_GetBaseDir()) != 0)
 	{
 		fprintf(stderr, "[CTR Native] Failed to enter base directory: %s\n", NativeAssets_GetBaseDir());
-		return NativeConsole_Return(1);
+		return NativeConsole_Return(NATIVE_EXIT_NO_FOLDER);
 	}
 
 	if (!NativeAssets_Validate())
 	{
-		return NativeConsole_Return(1);
+		return NativeConsole_Return(NATIVE_EXIT_NO_DISC);
 	}
 
 #if defined(CTR_INTERNAL)
 	if (NativeReplayScheduler_PrepareReportFromArgs(argc, argv) != 0)
 	{
-		return NativeConsole_Return(1);
+		return NativeConsole_Return(NATIVE_EXIT_BAD_OPTION);
 	}
 #endif
 
@@ -235,7 +237,11 @@ int main(int argc, char *argv[])
 	printf("[CTR Native] %dx%d %s%s\n", g_nativeConfig.width, g_nativeConfig.height,
 		g_nativeConfig.widescreen ? "widescreen" : "4:3", g_nativeConfig.fullscreen ? " fullscreen" : "");
 	fflush(stdout);
-	Platform_Init("Crash Team Racing", g_nativeConfig.width, g_nativeConfig.height);
+	if (!Platform_Init("Crash Team Racing", g_nativeConfig.width, g_nativeConfig.height))
+	{
+		// Its log says why (SDL, the window, OpenGL 3.3); the game can't go on without them.
+		return NativeConsole_Return(NATIVE_EXIT_NO_WINDOW);
+	}
 	NativeMods_Init();
 	NativeSkins_Init();
 	NativeFont_Init();
@@ -245,7 +251,7 @@ int main(int argc, char *argv[])
 	{
 		Platform_LogFlush();
 		Platform_Shutdown();
-		return NativeConsole_Return(1);
+		return NativeConsole_Return(NATIVE_EXIT_BAD_OPTION);
 	}
 #endif
 
@@ -258,7 +264,7 @@ int main(int argc, char *argv[])
 	{
 		Platform_LogFlush();
 		Platform_Shutdown();
-		return NativeConsole_Return(1);
+		return NativeConsole_Return(NATIVE_EXIT_BAD_OPTION);
 	}
 #else
 	(void)argc;
