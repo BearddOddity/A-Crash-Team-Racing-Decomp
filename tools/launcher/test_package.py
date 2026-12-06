@@ -1,5 +1,6 @@
 """Tests for package_windows.py: WebView2 in the package, and the check that nothing outside it is needed."""
 
+import re
 import sys
 import tempfile
 import unittest
@@ -9,8 +10,48 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import package_windows as pkg  # noqa: E402
 from test_recipe import tiny_pe  # noqa: E402
 
+ROOT = Path(__file__).resolve().parents[2]
+INCLUDE = re.compile(r'^\s*#\s*include\s+"([^"]+)"', re.M)
+
+
+def carried(rel: str) -> bool:
+    return any(rel == p or (p.endswith("/") and rel.startswith(p)) for p in pkg.SOURCE_PATHS)
+
 
 class PackageTests(unittest.TestCase):
+    def test_every_included_file_is_in_the_package(self):
+        """Play builds the game from source\\ alone: a header the game includes from outside SOURCE_PATHS (the
+        externals/stb and externals/cgltf ones were) stops the player's first build."""
+        missing = []
+        for top in ("main.c", "game", "include", "platform"):
+            path = ROOT / top
+            files = [path] if path.is_file() else [f for f in path.rglob("*") if f.suffix in (".c", ".h", ".inc")]
+            for f in files:
+                for name in INCLUDE.findall(f.read_text(encoding="utf-8", errors="replace")):
+                    # As the compiler looks: beside the including file, then the include path (CMakeLists.txt).
+                    hit = next((c for c in (f.parent / name, ROOT / "include" / name) if c.is_file()), None)
+                    if hit is None:
+                        continue  # a system header, or one the build writes
+                    rel = hit.resolve().relative_to(ROOT.resolve()).as_posix()
+                    if not carried(rel):
+                        missing.append(f"{f.relative_to(ROOT).as_posix()} includes {rel}")
+        self.assertEqual(missing, [], "add these to SOURCE_PATHS here and in launcher/src-tauri/src/merges.rs")
+
+    def test_run_files_stay_out_of_the_zip(self):
+        for made in ["assets/ctr-u.bin", "build/ctr_native.exe", "logs/game.log", "memcards/card1.mcd",
+                     "mods/a/b.bin", "fonts/hd/x.ttf", "debug/perf/summary.txt", "crashes/crashes.txt",
+                     "webview-data/EBWebView/lockfile", "source.backup/main.c", "source.new/main.c",
+                     "source.download.zip", "update-download-12-34/x.zip", "ctr_native.ini", "launcher.ini",
+                     "CTR Launcher.exe.backup", "CTR Launcher.exe.backup.version", "CTR Launcher.exe.old",
+                     "WebView2Loader.dll.old", "source.rolled/main.c", "compiler.backup/COMPILER.json",
+                     "compiler.rolled/bin/clang.exe",
+                     "webview2/.ctr-launcher-acl"]:
+            self.assertTrue(pkg.run_only(Path(made)), made)
+        for shipped in ["CTR Launcher.exe", "WebView2Loader.dll", "README.txt", "source/main.c",
+                        "source/externals/stb/stb_truetype.h", "compiler/bin/clang.exe",
+                        "webview2/msedgewebview2.exe"]:
+            self.assertFalse(pkg.run_only(Path(shipped)), shipped)
+
     def test_only_windows_dlls_and_neighbours(self):
         with tempfile.TemporaryDirectory() as d:
             prog = Path(d) / "a.exe"
