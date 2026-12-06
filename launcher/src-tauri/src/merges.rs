@@ -31,7 +31,7 @@ use crate::paths::{looks_like_source, Mode, Paths};
 use crate::rebuild;
 use crate::recipe::Recipe;
 use crate::update::stage;
-use crate::update::{client, UpdateInfo, REPO_NAME, REPO_OWNER};
+use crate::update::{client, UpdateInfo, OLD_REPO_NAMES, REPO_NAME, REPO_OWNER};
 
 /// The branch pull requests merge into.
 pub const BRANCH: &str = "master";
@@ -523,10 +523,14 @@ pub(crate) fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
-/// The remote that is github.com/BearddOddity/ctr-native (any name, https or ssh), else origin.
+/// The remote that is github.com/BearddOddity/A-Crash-Team-Racing-Decomp, or the same repository under an old name
+/// (any remote name, https or ssh), else origin.
 fn remote(dir: &Path) -> Result<String, String> {
     let list = git(dir, &["remote", "-v"])?;
-    let want = format!("{REPO_OWNER}/{REPO_NAME}").to_ascii_lowercase();
+    let wants: Vec<String> = std::iter::once(REPO_NAME)
+        .chain(OLD_REPO_NAMES.iter().copied())
+        .map(|name| format!("{REPO_OWNER}/{name}").to_ascii_lowercase())
+        .collect();
     let mut names = Vec::new();
     for line in list.lines() {
         let parts: Vec<&str> = line.split_whitespace().collect();
@@ -535,7 +539,7 @@ fn remote(dir: &Path) -> Result<String, String> {
         }
         let url = parts[1].to_ascii_lowercase();
         let url = url.trim_end_matches('/').trim_end_matches(".git");
-        if url.ends_with(&want) {
+        if wants.iter().any(|w| url.ends_with(w.as_str())) {
             return Ok(parts[0].to_string());
         }
         names.push(parts[0].to_string());
@@ -932,6 +936,26 @@ pub(crate) mod tests {
             .unwrap();
         assert!(out.status.success(), "git {:?}: {}", args, String::from_utf8_lossy(&out.stderr));
         String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+
+    #[test]
+    fn the_remote_is_found_by_the_new_name_and_the_old_one() {
+        if Command::new("git").arg("--version").output().is_err() {
+            eprintln!("no git: skipped");
+            return;
+        }
+        let root = temp("remote-names");
+        let src = root.join("source");
+        fs::create_dir_all(&src).unwrap();
+        sh(&src, &["init", "-q"]);
+        sh(&src, &["remote", "add", "origin", "https://github.com/someone/elsewhere.git"]);
+        sh(&src, &["remote", "add", "beard", "https://github.com/BearddOddity/A-Crash-Team-Racing-Decomp.git"]);
+        assert_eq!(remote(&src).unwrap(), "beard");
+        sh(&src, &["remote", "remove", "beard"]);
+        sh(&src, &["remote", "add", "old", "git@github.com:BearddOddity/ctr-native.git"]);
+        assert_eq!(remote(&src).unwrap(), "old");
+        sh(&src, &["remote", "remove", "old"]);
+        assert_eq!(remote(&src).unwrap(), "origin");
     }
 
     #[test]
