@@ -42,7 +42,10 @@ use crate::merges;
 use crate::paths::{Mode, Paths};
 
 pub const REPO_OWNER: &str = "BearddOddity";
-pub const REPO_NAME: &str = "ctr-native";
+/// The repository on GitHub. It was named ctr-native until 6 Dec 2026: GitHub sends the old address on to this one,
+/// and a checkout cloned under the old name still counts as this repository (merges::remote).
+pub const REPO_NAME: &str = "A-Crash-Team-Racing-Decomp";
+pub const OLD_REPO_NAMES: &[&str] = &["ctr-native"];
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]

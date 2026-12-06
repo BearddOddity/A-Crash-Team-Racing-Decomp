@@ -50,7 +50,7 @@ python tools/launcher/package_windows.py --zip
 Check for Update looks where `launcher.ini` says, under `[update]`:
 
 - `source = releases`, a package's default: the newest published GitHub release
-  of BearddOddity/ctr-native whose tag is a newer version than this launcher
+  of BearddOddity/A-Crash-Team-Racing-Decomp whose tag is a newer version than this launcher
   (`v1.0.1` after 1.0.0; drafts and pre-releases are never offered). Its
   `CTR-Launcher*.zip` (what `package_windows.py --zip` writes) brings the new
   `CTR Launcher.exe` (and `WebView2Loader.dll`), the game's `source/` and, when
