@@ -26,6 +26,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
       - name: Scan the release's files on VirusTotal
         env:
           GH_TOKEN: ${{ github.token }}
@@ -58,53 +62,9 @@ jobs:
             gh api -H "Accept: application/octet-stream" "repos/$repo/releases/assets/$aid" > "files/$name"
           done < assets.tsv
 
-          vt() { curl -sS --fail-with-body --retry 3 --retry-all-errors -H "x-apikey: $VT_API_KEY" "$@"; }
-          {
-            echo "<!-- virustotal -->"
-            echo "### VirusTotal"
-            echo
-            echo "| File | Engines that flagged it | Report |"
-            echo "|---|---|---|"
-          } > vt.md
-          flagged_any=0
-          for f in files/*; do
-            name=$(basename "$f")
-            sha=$(sha256sum "$f" | cut -d' ' -f1)
-            # Up to 32 MB goes to /files; bigger ones (the zip is ~70 MB) to a one-time upload URL (up to 650 MB).
-            if [ "$(stat -c %s "$f")" -gt 32000000 ]; then
-              url=$(vt "$VT/files/upload_url" | jq -r .data)
-            else
-              url="$VT/files"
-            fi
-            analysis=$(vt -F "file=@$f" "$url" | jq -r .data.id)
-            echo "$name: sha256 $sha, analysis $analysis"
-            # The free API allows 4 requests a minute: ask every 30 s, for up to 45 minutes.
-            status=queued
-            for i in $(seq 1 90); do
-              sleep 30
-              vt "$VT/analyses/$analysis" > analysis.json
-              status=$(jq -r .data.attributes.status analysis.json)
-              echo "  $(date -u +%H:%M:%S) $status"
-              [ "$status" = completed ] && break
-            done
-            read -r bad total < <(jq -r '.data.attributes.stats
-              | "\((.malicious // 0) + (.suspicious // 0)) \((.malicious // 0) + (.suspicious // 0) + (.undetected // 0) + (.harmless // 0))"' analysis.json)
-            if [ "$status" = completed ]; then
-              verdict="$bad of $total"
-            else
-              verdict="still scanning ($bad of $total so far)"
-            fi
-            if [ "$bad" -gt 0 ]; then
-              flagged_any=1
-              echo "::warning::$name: $bad of $total engines flagged it. Read the report before trusting the release."
-            fi
-            echo "| \`$name\` | $verdict | [report](https://www.virustotal.com/gui/file/$sha) |" >> vt.md
-          done
-          {
-            echo
-            echo "Scanned $(date -u '+%Y-%m-%d %H:%M UTC') by the [virustotal workflow]($GITHUB_SERVER_URL/$repo/actions/runs/$GITHUB_RUN_ID)."
-            echo "<!-- /virustotal -->"
-          } >> vt.md
+          status=0
+          .github/scripts/virustotal.sh vt.md files/* || status=$?
+          [ "$status" = 0 ] || [ "$status" = 3 ] || exit "$status"
           cat vt.md >> "$GITHUB_STEP_SUMMARY"
 
           # Into the release notes, in place of an earlier scan's block.
@@ -117,4 +77,3 @@ jobs:
           pathlib.Path("new-body.md").write_text((body + "\n\n" if body else "") + block + "\n")
           PY
           gh api -X PATCH "repos/$repo/releases/$rid" -F body=@new-body.md --jq .html_url
-          echo "flagged=$flagged_any"
