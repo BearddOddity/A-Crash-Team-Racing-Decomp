@@ -19,7 +19,8 @@
   <a href="#credits"><img src="docs/images/badges/fork.svg" height="28" alt="Fork of CTR-tools/ctr-native"></a>
   <a href="AI_DISCLOSURE.md"><img src="docs/images/badges/ai.svg" height="28" alt="AI-assisted"></a>
   <br>
-  <a href="#virus-scan"><img src="https://github.com/BearddOddity/ctr-native/actions/workflows/virus-scan.yml/badge.svg?branch=master" height="20" alt="Virus scan (ClamAV), last run on master"></a>
+  <a href="#virus-scan"><img src="https://github.com/BearddOddity/A-Crash-Team-Racing-Decomp/actions/workflows/virus-scan.yml/badge.svg?branch=master" height="20" alt="Virus scan (ClamAV), last run on master"></a>
+  <a href="https://github.com/BearddOddity/A-Crash-Team-Racing-Decomp/releases/latest"><img src="https://img.shields.io/badge/VirusTotal-every%20release-394EFF?logo=virustotal&logoColor=white" height="20" alt="VirusTotal: every release is scanned, its report is at the end of the release notes"></a>
 </p>
 
 <p align="center">
@@ -66,8 +67,12 @@ Every push to `master`, every pull request and every release is scanned for viru
 [ClamAV](https://www.clamav.net): the whole repository with its submodules, and the newest release's files with
 their zip opened. A weekly run repeats the scan with that day's signatures, since a file can be flagged later than
 it was added. Each run's summary names the engine and signature version it used:
-[virus scan runs](https://github.com/BearddOddity/ctr-native/actions/workflows/virus-scan.yml). The badge at the
+[virus scan runs](https://github.com/BearddOddity/A-Crash-Team-Racing-Decomp/actions/workflows/virus-scan.yml). The badge at the
 top shows the last run on `master`.
+
+Each release's files also go to [VirusTotal](https://www.virustotal.com), where about 70 antivirus engines scan
+them. How many engines flagged each file, and a link to its full report, are added to the end of that release's
+notes ([newest release](https://github.com/BearddOddity/A-Crash-Team-Racing-Decomp/releases/latest)).
 
 ## What's new on PC
 
