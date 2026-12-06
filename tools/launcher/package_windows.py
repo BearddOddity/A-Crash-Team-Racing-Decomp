@@ -111,8 +111,9 @@ WINDOWS_DLLS = {
 # Made by playing from the folder (the player's disc, builds, logs, settings, fonts and mods, crash reports, the
 # window's browser data, Update's downloads and backups): never packaged.
 RUN_ONLY = ["assets", "build", "logs", "memcards", "mods", "fonts", "debug", "crashes", "webview-data",
-            "source.backup", "source.new", "source.download.zip", "ctr_native.ini", "launcher.ini",
-            "CTR Launcher.exe.backup", "CTR Launcher.exe.backup.version", "CTR Launcher.exe.old"]
+            "source.backup", "source.new", "source.rolled", "source.download.zip", "compiler.backup", "compiler.rolled",
+            "ctr_native.ini", "launcher.ini", "CTR Launcher.exe.backup", "CTR Launcher.exe.backup.version",
+            "CTR Launcher.exe.old", "WebView2Loader.dll.old"]
 RUN_ONLY_PREFIXES = ("update-download-",)
 
 

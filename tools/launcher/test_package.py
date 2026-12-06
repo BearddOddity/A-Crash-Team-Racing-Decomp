@@ -43,6 +43,8 @@ class PackageTests(unittest.TestCase):
                      "webview-data/EBWebView/lockfile", "source.backup/main.c", "source.new/main.c",
                      "source.download.zip", "update-download-12-34/x.zip", "ctr_native.ini", "launcher.ini",
                      "CTR Launcher.exe.backup", "CTR Launcher.exe.backup.version", "CTR Launcher.exe.old",
+                     "WebView2Loader.dll.old", "source.rolled/main.c", "compiler.backup/COMPILER.json",
+                     "compiler.rolled/bin/clang.exe",
                      "webview2/.ctr-launcher-acl"]:
             self.assertTrue(pkg.run_only(Path(made)), made)
         for shipped in ["CTR Launcher.exe", "WebView2Loader.dll", "README.txt", "source/main.c",
