@@ -391,6 +391,11 @@ int NativeDiscImage_Init(const char *assetsDir)
 	return 1;
 }
 
+int NativeDiscImage_IsAvailable(void)
+{
+	return s_nativeDiscImageAvailable;
+}
+
 int NativeDiscImage_FindFile(const char *path, struct NativeDiscImageFile *fileOut)
 {
 	NativeStr8 remaining = NativePath_SkipLeadingSeparators(NativeStr8_FromCString(path));

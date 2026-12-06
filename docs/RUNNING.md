@@ -25,6 +25,8 @@ Then run `ctr_native.exe`.
 
 The disc image must be the common single-track raw PSX BIN layout: MODE2/2352 sectors, with the data track starting at byte 0. A cooked 2048-byte `.iso` does not preserve the XA/STR sector data needed for audio and video playback.
 
+The game checks the disc when it starts: the serial number its `SYSTEM.CNF` boots must be `SCUS-94426`, and that program (`SCUS_944.26`) must be on the disc. Any other disc, the PAL and Japanese releases of CTR included, ends the game with exit code 24 (`WRONG-DISC`) and the serial it found.
+
 For development builds run from `build/`, put the same `assets/ctr-u.bin` next to the source tree:
 
 ```
@@ -66,6 +68,8 @@ The full extracted asset list is:
 - `XA/ENG/EXTRA/S00.XA` through `S05.XA`
 - `XA/ENG/GAME/S00.XA` through `S20.XA`
 - `XA/MUSIC/S00.XA` through `S01.XA`
+
+Without `ctr-u.bin`, the disc check reads `SYSTEM.CNF` and `SCUS_944.26` from the extracted files too, so copy those two from your disc as well.
 
 `BIGFILE.BIG` and `SOUNDS/KART.HWL` are required. Missing XA/XNF files or
 `TEST.STR` produce a startup warning: the game can continue without the affected streamed audio or Scrapbook video. Files available in `ctr-u.bin` still provide the fallback for missing extracted files. A present but invalid XA manifest remains a startup error.

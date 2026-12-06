@@ -12,6 +12,8 @@ struct NativeDiscImageFile
 };
 
 int NativeDiscImage_Init(const char *assetsDir);
+// 1 when assets\ctr-u.bin opened and its file system was read.
+int NativeDiscImage_IsAvailable(void);
 int NativeDiscImage_FindFile(const char *path, struct NativeDiscImageFile *fileOut);
 int NativeDiscImage_ReadDataSectors(const struct NativeDiscImageFile *file, u32 sector, u32 sectorCount, void *dst);
 int NativeDiscImage_ReadRawSectors(const struct NativeDiscImageFile *file, u32 sector, u32 sectorCount, void *dst);

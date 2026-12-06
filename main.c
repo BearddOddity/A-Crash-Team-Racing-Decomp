@@ -45,6 +45,7 @@
 
 #include "platform/native_config.c"
 #include "platform/native_disc_image.c"
+#include "platform/native_disc_serial.c"
 #include "platform/native_extras.c"
 #include "platform/native_layers.c"
 #include "platform/native_mods.c"
@@ -207,6 +208,11 @@ int main(int argc, char *argv[])
 	if (!NativeAssets_Validate())
 	{
 		return NativeConsole_Return(NATIVE_EXIT_NO_DISC);
+	}
+
+	if (!NativeAssets_CheckDisc())
+	{
+		return NativeConsole_Return(NATIVE_EXIT_WRONG_DISC);
 	}
 
 #if defined(CTR_INTERNAL)
