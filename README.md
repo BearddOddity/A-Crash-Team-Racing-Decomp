@@ -1,397 +1,221 @@
-# CTR Native
+<p align="center">
+  <img src="docs/images/banner.svg" alt="CTR Native: Crash Team Racing, decompiled and native on PC. Rebuilt from source, played from your own disc." width="100%">
+</p>
 
-A native PC port of Crash Team Racing (PS1, 1999), built on top of the [CTR-ModSDK](https://github.com/CTR-tools/CTR-ModSDK) decompilation project.
+<h3 align="center">Crash Team Racing, rebuilt from source as a native PC game.</h3>
 
-## Philosophy
+<p align="center">
+  C decompiled from the PlayStation original, recompiled for Windows and Linux,<br>
+  and played from a disc you own. No emulator, and no game files in the repo.
+</p>
 
-- **No byte budget.** Game source lives in `game/` as our own copies. Edit freely.
-- **No PSX toolchain.** Targets Windows and Linux with SDL3. No MIPS compiler needed.
-- **Clean platform layer.** `main.c` owns process startup; host details stay in `platform/native_*`.
-- **No build system nonsense.** Just `build.bat` / `build.sh`.
-- **Fully static build.** Single executable, zero dependencies. SDL3 is compiled from vendored source and linked statically.
+<p align="center">
+  <a href="#where-it-stands"><img src="docs/images/badges/decompiled.svg" height="28" alt="Decompiled: 812 of 814 functions"></a>
+  <a href="docs/BUILDING.md"><img src="docs/images/badges/platforms.svg" height="28" alt="Runs on Windows and Linux"></a>
+  <a href="LICENSE"><img src="docs/images/badges/license.svg" height="28" alt="License: GPL-3.0"></a>
+  <br>
+  <a href="#play-it"><img src="docs/images/badges/game-files.svg" height="28" alt="Game files: none, bring your own disc"></a>
+  <a href="docs/LAUNCHER.md"><img src="docs/images/badges/launcher.svg" height="28" alt="Launcher: Tauri, Bun and Rust"></a>
+  <a href="#credits"><img src="docs/images/badges/fork.svg" height="28" alt="Fork of CTR-tools/ctr-native"></a>
+  <a href="AI_DISCLOSURE.md"><img src="docs/images/badges/ai.svg" height="28" alt="AI-assisted"></a>
+</p>
 
-## Directory Layout
+<p align="center">
+  <a href="#play-it"><b>Play it</b></a> ·
+  <a href="#whats-new-on-pc">What's new on PC</a> ·
+  <a href="#where-it-stands">Where it stands</a> ·
+  <a href="#the-launcher">Launcher</a> ·
+  <a href="#build-it-yourself">Build it</a> ·
+  <a href="#docs">Docs</a> ·
+  <a href="#credits">Credits</a>
+</p>
 
-```
-ctr_native/
-  main.c              Entrypoint and native platform boundary
-  platform/           Native-owned audio, input, memcard, CD, and PSX facade glue
-  build-msvc.bat      Windows build (MSVC x86)
-  build.bat           Windows build (MinGW i686)
-  build.sh            Linux build
-  CMakePresets.json   Shared CLion/command-line CMake configurations
-  README.md           This file
-  game/               Our copies of all decompiled game source (943 files)
-    game_unity.h      Ordered unity include chain for all game source files
-  include/            Project headers (structs, globals, declarations, platform facade)
-  externals/
-    SDL/              SDL3 source (static build)
-```
+---
 
-## Prerequisites
+**CTR Native** is Crash Team Racing (PS1, 1999) as a native PC program. The game's code is C, decompiled from the
+retail PlayStation executable by the [CTR-ModSDK](https://github.com/CTR-tools/CTR-ModSDK) community and carried
+on in [CTR-tools/ctr-native](https://github.com/CTR-tools/ctr-native), which this repository is a fork of. Here
+that C is compiled for x86 PCs with SDL3, while a platform layer stands in for the PlayStation's GPU, GTE, sound,
+CD drive and pads. The game reads its levels, music and video straight from your own disc image.
 
-### Windows
+This fork finishes the byte-matching decompile and builds out the PC side: a launcher in the game's own menu style
+that recompiles the game on your PC, HD text, high resolutions, widescreen, 60 fps pictures and more. Every
+addition is **opt-in**. With everything off, the game plays exactly like the original.
 
-The recommended native Windows toolchain is MSVC x86:
+> [!IMPORTANT]
+> **Bring your own disc.** This repository holds no game files: no disc image, executable, music, textures or
+> cover art. You need your own NTSC-U retail copy of Crash Team Racing (`SCUS-94426`), as a raw `.bin` (or raw
+> `.iso`) image. The disc is only read and never changed.
 
-1. Install Visual Studio 2022 or Visual Studio Build Tools 2022.
-2. Select the **Desktop development with C++** workload and a current Windows SDK.
-3. Ensure CMake 3.20 or newer is on `PATH` (standalone or the Visual Studio C++ CMake tools component).
-4. Run `build-msvc.bat`, or select the `windows-msvc-x86` CMake preset in CLion.
+## Play it
 
-The existing MinGW i686 build remains supported:
+1. Get **CTR Launcher** (the Windows package: the launcher, this source and its own compiler, about 50 MB zipped).
+   It needs nothing else but 64-bit Windows 10 or 11.
+2. Drop your disc image (`.bin`, its `.cue`, a raw `.iso` or the folder) on the window.
+3. Press **Play**. The launcher compiles the game from source on your PC, then starts it. Later Plays only
+   recompile what changed.
 
-1. Install [MSYS2](https://www.msys2.org/).
-2. In an MSYS2 terminal:
-   ```
-   pacman -Syu
-   pacman -S --needed git mingw-w64-i686-gcc mingw-w64-i686-cmake mingw-w64-i686-make
-   ```
-   If the update asks you to close the terminal, reopen MSYS2 and run the install command.
-3. Add `C:\msys64\mingw32\bin` to your system PATH
-4. Open a new Command Prompt or PowerShell and run `build.bat`.
+On Linux, or to build without the launcher, see [Build it yourself](#build-it-yourself).
 
-That's it. SDL3 is compiled from vendored source -- no separate install needed.
+## What's new on PC
 
-### Linux (Debian/Ubuntu)
+<table>
+<tr>
+<td width="50%" valign="top">
 
-```
-sudo dpkg --add-architecture i386 && sudo apt update
-sudo apt install gcc-multilib
-sudo apt install libx11-dev libxext-dev libgl1-mesa-dev libasound2-dev libudev-dev libdbus-1-dev
-sudo apt install libx11-dev:i386 libxext-dev:i386 libxcursor-dev:i386 libxfixes-dev:i386 libxi-dev:i386 libxrandr-dev:i386
-```
+**Picture**
+- Any resolution, with internal rendering up to **8x** the PS1's
+- **Widescreen**: true 16:9 3D view and a 16:9 HUD
+- **60 fps pictures**: a frame between each two of the game's own. Race, racer and game speed never change
+- **No vertex wobble and no texture warping**
+- Texture distance up to 4x: sharp textures further down the track
+- FSR 1 upscaling, FXAA, dither control
+- CRT looks: scanlines, curved, and a Tube TV with its border
+- Track seams and slits filled above the PS1's resolution
+- VSync
 
-The build is 32-bit, so SDL needs the `:i386` X11 packages to open a window (without them, or Wayland's, CMake stops
-with "SDL could not find X11 or Wayland development libraries").
+</td>
+<td width="50%" valign="top">
 
-## Building
+**Text, HUD and extras**
+- **HD text**: the game's own letters rebuilt smooth at 8x, same shapes, colours and outline
+- **HD HUD**: portraits, place numbers and icons rebuilt the same way
+- Field of view and camera distance
+- Extras: skip the intro, unlock everything, and cheats on their own tab
+- Mods and character skins from a `mods` folder, never over the original
+- Keyboard, mouse and every common pad, rebindable, no Steam needed
+- Crash log tracker in the launcher, with plain error codes
 
-```
-build-msvc.bat       # Windows, MSVC x86 (recommended)
-build.bat            # Windows, MinGW i686
-chmod +x build.sh
-./build.sh           # Linux
-```
+</td>
+</tr>
+</table>
 
-The shared CMake presets can also be used directly or selected as CLion CMake profiles:
+<table>
+<tr>
+<td width="50%"><img src="docs/images/screens/title-menu.webp" alt="The title screen at 1920x1080 with the main menu in HD text"><br><sub><b>HD text</b> · the main menu's letters rebuilt smooth</sub></td>
+<td width="50%"><img src="docs/images/screens/race-hud.webp" alt="A race on Crash Cove at sunset with the HD HUD: time, weapon, wumpa, lap, place and map"><br><sub><b>HD HUD</b> · Crash Cove in 16:9 at 4x internal resolution</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/images/screens/track-select.webp" alt="The Select Level menu with Crash Cove highlighted, its preview and track map"><br><sub><b>Menus</b> · the track list in HD text</sub></td>
+<td width="50%"><img src="docs/images/screens/race-drift.webp" alt="Sliding through a beach turn on Crash Cove with the full HUD"><br><sub><b>Racing</b> · true widescreen with a 16:9 HUD</sub></td>
+</tr>
+</table>
 
-```
-cmake --preset windows-msvc-x86
-cmake --build --preset windows-msvc-x86-debug
-ctest --preset windows-msvc-x86-debug
-```
+<sub>Captured from this repository's master at 1920x1080: render scale 4x, FSR, FXAA, HD text and HD HUD on.</sub>
 
-First build compiles SDL3 from source. This is cached as a static library in the selected build directory.
+Each setting is in the launcher's Settings and in [`ctr_native.ini`](docs/SETTINGS.md).
 
-Output:
+## Where it stands
 
-- MSVC: `build-msvc-x86/Release/ctr_native.exe`
-- MinGW: `build/ctr_native.exe`
-- Linux: `build/ctr_native`
+<p align="center">
+  <img src="docs/images/progress.svg" alt="Decompile progress: 812 of 814 game functions (99.75%) and 95.43% of bytes match the retail exe" width="100%">
+</p>
 
-### Clean build
-
-```
-rmdir /s /q build    # Windows: delete cached libraries
-build.bat            # Windows: rebuild everything
-
-rmdir /s /q build-msvc-x86
-build-msvc.bat       # Windows MSVC: rebuild everything
-
-rm -rf build/        # Linux: delete cached libraries
-./build.sh           # Linux: rebuild everything
-```
-
-## Running
-
-### Normal Setup
-
-If you downloaded a release build, you only need two things for normal play:
-
-1. The game executable:
-   - `ctr_native.exe` on Windows
-   - `ctr_native` on Linux
-2. Your own NTSC-U retail CTR disc image, named (put in directory called `assets`):
-   - `assets/ctr-u.bin`
-
-Example:
-
-```
-CTR-Native/
-  ctr_native.exe
-  assets/
-    ctr-u.bin
-```
-
-Then run `ctr_native.exe`.
-
-The disc image must be the common single-track raw PSX BIN layout: MODE2/2352 sectors, with the data track starting at byte 0. A cooked 2048-byte `.iso` does not preserve the XA/STR sector data needed for audio and video playback.
-
-For development builds run from `build/`, put the same `assets/ctr-u.bin` next to the source tree:
-
-```
-ctr-native/
-  build/
-    ctr_native.exe
-  assets/
-    ctr-u.bin
-```
-
-### CTR Launcher (Windows)
-
-`CTR Launcher.exe` is a player front end in the game's own menu style: boxes with
-the game's edge colour and drop shadow, its orange lettering, the pulsing row
-highlight and a waving checkered flag behind them (drawn from `game/RECTMENU.c`
-and the game's colour table; no game art, font or logo). The left side shows a
-cover picture the player picks (none is shipped). The right side takes the
-player's own disc image (drop the `.bin`, its `.cue`, an `.iso` or the folder
-on the window, or pick Choose Disc; the launcher judges the file by its sectors,
-not its name: raw 2352-byte sectors play, a cooked 2048-byte `.iso` is refused
-with the reason, since it lacks the music, voice and video sectors) and has
-Play, which recompiles the game and starts
-it with a progress bar per build step. Settings has three tabs: Display,
-Graphics and Controls. Arrows, Enter and Esc, a pad, or the mouse drive it.
-
-It is a Tauri app in `launcher/`: the window is TypeScript built with Bun
-(`launcher/src`), the work (disc check, settings, the build, starting the game)
-is Rust (`launcher/src-tauri`). Windows 10 and 11 ship the WebView2 runtime it
-draws with.
-
-```
-cd launcher
-bun install
-bun run dev        # the window in a browser, with a stand-in for the Rust side
-bun test           # the menus and the progress bar
-bun run app        # the real app (tauri dev)
-bun run build      # src-tauri/target/release/ctr-launcher.exe
-cd src-tauri && cargo test
-```
-
-Run from a checkout, it builds into `build-launcher/` with CMake and keeps its
-settings beside the checkout. Make the self-contained package (the launcher,
-this source under `source/` and its own compiler under `compiler/`, nothing to
-install for the player):
-
-```
-python tools/launcher/package_windows.py --zip
-```
-
-Check for Update takes in what was merged on GitHub: the pull requests merged
-into `master` of BearddOddity/ctr-native since the game's source was made are
-listed, and taking them in updates the source, so the next Play rebuilds the
-game with them (only what they changed is recompiled). A package's `source/`
-is replaced by master's newest commit, the old one kept as `source.backup/`; a
-source that is a git checkout is fast-forwarded with git, only while it is on
-`master` with no commits of its own. Roll back puts the earlier source back.
-When the source is a git checkout and the merges changed `launcher/`, the
-launcher builds itself again there (Bun and Rust on that PC, as
-`package_windows.py` builds it; the output goes to `logs/launcher-build.log`),
-takes the running one's place and restarts; the one it replaced is kept as
-`CTR Launcher.exe.backup` and comes back with Roll back. A PC without Bun and
-Rust keeps its launcher until there are releases.
-That is the default, saved in `launcher.ini` as `source = merges` under
-`[update]`; `source = releases` instead installs a newer launcher from a
-published GitHub release (a `CTR-Launcher.zip`), for when there are releases.
-
-The package carries no CMake and no Ninja. Play runs
-`tools/launcher/build-recipe.json`: every compile, the SDL archive and the link,
-written from `CMakeLists.txt` by `tools/launcher/recipe.py generate` with the
-`{src}`, `{build}` and `{build_id}` of the machine left as placeholders. The
-launcher runs its steps several at once and skips a step whose command and files
-didn't change since it last ran.
-
-`compiler/` is made for this port. The packager builds the packaged source once
-from the recipe with the whole llvm-mingw (the version pinned in the script),
-notes every header and library the build reads, and copies only those, plus
-clang, lld, llvm-ar and the DLLs they load, out of llvm-mingw's Windows release:
-about 160 MB (50 MB zipped) where llvm-mingw, CMake and Ninja were over 700 MB.
-It then builds the game again from scratch with only that, so a missing file
-stops the packaging rather than a player's first Play. Each llvm-mingw archive's
-sha256 is pinned in `tools/launcher/toolchain.lock.json`; a mismatch stops.
-Off Windows the packager also takes llvm-mingw for that machine to run the
-builds.
-
-The window is Microsoft Edge WebView2. Windows 11 has it and so do most Windows
-10 PCs, but not all (LTSC, PCs kept offline), so the package carries Microsoft's
-WebView2 Fixed Version runtime in `webview2/`: download it from
-<https://developer.microsoft.com/microsoft-edge/webview2/> (Fixed Version, x64)
-and pass the `.cab` with `--webview2` (a later run keeps it). The launcher uses
-Windows' own copy when there is one (Windows Update keeps it current) and the
-bundled one otherwise, or always with `webview2 = bundled` under `[window]` in
-`launcher.ini`; `logs/launcher.log` says which. If neither is there it says why
-in a Windows message box instead of closing silently. `--no-webview2` makes a
-package that needs WebView2 on the PC. Last, the packager reads every program in
-the package and the game it just built for the DLLs they load, and stops on any
-that is neither Windows' own nor in the package (a Visual C++ runtime, say), so
-the player needs nothing but 64-bit Windows 10 or 11 and their own disc.
-
-`--no-compiler` leaves `compiler/` out; `--launcher-exe` takes a
-launcher built elsewhere. The zip never holds a disc image, a build, saves or
-settings. `--cover my-cover.png` puts your own picture of the cover in the
-package as `cover.png`, which the launcher shows until another is picked. Its
-slot is 418 x 474 (shown larger on a bigger window: 836 x 948 stays sharp full
-screen). The picture is never committed; keep it out of a package you share.
-
-When a change to `CMakeLists.txt` (or a source added or removed) changes the
-build, write the recipe again and commit it:
-
-```
-python tools/launcher/recipe.py generate --toolchain <llvm-mingw for this machine>
-```
-
-`tools/check.py` compares it with `CMakeLists.txt` when `CTR_LLVM_MINGW` names an
-llvm-mingw (CI does), with the CMake version the recipe was written with
-(`CTR_CMAKE` names another CMake than PATH's).
-
-The disc is never changed: it is hard linked (or, on another drive, copied) to
-`assets/ctr-u.bin`, and a different file already there is renamed `.oldN`.
-Logs go to `logs/build.log` and `logs/game.log`.
-
-### Game settings (`ctr_native.ini`)
-
-The game reads `ctr_native.ini` beside its data (the launcher writes it), then
-`CTR_NATIVE_*` environment variables, then the command line. Hand edits work:
-
-```
-[video]
-width = 1920
-height = 1080
-fullscreen = 0
-widescreen = 1        ; 0 = 4:3 pillarboxed
-vsync = 1
-frame_rate = 30       ; 60 = a picture halfway between each two of the game's own; the game still runs at 30 (race speed and clock unchanged)
-[graphics]
-upscale = fsr         ; sharp | smooth | fsr
-sharpness = medium    ; low | medium | high (FSR only)
-antialiasing = fxaa   ; off | fxaa
-crt = off             ; off | scanlines | curved | true (Tube TV)
-brightness = 0        ; -2 .. 2
-texture_filter = 0    ; bilinear filtering in 3D
-precise_vertices = 1  ; 1 = no vertex wobble (3D points not rounded to whole pixels); 0 = PS1 wobble
-perspective_textures = 1 ; 1 = no texture warping (textures laid on in perspective); 0 = PS1 warping
-texture_distance = ps1 ; ps1 | 2x | 4x: how far away the track keeps its sharp textures before it changes to blurrier ones (one player)
-fill_slits = 1        ; 1 = thin slits of sky between two track pieces (holes in the levels, the PS1 shows them too) closed above the PS1's resolution; 0 = shown
-hd_skins = 0          ; 1 = a worn skin's model_hd.glb (high-poly mesh, full-size textures) is drawn in its place
-integer_scale = 0     ; same-height scanlines, only where they fill the window exactly (never zooms or cuts)
-hd_text = 0           ; 1 = the disc's own letters rebuilt smooth at 8x (same shapes, colours, outline), drawn at the screen's size
-hd_assets = 0         ; 1 = the HUD's art (portraits, place numbers, icons) rebuilt the same way; apart from hd_text; also drawn at the screen's size
-font =                ; HD text's letters: empty or crash-a-like = the classic Crash font (built in); disc = each letter from the disc's own pixels; or a .ttf / .otf in fonts_dir
-fonts_dir = fonts     ; where the fonts are (the launcher names its data folder's fonts\)
-[input]
-keyboard = 1
-controller = 1
-xbox = 1
-playstation = 1
-other = 1             ; pads SDL has no layout for (generic USB pads, sticks, wheels): a standard layout
-menu_circle_back = 0  ; 1 = in menus Circle (B) goes back and only Cross (A) confirms; 0 = the PS1's (Circle confirms too)
-vibration = 1
-; Bindings (the launcher's Controls > Bind pages), one per PlayStation button: cross square circle triangle
-; l1 r1 l2 r2 l3 r3 start select up down left right. Left out = the game's own key or pad button.
-key_cross = C         ; an SDL key name (C, Left Shift, Keypad 8, Semicolon, Hash), Mouse Left / Right / Middle / X1 / X2, or none
-key_l1 = Left Shift
-pad_cross = south     ; by where it sits: south east west north, leftshoulder rightshoulder lefttrigger righttrigger,
-pad_l1 = leftpaddle1  ; leftstick rightstick back start guide misc1, dpup dpdown dpleft dpright, leftpaddle1 rightpaddle1
-pad_right = +leftx    ; leftpaddle2 rightpaddle2 (back grips: a Steam Controller's L4/R4), touchpad, a stick's half
-                      ; (-leftx = left stick left, +lefty = down), or none. Every pad plugged in uses the same.
-```
-
-Command line: `--config FILE`, `--width N`, `--height N`, `--resolution WxH`,
-`--fullscreen`, `--windowed`, `--widescreen`, `--no-widescreen`, `--vsync`,
-`--no-vsync`, `--frame-rate 30|60`, `--upscale sharp|smooth|fsr`, `--aa off|fxaa`,
-`--crt off|scanlines|curved|true`, `--no-keyboard`, `--no-controller`, `--no-xbox`,
-`--no-playstation`, `--no-other-pads`, `--menu-circle-back`. Environment: `CTR_NATIVE_WIDTH`, `_HEIGHT`, `_FULLSCREEN`,
-`_ASPECT` (`4:3`, `16:9`, `16:10`), `_KEYBOARD`, `_GAMEPAD`.
-
-Controllers need no Steam. SDL reads Xbox pads (XInput, Windows.Gaming.Input), DualShock 3/4 and DualSense,
-Switch Pro, Joy-Cons and Switch 2 pads, 8BitDo, Stadia, Luna, the Steam Controller (both models, USB,
-Bluetooth or the dongle) and the Steam Deck over HID, and every other pad through DirectInput. A pad none of
-those know gets a standard layout (`other`); a `gamecontrollerdb.txt` (SDL's format) in the folder the game
-starts in or beside the exe maps one by hand. With Steam open, Steam Input owns the Steam Controller and gives
-the game its own virtual pad, which works the same.
-
-### Error codes
-
-When the game can't start or crashes, the launcher says what happened, what to try, and an error code to quote.
-
-| Code | What happened |
+| | |
 |---|---|
-| `NO-FOLDER` (exit 20) | The game couldn't find or open its own folder. |
-| `NO-DISC` (exit 21) | The files it needs from your disc are missing or unreadable: choose the disc again. |
-| `NO-WINDOW` (exit 22) | No window or no OpenGL 3.3: update the graphics driver. |
-| `BAD-OPTION` (exit 23) | A command-line option it couldn't use. |
-| `<WHAT>-<HOW>` | A crash, from the game's own report: what crashed (`60FPS`, `WOBBLE`, `HDTEXT`, `MODS`, `SKINS`, `HUD`, `EXTRAS`, `AUDIO`, `INPUT`, `DISC`, `MOVIE`, `SAVE`, `SETTINGS`, `RENDER`, `STATE`, `PC`, `DRIVER`, `SDL`, `WINDOWS`, `GAME` for the game's own code), then how (`READ`, `WRITE`, `RUN`, `MEMORY`, `STACK`, `DIV0`, `ABORT`, `CRT`, `CPU`, `DISK`, `ERROR`). |
-| `CRASH-...`, `EXIT-...` | A crash the game could not report itself (the launcher's words for Windows' exit code). |
+| **Byte-matching decompile** | **812 of 814** game functions compile to the retail executable's exact bytes (95.43% of its bytes) with the original PS1 compiler (GCC 2.8.1 + maspsx). Rebuilt with them, the exe hashes the same as the disc's. Left: `CAM_SkyboxGlow` and `BOTS_ThTick_Drive`. |
+| **Not counted, by design** | 77 routines Naughty Dog wrote by hand in assembly and 211 functions from Sony's Psy-Q libraries stay as they are. |
+| **PC port** | Every function has C, the last two included, so the whole game compiles and runs natively: logic at the PS1's 30 Hz, about 0.4 ms of work per frame, no AddressSanitizer findings, replays play back with no divergence. |
+| **Open** | 32-bit build only for now (64-bit needs the host-pointer audit in [MEMORY_MODEL.md](docs/MEMORY_MODEL.md)). |
 
-Each crash report (`crashes\crash-<date>_<time>.txt`, Settings > Crashes) opens with the code, what happened and
-what to try, then the technical details: the exception, the function it was in, the calls that led there, the
-level, the settings and the log's last lines.
+The byte-matching work runs through [Revenant SDK](https://github.com/BearddOddity/Revenant-SDK), with this
+repository's sources as its guide. `tools/matching/` holds the matching targets and the lock that keeps every
+matched function matched (`python3 tools/check.py` runs every check).
 
-### Extracted Asset Override
+## The launcher
 
-You do not need extracted assets for normal play.
+The launcher is drawn in the game's own menu style: the waving checkered flag, the boxes with their teal edge and
+shadow, the orange lettering and the pulsing highlight. The left side shows a picture of your cover if you add
+one (none is shipped).
 
-Extracted files are still supported for development, modding, and debugging. If present, they override files from `ctr-u.bin`.
+<table>
+<tr>
+<td width="50%"><img src="docs/images/screens/launcher-home.webp" alt="The launcher's home screen: your disc found, Play, Choose Disc, Settings and the progress bar"><br><sub><b>Home</b> · disc found, ready to Play</sub></td>
+<td width="50%"><img src="docs/images/screens/launcher-settings.webp" alt="The launcher's Settings, Display tab: resolution, fullscreen, widescreen, VSync, frame rate, field of view"><br><sub><b>Settings</b> · Display, Graphics, Controls, Extras, Mods, Crashes</sub></td>
+</tr>
+</table>
 
-Extracted-asset override structure:
+It is a Tauri app: the window is TypeScript built with Bun, and the work (the disc check, settings, the build,
+starting the game) is Rust. The package carries its own trimmed compiler (llvm-mingw cut to the files the build
+reads) and Microsoft's WebView2 runtime, so a player installs nothing. **Check for Update** takes in what was merged
+here and rebuilds; **Roll back** puts the earlier source back. Details: [docs/LAUNCHER.md](docs/LAUNCHER.md).
 
-```
-CTR-Native/
-  ctr_native.exe
-  assets/
-    BIGFILE.BIG
-    SOUNDS/KART.HWL
-    TEST.STR
-    XA/
-      ENG.XNF
-      ENG/EXTRA/S00.XA ... S05.XA
-      ENG/GAME/S00.XA ... S20.XA
-      MUSIC/S00.XA ... S01.XA
-```
-
-The full extracted asset list is:
-
-- `BIGFILE.BIG`
-- `SOUNDS/KART.HWL`
-- `TEST.STR`
-- `XA/ENG.XNF`
-- `XA/ENG/EXTRA/S00.XA` through `S05.XA`
-- `XA/ENG/GAME/S00.XA` through `S20.XA`
-- `XA/MUSIC/S00.XA` through `S01.XA`
-
-`BIGFILE.BIG` and `SOUNDS/KART.HWL` are required. Missing XA/XNF files or
-`TEST.STR` produce a startup warning: the game can continue without the affected streamed audio or Scrapbook video. Files available in `ctr-u.bin` still provide the fallback for missing extracted files. A present but invalid XA manifest remains a startup error.
-
-## Bug Replays
-
-Internal builds can record a small bug report folder. See `docs/REPLAYS.md`.
-
-## Architecture
+## Build it yourself
 
 ```
-main.c (entrypoint)
-  |
-  +-- platform/native_* (platform shell, audio, input, memcard, CD, renderer, PSX facade glue)
-  |
-  +-- game/game_unity.h
-        |
-        +-- game/ (all decompiled game source)
-              |
-              +-- include/ (headers: structs, globals, declarations)
+build.sh             # Linux (32-bit: see docs/BUILDING.md for the packages)
+build.bat            # Windows, MinGW i686
 ```
 
-- `CTR_NATIVE` is defined for native host/platform-specific code
-- First-party native code targets portable C17 with compiler extensions disabled
-- The default build uses 32-bit mode while remaining PSX address-shaped data and host-pointer contracts are audited. GPU primitive links are bridged through 24-bit native tokens; see `docs/MEMORY_MODEL.md`.
+On Windows the builds that work today use clang-cl in Visual Studio's x86 environment (`vcvars32`) with CMake and
+Ninja: the game's GCC statement expressions stop plain MSVC. `CMakePresets.json` has the shared configurations.
+Put your disc at `assets/ctr-u.bin` beside the build. Everything else is in
+[docs/BUILDING.md](docs/BUILDING.md) and [docs/RUNNING.md](docs/RUNNING.md).
 
-## Roadmap
+## Docs
 
-- Clean up `game/` copies strip byte budget hacks and route platform-specific code through `CTR_NATIVE`
-- Keep reducing 32-bit host-pointer assumptions in PSX-shaped data, and keep pruning inherited compatibility code now owned in `include/` and `platform/`.
+| Doc | What's in it |
+|---|---|
+| [BUILDING.md](docs/BUILDING.md) | Toolchains, presets, clean builds, the architecture |
+| [RUNNING.md](docs/RUNNING.md) | The disc image, and extracted files for development and modding |
+| [LAUNCHER.md](docs/LAUNCHER.md) | The launcher, its package, its compiler, updates and WebView2 |
+| [SETTINGS.md](docs/SETTINGS.md) | Every `ctr_native.ini` key, environment variable and command-line flag, and the error codes |
+| [REPLAYS.md](docs/REPLAYS.md) | Bug report folders and replays |
+| [REGRESSION.md](docs/REGRESSION.md) | The checks every change runs |
+| [MEMORY_MODEL.md](docs/MEMORY_MODEL.md), [LAYERS.md](docs/LAYERS.md), [OVERLAYS.md](docs/OVERLAYS.md), [DATA_SECTIONS.md](docs/DATA_SECTIONS.md) | How the PS1's memory, overlays and data map onto a PC |
 
 ## Credits
 
-- [CTR-ModSDK](https://github.com/CTR-tools/CTR-ModSDK) — the decompilation project this is built on
-- [PsyCross](https://github.com/OpenDriver2/PsyCross) — original PS1 compatibility code from which parts of CTR Native's owned platform layer and PsyQ facade headers are derived
-- [SDL3](https://github.com/libsdl-org/SDL) — cross-platform multimedia
-- Crash Team Racing is a trademark of Sony Computer Entertainment / Naughty Dog
+CTR Native stands on years of other people's work. Thank you to all of them.
+
+**The decompile and the port this fork comes from**
+- **[CTR-tools/ctr-native](https://github.com/CTR-tools/ctr-native)**: the original native PC port, which this
+  repository is forked from. Its platform layer, build and structure are the base of everything here.
+- **[CTR-ModSDK](https://github.com/CTR-tools/CTR-ModSDK)** and the **[CTR-tools](https://github.com/CTR-tools)**
+  community: the decompilation of the game's code into C, function by function, by hand.
+- **[psx-modding-toolchain](https://github.com/mateusfavarin/psx-modding-toolchain)** by mateusfavarin: the
+  build and modding toolchain CTR-ModSDK grew up on.
+- **[CTR-tools](https://github.com/DCxDemo/CTR-tools)** by DCxDemo: the tools that read CTR's files (levels,
+  models, the BIGFILE), and the names the mods folder uses.
+
+**Code this repository carries** (licenses in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md))
+- [PsyCross](https://github.com/OpenDriver2/PsyCross) by the REDRIVER2 Project: the starting point of the PS1
+  hardware layer (GPU, GTE, SPU, CD and pad interfaces).
+- [PSn00bSDK](https://github.com/Lameguy64/PSn00bSDK) by Lameguy64: PS1 types, constants and inline helpers.
+- [SDL3](https://github.com/libsdl-org/SDL): windows, input, audio. Compiled in statically.
+- [maspsx](https://github.com/mkst/maspsx), GCC 2.8.1 for PSX and GNU Binutils: the original compiler chain
+  the byte matching uses.
+- [AMD FidelityFX Super Resolution 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR), [cgltf](https://github.com/jkuhlmann/cgltf)
+  and [stb](https://github.com/nothings/stb) (`stb_truetype`, `stb_image`).
+- The built-in HD text letters are traced from the **Crash-a-Like** font by Aryel Filipe.
+
+**Tools this fork is built with**
+- [Revenant SDK](https://github.com/BearddOddity/Revenant-SDK): byte matching against the retail exe.
+- [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) by Martin Storsjö: the compiler the launcher ships.
+- [Tauri](https://tauri.app), [Bun](https://bun.sh) and [Rust](https://www.rust-lang.org): the launcher.
+- [Inter](https://rsms.me/inter/) and [JetBrains Mono](https://www.jetbrains.com/lp/mono/) (SIL OFL) in the README's pictures.
+
+## AI assistance
+
+<p align="center">
+  <a href="AI_DISCLOSURE.md"><img src="docs/images/ai-assisted.svg" alt="HUMAN-DIRECTED, AI ASSISTED DECOMPILATION" width="300"></a>
+</p>
+
+This fork is developed with AI assistance. Its maintainer directs the work and reviews and merges every pull
+request; Claude writes much of the code, tools and docs. For the decompile, the original compiler is the judge:
+a function counts only when it compiles to the retail exe's exact bytes. The full notice is in
+[AI_DISCLOSURE.md](AI_DISCLOSURE.md).
+
+## License
+
+CTR Native is free software under the [GNU General Public License v3.0](LICENSE). Third-party code keeps its own
+license, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## Legal
+
+CTR Native is a fan project. It is not affiliated with, authorised or endorsed by Sony Interactive Entertainment,
+Naughty Dog or Activision. *Crash Team Racing* and *Crash Bandicoot* are trademarks of their owners. This
+repository holds source code only: no game binaries, assets or disc images. Use it only with a copy of the game
+you own.
+
+<p align="center"><sub><b>CTR Native</b> · Crash Team Racing, decompiled and native on PC · Built for preservation, modding and play</sub></p>
