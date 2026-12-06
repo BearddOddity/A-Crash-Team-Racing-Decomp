@@ -1,0 +1,73 @@
+name: virus scan
+
+# ClamAV over every file in the repository (submodules included) and over the newest release's files (the launcher
+# zip players download, its archives opened). On every push to master, every pull request, each published release,
+# weekly with fresh signatures (a file can be found later than it was added), and by hand. The badge in README.md
+# shows the last run on master; each run's summary names the ClamAV engine and signature version it used.
+on:
+  push:
+    branches: [master]
+  pull_request:
+  release:
+    types: [published]
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  clamav:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: ClamAV and today's signatures
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clamav clamav-freshclam
+          # The package starts its own updater, which holds the database lock: stop it and update once here.
+          sudo systemctl stop clamav-freshclam || true
+          for i in 1 2 3; do sudo freshclam && break; sleep 60; done
+          clamscan --version | tee clamav-version.txt
+      - name: Scan the repository
+        run: |
+          # Exit 1 = something found (the job fails), 2 = an error. Archives are opened; big files are read whole.
+          clamscan --recursive --infected --scan-archive=yes --max-filesize=4000M --max-scansize=4000M \
+            --exclude-dir='^\./\.git$' . | tee repo-scan.txt
+      - name: Scan the newest release's files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          mkdir -p release-files
+          # The release just published, else the newest one that isn't a draft (pre-releases count).
+          tag="${EVENT_TAG:-$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" --jq '[.[] | select(.draft | not)][0].tag_name // empty')}"
+          echo "$tag" > release-tag.txt
+          if [ -n "$tag" ]; then
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir release-files
+            ls -la release-files
+            clamscan --recursive --infected --scan-archive=yes --max-filesize=4000M --max-scansize=4000M \
+              release-files | tee release-scan.txt
+          else
+            echo "No release yet: nothing to scan." | tee release-scan.txt
+          fi
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## Virus scan (ClamAV)"
+            echo
+            echo "Engine and signatures: \`$(cat clamav-version.txt 2>/dev/null)\`"
+            echo
+            echo "### Repository"
+            echo '```'
+            sed -n '/SCAN SUMMARY/,$p' repo-scan.txt 2>/dev/null
+            echo '```'
+            echo "### Newest release ($(cat release-tag.txt 2>/dev/null || echo none))"
+            echo '```'
+            if grep -q "SCAN SUMMARY" release-scan.txt 2>/dev/null; then sed -n '/SCAN SUMMARY/,$p' release-scan.txt; else cat release-scan.txt 2>/dev/null; fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

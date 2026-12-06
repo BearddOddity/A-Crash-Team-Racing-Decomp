@@ -18,6 +18,8 @@
   <a href="docs/LAUNCHER.md"><img src="docs/images/badges/launcher.svg" height="28" alt="Launcher: Tauri, Bun and Rust"></a>
   <a href="#credits"><img src="docs/images/badges/fork.svg" height="28" alt="Fork of CTR-tools/ctr-native"></a>
   <a href="AI_DISCLOSURE.md"><img src="docs/images/badges/ai.svg" height="28" alt="AI-assisted"></a>
+  <br>
+  <a href="#virus-scan"><img src="https://github.com/BearddOddity/ctr-native/actions/workflows/virus-scan.yml/badge.svg?branch=master" height="20" alt="Virus scan (ClamAV), last run on master"></a>
 </p>
 
 <p align="center">
@@ -56,6 +58,15 @@ addition is **opt-in**. With everything off, the game plays exactly like the ori
    recompile what changed.
 
 On Linux, or to build without the launcher, see [Build it yourself](#build-it-yourself).
+
+## Virus scan
+
+Every push to `master`, every pull request and every release is scanned for viruses with
+[ClamAV](https://www.clamav.net): the whole repository with its submodules, and the newest release's files with
+their zip opened. A weekly run repeats the scan with that day's signatures, since a file can be flagged later than
+it was added. Each run's summary names the engine and signature version it used:
+[virus scan runs](https://github.com/BearddOddity/ctr-native/actions/workflows/virus-scan.yml). The badge at the
+top shows the last run on `master`.
 
 ## What's new on PC
 
