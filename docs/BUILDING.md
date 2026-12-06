@@ -11,7 +11,7 @@ The recommended native Windows toolchain is MSVC x86:
 1. Install Visual Studio 2022 or Visual Studio Build Tools 2022.
 2. Select the **Desktop development with C++** workload and a current Windows SDK.
 3. Ensure CMake 3.20 or newer is on `PATH` (standalone or the Visual Studio C++ CMake tools component).
-4. Run `build-msvc.bat`, or select the `windows-msvc-x86` CMake preset in CLion.
+4. Run `scripts\build-msvc.bat`, or select the `windows-msvc-x86` CMake preset in CLion.
 
 The existing MinGW i686 build remains supported:
 
@@ -23,7 +23,7 @@ The existing MinGW i686 build remains supported:
    ```
    If the update asks you to close the terminal, reopen MSYS2 and run the install command.
 3. Add `C:\msys64\mingw32\bin` to your system PATH
-4. Open a new Command Prompt or PowerShell and run `build.bat`.
+4. Open a new Command Prompt or PowerShell and run `scripts\build.bat`.
 
 That's it. SDL3 is compiled from vendored source -- no separate install needed.
 
@@ -42,10 +42,9 @@ with "SDL could not find X11 or Wayland development libraries").
 ## Building
 
 ```
-build-msvc.bat       # Windows, MSVC x86 (recommended)
-build.bat            # Windows, MinGW i686
-chmod +x build.sh
-./build.sh           # Linux
+scripts\build-msvc.bat       # Windows, MSVC x86 (recommended)
+scripts\build.bat            # Windows, MinGW i686
+scripts/build.sh             # Linux
 ```
 
 The shared CMake presets can also be used directly or selected as CLion CMake profiles:
@@ -67,14 +66,14 @@ Output:
 ### Clean build
 
 ```
-rmdir /s /q build    # Windows: delete cached libraries
-build.bat            # Windows: rebuild everything
+rmdir /s /q build            # Windows: delete cached libraries
+scripts\build.bat            # Windows: rebuild everything
 
 rmdir /s /q build-msvc-x86
-build-msvc.bat       # Windows MSVC: rebuild everything
+scripts\build-msvc.bat       # Windows MSVC: rebuild everything
 
-rm -rf build/        # Linux: delete cached libraries
-./build.sh           # Linux: rebuild everything
+rm -rf build/                # Linux: delete cached libraries
+scripts/build.sh             # Linux: rebuild everything
 ```
 
 ## Architecture

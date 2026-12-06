@@ -33,7 +33,7 @@ disc, so it runs anywhere the toolchain is built.
 
 ```sh
 python3 tools/matching/lock.py check     # names every matched function whose bytes changed
-python3 tools/matching/lock.py update    # after a deliberate change you verified with match.sh
+python3 tools/matching/lock.py update    # after a deliberate change you verified with scripts/match.sh
 ```
 
 A function rewritten from `__asm__` into C that compiles to the same linked bytes keeps its lock entry, so the lock

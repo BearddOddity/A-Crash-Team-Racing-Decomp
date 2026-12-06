@@ -1,4 +1,4 @@
-// Frame dump: see include/platform/native_frame_dump.h. tools/frame_dump.py reads the packets; tools/visual_check.py
+// Frame dump: see include/platform/native_frame_dump.h. tools/debug/frame_dump.py reads the packets; tools/debug/visual_check.py
 // compares the same replay frame at two settings.
 #include "platform/native_frame_dump.h"
 

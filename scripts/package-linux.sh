@@ -3,6 +3,9 @@
 
 set -euo pipefail
 
+# Run from the repository root, wherever this script is called from.
+cd "$(dirname "$0")/.."
+
 VERSION="${1:-beta-7_1}"
 BUILD_DIR="${BUILD_DIR:-build}"
 DIST_DIR="${DIST_DIR:-dist}"
@@ -12,7 +15,7 @@ BINARY_PATH="${BUILD_DIR}/ctr_native"
 
 if [[ ! -x "${BINARY_PATH}" ]]; then
     echo "ERROR: missing executable: ${BINARY_PATH}" >&2
-    echo "Run ./build.sh first." >&2
+    echo "Run scripts/build.sh first." >&2
     exit 1
 fi
 

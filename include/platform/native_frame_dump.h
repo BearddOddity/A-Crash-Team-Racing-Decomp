@@ -7,7 +7,7 @@
 // sent for it, to find a visual bug exactly. F12 dumps the next frame; --frame-dump-at N,M,... dumps those frames
 // (counted from 0 as presented); --frame-dump-dir DIR (default debug/frames). Files: frame-NNNNNN.png and .txt, and
 // while slits are filled frame-NNNNNN-mask.png, -scene.png, -filled.png and .json, and every polygon as drawn in
-// frame-NNNNNN-drawn.txt (tools/crack_check.py reads them).
+// frame-NNNNNN-drawn.txt (tools/debug/crack_check.py reads them).
 #if defined(CTR_INTERNAL)
 int NativeFrameDump_ConfigureFromArgs(int argc, char **argv);
 void NativeFrameDump_Request(void);
@@ -16,7 +16,7 @@ void NativeFrameDump_EndFrame(void);
 // 1 while this frame is being dumped.
 int NativeFrameDump_Armed(void);
 // --all-pieces: every track piece the view reaches is drawn, the level's visibility bits ignored, to tell a piece
-// the level hides from a gap between drawn pieces (tools/crack_check.py, compared with a run without it).
+// the level hides from a gap between drawn pieces (tools/debug/crack_check.py, compared with a run without it).
 int NativeFrameDump_AllPieces(void);
 // A track piece the level's draw loops reach (226_00_DrawLevelOvr1P.c), to frame-NNNNNN-pieces.txt: its index and
 // block ID, its visibility bit, whether the hidden-piece rule fills it, whether it is drawn, and how many of its

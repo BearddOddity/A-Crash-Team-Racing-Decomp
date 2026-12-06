@@ -23,7 +23,7 @@ int NativeGte_PreciseLookup(s16 sx, s16 sy, float *x, float *y, float *z);
 int NativeGte_PreciseCorners(int count, const s16 *sx, const s16 *sy, float *x, float *y, float *z);
 
 // Why the last NativeGte_PreciseCorners didn't find every corner (the frame dump counts them for
-// tools/crack_check.py): none of them has a point (a 2D polygon), a corner on a crowded pixel, an anchor with too
+// tools/debug/crack_check.py): none of them has a point (a 2D polygon), a corner on a crowded pixel, an anchor with too
 // many points to try, or some corners found and others not.
 enum NativePreciseMiss
 {
