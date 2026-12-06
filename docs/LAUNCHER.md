@@ -15,6 +15,14 @@ Play, which recompiles the game and starts
 it with a progress bar per build step. Settings has three tabs: Display,
 Graphics and Controls. Arrows, Enter and Esc, a pad, or the mouse drive it.
 
+Only Crash Team Racing builds and plays. The launcher reads the serial number
+the disc's `SYSTEM.CNF` boots and checks that the program it names is on the
+disc. It knows every CTR release (NTSC-U `SCUS-94426`, PAL `SCES-02105`, NTSC-J
+`SCPS-10118`, `SCPS-45470`, `SCPS-91230`, `SCPS-91328`), and only the NTSC-U one
+plays: the others are named and refused, and so are other games and discs whose
+serial can't be read. It reads the disc again on Play and Rebuild, and the game
+checks it once more when it starts (exit code 24, `WRONG-DISC`).
+
 It is a Tauri app in `launcher/`: the window is TypeScript built with Bun
 (`launcher/src`), the work (disc check, settings, the build, starting the game)
 is Rust (`launcher/src-tauri`). Windows 10 and 11 ship the WebView2 runtime it

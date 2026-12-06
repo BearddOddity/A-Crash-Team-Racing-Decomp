@@ -3,6 +3,7 @@
 #include <macros.h>
 
 #include <platform/native_disc_image.h>
+#include <platform/native_disc_serial.h>
 #include <platform/native_path.h>
 
 #if defined(_WIN32)
@@ -724,6 +725,58 @@ void NativeAssets_FreeBytes(struct NativeAssetsByteBuffer *bytes)
 	free(bytes->data);
 	bytes->data = NULL;
 	bytes->size = 0;
+}
+
+// Only Crash Team Racing plays (beard 2026-12-06): the serial number SYSTEM.CNF boots must be the NTSC-U release's
+// (include/platform/native_disc_serial.h, the same list as the CTR Launcher's), and the program it names must be on
+// the disc. Read from the disc image when there is one (a SYSTEM.CNF put beside it doesn't stand in for it), else
+// from the extracted files.
+int NativeAssets_CheckDisc(void)
+{
+	struct NativeAssetsByteBuffer cnf = {NULL, 0};
+	struct NativeAssetsByteBuffer program = {NULL, 0};
+	char name[32];
+	char serial[NATIVE_DISC_SERIAL_SIZE];
+	int fromImage = NativeDiscImage_IsAvailable();
+	const char *where = fromImage ? "assets/ctr-u.bin" : "the extracted files in assets/";
+
+	int read = fromImage ? NativeDiscImage_ReadFileBytes("SYSTEM.CNF", 0, &cnf.data, &cnf.size) : NativeAssets_ReadHostBytes("SYSTEM.CNF", &cnf);
+	int ok = read && NativeDiscSerial_FromSystemCnf(cnf.data, (size_t)cnf.size, name, sizeof(name), serial, sizeof(serial));
+	NativeAssets_FreeBytes(&cnf);
+	if (!ok)
+	{
+		fprintf(stderr, "[CTR Native] The disc's serial number couldn't be read (SYSTEM.CNF in %s). CTR Native plays only Crash Team Racing (%s).\n",
+		        where, NATIVE_DISC_SERIAL_PLAYS);
+		return 0;
+	}
+
+	if (strcmp(serial, NATIVE_DISC_SERIAL_PLAYS) != 0)
+	{
+		const char *release = NativeDiscSerial_CtrRelease(serial);
+		if (release != NULL)
+		{
+			fprintf(stderr, "[CTR Native] This disc is the %s release of Crash Team Racing (%s). CTR Native plays the NTSC-U release (%s) only.\n",
+			        release, serial, NATIVE_DISC_SERIAL_PLAYS);
+		}
+		else
+		{
+			fprintf(stderr, "[CTR Native] This disc is not Crash Team Racing: its serial number is %s. CTR Native plays only Crash Team Racing (%s).\n",
+			        serial, NATIVE_DISC_SERIAL_PLAYS);
+		}
+		return 0;
+	}
+
+	int there = fromImage ? NativeDiscImage_ReadFileBytes(name, 0, &program.data, &program.size) : NativeAssets_ReadHostBytes(name, &program);
+	there = there && (program.size >= 8) && (memcmp(program.data, "PS-X EXE", 8) == 0);
+	NativeAssets_FreeBytes(&program);
+	if (!there)
+	{
+		fprintf(stderr, "[CTR Native] This copy of Crash Team Racing is incomplete or changed: SYSTEM.CNF names %s, which is not in %s.\n", name, where);
+		return 0;
+	}
+
+	printf("[CTR Native] Disc: Crash Team Racing NTSC-U (%s)\n", serial);
+	return 1;
 }
 
 internal void NativeAssets_PrintHeader(void)

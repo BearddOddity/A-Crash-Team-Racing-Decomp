@@ -169,6 +169,12 @@ pub fn exit_words(code: i32, ran_secs: u64) -> ExitWords {
             true,
         ),
         23 => w("BAD-OPTION", "The game was started with an option it couldn't use.", "Show log names the option.", true),
+        24 => w(
+            "WRONG-DISC",
+            "The game plays only Crash Team Racing NTSC-U (SCUS-94426), and the disc in its assets folder is not that one.",
+            "Choose your CTR disc again with CHOOSE DISC, then press Play. Show log names the disc it found.",
+            true,
+        ),
         3 | 0xE0000CA1 | 0xC0000409 => w("CRASH-ABORT", "The game stopped itself when it found something wrong.", SEND, false),
         0xC0000005 => w("CRASH-MEMORY", "The game crashed: it used memory that wasn't there.", SEND, false),
         0xC00000FD => w("CRASH-STACK", "The game crashed: it ran out of stack.", SEND, false),
@@ -407,6 +413,7 @@ mod tests {
         assert_eq!(after_exit(1, 300, None, false).0, "The game was closed: ENDED");
         assert_eq!(after_exit(0xC000013Au32 as i32, 300, None, false).0, "The game was closed: CLOSED");
         assert_eq!(exit_words(0xC00000FDu32 as i32, 5).code, "CRASH-STACK");
+        assert_eq!((exit_words(24, 1).code.as_str(), exit_words(24, 1).start), ("WRONG-DISC", true));
         assert_eq!(exit_words(77, 5).code, "EXIT-77");
         assert_eq!(exit_words(0xC0001234u32 as i32, 5).code, "EXIT-C0001234");
     }

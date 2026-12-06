@@ -31,5 +31,7 @@ FILE *NativeAssets_OpenHostBigfile(const char *mode);
 int NativeAssets_ReadBytes(const char *path, int readMode, struct NativeAssetsByteBuffer *bytes);
 void NativeAssets_FreeBytes(struct NativeAssetsByteBuffer *bytes);
 int NativeAssets_Validate(void);
+// Only Crash Team Racing NTSC-U plays: 0, with the reason on stderr, for any other disc (platform/native_assets.c).
+int NativeAssets_CheckDisc(void);
 
 #endif

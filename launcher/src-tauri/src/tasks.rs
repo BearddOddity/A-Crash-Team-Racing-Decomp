@@ -326,8 +326,10 @@ impl Worker {
     }
 
     pub fn run(mut self, play: bool, clean: bool, demo: bool) {
-        let mut ok = true;
-        if play {
+        // Only Crash Team Racing builds and plays (beard 2026-12-06): the disc is read again now, not trusted from
+        // when it was chosen.
+        let mut ok = self.check_disc();
+        if ok && play {
             ok = self.place_disc();
         }
         if ok && !self.cancelled() {
@@ -398,6 +400,25 @@ impl Worker {
         code
     }
 
+    /// Reads the chosen disc again (its serial number, disc::analyze_bin) and keeps what it found: false, with the
+    /// reason on screen, unless it is CTR NTSC-U.
+    fn check_disc(&mut self) -> bool {
+        let chosen = self.shared.inner.lock().unwrap().disc.bin.clone();
+        let disc = if chosen.is_empty() { crate::disc::DiscInfo::default() } else { crate::disc::analyze_bin(Path::new(&chosen)) };
+        self.shared.inner.lock().unwrap().disc = disc.clone();
+        if disc.state == 1 {
+            return true;
+        }
+        if disc.state == 0 {
+            self.status("Add your Crash Team Racing disc first");
+            self.detail("Drop the folder with your .bin/.cue or .iso on the window, or choose it in the menu.");
+        } else {
+            self.status(disc.title);
+            self.detail(disc.detail);
+        }
+        false
+    }
+
     /// The player's disc where the game reads it, assets\ctr-u.bin: a hard link on the same drive (instant,
     /// no extra space), else a copy. Their own file is never changed or moved.
     fn place_disc(&mut self) -> bool {
@@ -413,8 +434,9 @@ impl Worker {
         let _ = fs::create_dir_all(&assets);
         let size = |p: &Path| fs::metadata(p).map(|m| m.len()).ok();
         if dest.exists() {
-            if size(&dest).is_some() && size(&dest) == size(&bin) {
-                return true; // the same disc, linked or copied before
+            // The same disc, linked or copied before (and still CTR: a file put there by hand is read too).
+            if size(&dest).is_some() && size(&dest) == size(&bin) && crate::disc::analyze_bin(&dest).state == 1 {
+                return true;
             }
             // Someone else's file: keep it, under another name.
             if let Some(keep) = (1..100).map(|i| assets.join(format!("ctr-u.bin.old{i}"))).find(|p| !p.exists()) {
