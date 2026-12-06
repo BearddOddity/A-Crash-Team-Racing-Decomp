@@ -4,6 +4,9 @@
 
 set -e
 
+# Run from the repository root, wherever this script is called from.
+cd "$(dirname "$0")/.."
+
 if ! command -v gcc &>/dev/null; then
     echo "ERROR: gcc not found"
     echo "Install: sudo apt install gcc-multilib"

@@ -3,8 +3,8 @@
 whether the slit filler closed it, and what the pieces on each side were.
 
     ctr_native --demo --demo-track 14 --frame-dump-at 600,900 --frame-dump-dir debug/frames/t14
-    python3 tools/crack_check.py debug/frames/t14                 # every dumped frame in the folder
-    python3 tools/crack_check.py debug/frames --recursive --crops 8
+    python3 tools/debug/crack_check.py debug/frames/t14                 # every dumped frame in the folder
+    python3 tools/debug/crack_check.py debug/frames --recursive --crops 8
 
 Reads the frame dump's slit pictures (platform/native_frame_dump.c, while fill_slits is on): frame-NNNNNN-mask.png
 (what drew each pixel: 0 nothing, 1 sky, an even 2..254 a grown track piece, an odd 3..253 a track piece drawn at

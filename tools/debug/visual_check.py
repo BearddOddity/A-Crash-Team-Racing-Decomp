@@ -2,8 +2,8 @@
 """Visual check: the same replay frames drawn at the PS1's resolution and in HD, and where they differ by more than
 sharpness (a seam, a gap, a wrong colour, a shifted HUD piece).
 
-    python3 tools/visual_check.py --replay debug/reports/coco.ctrreplay
-    python3 tools/visual_check.py --replay coco.ctrreplay --frames 300,900,1500 --scale 6 --hd-text
+    python3 tools/debug/visual_check.py --replay debug/reports/coco.ctrreplay
+    python3 tools/debug/visual_check.py --replay coco.ctrreplay --frames 300,900,1500 --scale 6 --hd-text
 
 Testing ground: record the title screen's demo race once (ctr_native --record, touch nothing, close after the
 demo race) and check every visual change against it.
@@ -12,7 +12,7 @@ Both runs play the replay with the CRT effect off, at the same window size; only
 or assets when asked). Each frame's two pictures are averaged over PS1-pixel blocks, so extra sharpness cancels out;
 a block whose colour still differs by more than --threshold is marked. Results in --out (default debug/visual-check):
 frame-NNNNNN-marked.png (the HD picture, marked blocks in magenta) and report.txt. Exit 1 when any block is marked.
-Then `python3 tools/frame_dump.py <out>/hd/frame-NNNNNN.txt --at X,Y` names what was drawn there.
+Then `python3 tools/debug/frame_dump.py <out>/hd/frame-NNNNNN.txt --at X,Y` names what was drawn there.
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ import sys
 import zlib
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 from replay_check import default_exe  # noqa: E402
 

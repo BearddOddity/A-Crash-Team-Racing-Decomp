@@ -1,6 +1,9 @@
 @echo off
 setlocal
 
+:: Run from the repository root, wherever this script is called from.
+cd /d "%~dp0.."
+
 :: CTR Native Build Script (Windows)
 :: Requires MSYS2 MinGW32 tools in PATH
 

@@ -19,9 +19,11 @@
 # Runtime state.
 /memcards/
 /logs/
-# CTR Launcher settings when it runs from a checkout.
+# CTR Launcher settings and window data when it runs from a checkout.
 /ctr_native.ini
 /launcher.ini
+/webview-data/
+/crashes/
 # The commit a CTR Launcher package's source copy came from (tools/launcher/package_windows.py writes it).
 /BUILD_ID
 *.log

@@ -10,8 +10,8 @@ shrinks each HD letter (ours, and Crash-a-Like's) back to one pixel a texel and 
     colour  mean RGB difference over the texels opaque in both (0-255)
     stairs  the disc's staircase notches HD left square (100% = as pixelated as the disc, 0% = all smoothed)
 
-    python3 tools/font_check.py fonts/hd/0            # every letter, worst first, and sheet.png
-    python3 tools/font_check.py --selftest
+    python3 tools/debug/font_check.py fonts/hd/0            # every letter, worst first, and sheet.png
+    python3 tools/debug/font_check.py --selftest
 
 sheet.png: one row a letter, the disc at 8x (nearest) | Crash-a-Like | ours | our colour difference a texel
 (white = 64+).

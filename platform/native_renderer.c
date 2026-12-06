@@ -3483,7 +3483,7 @@ internal u8 *NativeRenderer_ReadTarget(const struct NativeRenderTarget *target, 
 	return flipped;
 }
 
-// The frame dump's slit pictures (tools/crack_check.py), when slits were filled this frame: <base>-mask.png (each
+// The frame dump's slit pictures (tools/debug/crack_check.py), when slits were filled this frame: <base>-mask.png (each
 // pixel's mark, NativeGpu_MarkSlits, in red, green and blue alike), <base>-scene.png (the picture before filling)
 // and <base>-filled.png (after), all at the main target's size, and <base>.json (sizes, the PS1 display size,
 // counts). 1 when written.

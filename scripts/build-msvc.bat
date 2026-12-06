@@ -1,6 +1,9 @@
 @echo off
 setlocal
 
+:: Run from the repository root, wherever this script is called from.
+cd /d "%~dp0.."
+
 :: CTR Native MSVC Build Script (Windows x86)
 :: Requires Visual Studio 2022 or Build Tools with the Desktop C++ workload.
 

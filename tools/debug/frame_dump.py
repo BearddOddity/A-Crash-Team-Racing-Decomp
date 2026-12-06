@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Read a frame dump's packets (ctr_native F12 or --frame-dump-at, platform/native_frame_dump.c).
 
-    python3 tools/frame_dump.py debug/frames/frame-000300.txt              # a count of every kind of packet
-    python3 tools/frame_dump.py debug/frames/frame-000300.txt --at 160,120 # the polygons over PS1 pixel (160, 120), last drawn last
+    python3 tools/debug/frame_dump.py debug/frames/frame-000300.txt              # a count of every kind of packet
+    python3 tools/debug/frame_dump.py debug/frames/frame-000300.txt --at 160,120 # the polygons over PS1 pixel (160, 120), last drawn last
 
 --at takes the point in the PS1 picture (320 x 240 for most of the game), the drawing offset (GP0 E5) applied.
 """

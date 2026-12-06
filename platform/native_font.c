@@ -2208,7 +2208,7 @@ void NativeFont_ExportLetter(int fontType, int c, int advance, int height, unsig
 	NATIVE_FONT_MKDIR(dir);
 	snprintf(path, sizeof(path), "%s/%02x.png", dir, c);
 	NativeFont_WritePng(path, rebuilt, NATIVE_FONT_REBUILT_W(w), NATIVE_FONT_REBUILT_W(h));
-	// Beside it, for tools/font_check.py: the disc's own texels, the letter as a vector (SVG), and Crash-a-Like's
+	// Beside it, for tools/debug/font_check.py: the disc's own texels, the letter as a vector (SVG), and Crash-a-Like's
 	// (the built-in traced font) drawn over the same texels, when it has the letter.
 	snprintf(path, sizeof(path), "%s/%02x.disc.png", dir, c);
 	NativeFont_WritePng(path, texels, w, h);

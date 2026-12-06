@@ -28,6 +28,7 @@
   <a href="#where-it-stands">Where it stands</a> ·
   <a href="#the-launcher">Launcher</a> ·
   <a href="#build-it-yourself">Build it</a> ·
+  <a href="#repository-layout">Layout</a> ·
   <a href="#docs">Docs</a> ·
   <a href="#credits">Credits</a>
 </p>
@@ -154,14 +155,34 @@ here and rebuilds; **Roll back** puts the earlier source back. Details: [docs/LA
 ## Build it yourself
 
 ```
-build.sh             # Linux (32-bit: see docs/BUILDING.md for the packages)
-build.bat            # Windows, MinGW i686
+scripts/build.sh             # Linux (32-bit: see docs/BUILDING.md for the packages)
+scripts\build-msvc.bat       # Windows, MSVC x86
+scripts\build.bat            # Windows, MinGW i686
 ```
 
 On Windows the builds that work today use clang-cl in Visual Studio's x86 environment (`vcvars32`) with CMake and
 Ninja: the game's GCC statement expressions stop plain MSVC. `CMakePresets.json` has the shared configurations.
 Put your disc at `assets/ctr-u.bin` beside the build. Everything else is in
 [docs/BUILDING.md](docs/BUILDING.md) and [docs/RUNNING.md](docs/RUNNING.md).
+
+## Repository layout
+
+```
+ctr-native/
+├── game/          the game: C decompiled from the PS1 executable, one file or folder per system
+├── platform/      the PC side: renderer, GTE, sound, disc, pads, memory cards, settings, PC features
+├── include/       headers for both, with platform/ for the PC layer's
+├── main.c         the program's entry point: builds game/ and platform/ as one unit
+├── launcher/      CTR Launcher: Rust (Tauri) and TypeScript (Bun), in the game's menu style
+├── tests/         unit tests ctest runs, under the sanitizers too
+├── tools/         check.py (every check), matching/, launcher/ packaging, debug/ picture tools
+├── scripts/       one-command builds: build.sh, build-msvc.bat, build.bat, match.sh
+├── metadata/      the retail exe's map: matching manifest, match lock, symbols, disc layout
+├── docs/          how it builds, runs and is checked
+└── externals/     vendored third-party code: SDL3, stb, cgltf and the PS1 compiler chain
+```
+
+Each folder has a short README of its own.
 
 ## Docs
 

@@ -157,7 +157,7 @@ void ClearSplits(void)
 // v_mark): 1 the sky, 2..254 a track piece (one number per polygon, round and round, so two pieces side by side
 // differ), 255 anything else (karts, effects, the HUD); 0, as made, for what the OT walk doesn't reach. A track
 // piece grown to close cracks (NativeGpu_Grow) takes an even number, one drawn at the PS1's corners an odd one, so
-// the frame dump's slit mask tells which side of a crack wasn't grown (tools/crack_check.py); the two never share
+// the frame dump's slit mask tells which side of a crack wasn't grown (tools/debug/crack_check.py); the two never share
 // a number.
 global_variable u8 s_nativeGpuTrackMark = 2;
 global_variable u8 s_nativeGpuTrackMarkFlat = 3;
@@ -356,7 +356,7 @@ static bool s_nativeGpuSkyLayer; // the packet is the sky's (the frame dump tell
 static GrVertex *s_nativeGpuGrown; // the last polygon grown, until its texture coordinates are set
 static float s_nativeGpuGrownX[4], s_nativeGpuGrownY[4];
 // Opaque track and sky polygons that could grow since the last frame dump, and what became of them (the frame
-// dump writes them, tools/crack_check.py reads them): [0] tried, [1] grown, then NativePreciseMiss's reasons.
+// dump writes them, tools/debug/crack_check.py reads them): [0] tried, [1] grown, then NativePreciseMiss's reasons.
 static u32 s_nativeGpuGrowStats[2 + NATIVE_PRECISE_MISS_COUNT];
 
 #if defined(CTR_INTERNAL)
@@ -490,7 +490,7 @@ internal void NativeGpu_Precise(GrVertex *vertex, VERTTYPE **p, int count)
 	}
 }
 
-// The frame dump's record of a polygon as drawn (tools/crack_check.py): its corners as the game gave them and as
+// The frame dump's record of a polygon as drawn (tools/debug/crack_check.py): its corners as the game gave them and as
 // placed (precise, grown), with what it is.
 internal void NativeGpu_DumpPolygon(const GrVertex *vertex, int count)
 {

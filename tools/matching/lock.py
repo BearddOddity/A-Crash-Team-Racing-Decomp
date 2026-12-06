@@ -294,7 +294,7 @@ def main(argv: list[str] | None = None) -> int:
         print(line)
     if lines or errors:
         print(f"lock: {len(lines)} section(s) differ from the lock, {len(errors)} compile error(s). "
-              "A deliberate change: verify it on the retail exe (match.sh check), then `lock.py update`.")
+              "A deliberate change: verify it on the retail exe (scripts/match.sh check), then `lock.py update`.")
         return 1
     print(f"lock: {count} sections in {len(new)} targets are as locked")
     return 0
