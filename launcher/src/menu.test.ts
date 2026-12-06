@@ -26,6 +26,7 @@ function settings(over: Partial<Settings> = {}): Settings {
     brightness: 0,
     texfilter: false,
     dither: 1,
+    texture_distance: 0,
     precise_vertices: false,
     perspective_textures: false,
     hd_skins: false,
@@ -173,6 +174,13 @@ describe("settings", () => {
     expect(change(hd, "font", 1, RES).font).toBe("crash-a-like");
     // HD assets: their own switch, off by default
     expect(change(settings(), "hd_assets", 1, RES).hd_assets).toBe(true);
+  });
+
+  test("texture distance cycles PS1, 2X, 4X", () => {
+    expect(settingsRows(view(), 1).find((r) => r.id === "texture_distance")!.value).toBe("PS1");
+    expect(change(settings(), "texture_distance", 1, RES).texture_distance).toBe(1);
+    expect(change(settings(), "texture_distance", -1, RES).texture_distance).toBe(2);
+    expect(change({ ...settings(), texture_distance: 2 }, "texture_distance", 1, RES).texture_distance).toBe(0);
   });
 
   test("dithering cycles off, PS1, fine", () => {
