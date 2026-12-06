@@ -1,5 +1,5 @@
-//! Update from merged pull requests: what CHECK FOR UPDATE does by default (launcher.ini `[update] source =
-//! merges`; `releases` is update.rs, the launcher itself, for later).
+//! Update from merged pull requests: what CHECK FOR UPDATE does for a developer's git checkout (launcher.ini
+//! `[update] source = merges`; `releases`, a package's default, is update.rs).
 //!
 //! What changes is the game's source: Play recompiles the game from it, so a pull request merged into master
 //! on GitHub (BearddOddity/ctr-native) reaches the player at their next Play. When the source is a git checkout
@@ -340,7 +340,7 @@ fn unpack(zip_path: &Path, to: &Path) -> Result<(), String> {
 }
 
 /// A source this launcher can build: ctr-native's, with a build recipe of the format it reads.
-fn usable(src: &Path) -> Result<(), String> {
+pub(crate) fn usable(src: &Path) -> Result<(), String> {
     if !looks_like_source(src) {
         return Err("The download is not ctr-native's source".into());
     }
@@ -364,7 +364,7 @@ fn files(root: &Path) -> Vec<PathBuf> {
     out
 }
 
-fn same_bytes(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_bytes(a: &Path, b: &Path) -> bool {
     let (Ok(ma), Ok(mb)) = (fs::metadata(a), fs::metadata(b)) else { return false };
     if ma.len() != mb.len() {
         return false;
@@ -389,7 +389,7 @@ fn set_time(p: &Path, t: std::time::SystemTime) {
 }
 
 /// Each file of `new` that `old` holds with the same bytes takes old's time, so the build sees it unchanged.
-fn keep_times(old: &Path, new: &Path) {
+pub(crate) fn keep_times(old: &Path, new: &Path) {
     for rel in files(new) {
         let (o, n) = (old.join(&rel), new.join(&rel));
         if same_bytes(&o, &n) {
@@ -411,7 +411,7 @@ fn touch_changed(before: &Path, now: &Path) {
 }
 
 /// source\ -> source.backup\, source.new\ -> source\; on failure source\ is put back.
-fn swap_in(src: &Path, new: &Path) -> Result<(), String> {
+pub(crate) fn swap_in(src: &Path, new: &Path) -> Result<(), String> {
     let backup = sibling(src, "backup");
     if backup.exists() {
         fs::remove_dir_all(&backup).map_err(|e| format!("Failed to remove the older backup {}: {e}", backup.display()))?;
@@ -424,7 +424,7 @@ fn swap_in(src: &Path, new: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn copy_rollback(src: &Path) -> Result<String, String> {
+pub(crate) fn copy_rollback(src: &Path) -> Result<String, String> {
     let backup = sibling(src, "backup");
     if !looks_like_source(&backup) {
         return Err("No earlier source to roll back to".into());
@@ -714,7 +714,7 @@ fn git_rollback(paths: &Paths, dir: &Path) -> Result<String, String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::io::Write;
     use std::net::TcpListener;
@@ -779,7 +779,7 @@ mod tests {
     }
 
     /// A small ctr-native source: what looks_like_source and Recipe::load want.
-    fn write_source(dir: &Path, main: &str) {
+    pub(crate) fn write_source(dir: &Path, main: &str) {
         fs::create_dir_all(dir.join("tools/launcher")).unwrap();
         fs::create_dir_all(dir.join("game")).unwrap();
         fs::write(dir.join("CMakeLists.txt"), "project(CTR-Native C)\n").unwrap();

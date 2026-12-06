@@ -500,7 +500,7 @@ async function checkAndInstallUpdate() {
     // Rollback is offered whenever an earlier source or launcher was kept, update or not; a note (why an
     // update waits, GitHub not reached) is shown too.
     if (!info.available && !info.can_rollback && !info.release_notes) {
-      say(merges ? `Up to date with master (${info.current_version})` : `You have the latest launcher (${info.current_version})`);
+      say(merges ? `Up to date with master (${info.current_version})` : `You have the newest release (${info.current_version})`);
       return;
     }
     const rows: Row[] = [{ id: "cancel", kind: "action" as RowKind, label: "CANCEL", enabled: true, hint: "" }];
@@ -518,9 +518,11 @@ async function checkAndInstallUpdate() {
     const sourceToo = info.latest_version !== info.current_version;
     const then = rebuilds
       ? `The launcher builds itself again on this PC (a few minutes), then restarts${sourceToo ? "; the next Play rebuilds the game" : ""}.`
-      : info.restart
-        ? "The launcher restarts once it is in."
-        : "The next Play rebuilds the game with it.";
+      : !merges
+        ? "The new launcher and the game's source go in, then the launcher restarts and the next Play rebuilds the game. Your settings, saves and disc stay."
+        : info.restart
+          ? "The launcher restarts once it is in."
+          : "The next Play rebuilds the game with it.";
     const back = info.rollback_restart
       ? info.rollback_version === info.current_version
         ? "Rolling back puts the launcher it replaced back, and restarts."
@@ -534,8 +536,8 @@ async function checkAndInstallUpdate() {
         : `Version ${info.latest_version} is available (you have ${info.current_version}). ${then}${notes ? `\n\n${notes}` : ""}`
       : merges
         ? `${notes || `The game's source is up to date (master's ${info.current_version}).`}${info.can_rollback ? `\n\n${back}` : ""}`
-        : `You have the latest launcher (${info.current_version}). Rolling back puts ${info.rollback_version} back and restarts.${notes ? `\n\n${notes}` : ""}`;
-    const title = info.available ? (merges ? (rebuilds && !sourceToo ? "NEW LAUNCHER" : "NEW MERGES") : "UPDATE AVAILABLE") : merges ? "GAME SOURCE" : "LAUNCHER VERSION";
+        : `You have the newest release (${info.current_version}). Rolling back puts ${info.rollback_version} back (the launcher and the game's source it replaced) and restarts.${notes ? `\n\n${notes}` : ""}`;
+    const title = info.available ? (merges ? (rebuilds && !sourceToo ? "NEW LAUNCHER" : "NEW MERGES") : "NEW RELEASE") : merges ? "GAME SOURCE" : "RELEASE";
     // The check is over and the dialog tells the rest: the status box goes back to what it said (it read
     // "Checking for updates..." until something else was done).
     v.status = before.status;

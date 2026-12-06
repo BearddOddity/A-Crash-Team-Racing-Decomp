@@ -47,22 +47,44 @@ install for the player):
 python tools/launcher/package_windows.py --zip
 ```
 
-Check for Update takes in what was merged on GitHub: the pull requests merged
-into `master` of BearddOddity/ctr-native since the game's source was made are
-listed, and taking them in updates the source, so the next Play rebuilds the
-game with them (only what they changed is recompiled). A package's `source/`
-is replaced by master's newest commit, the old one kept as `source.backup/`; a
-source that is a git checkout is fast-forwarded with git, only while it is on
-`master` with no commits of its own. Roll back puts the earlier source back.
-When the source is a git checkout and the merges changed `launcher/`, the
-launcher builds itself again there (Bun and Rust on that PC, as
-`package_windows.py` builds it; the output goes to `logs/launcher-build.log`),
-takes the running one's place and restarts; the one it replaced is kept as
-`CTR Launcher.exe.backup` and comes back with Roll back. A PC without Bun and
-Rust keeps its launcher until there are releases.
-That is the default, saved in `launcher.ini` as `source = merges` under
-`[update]`; `source = releases` instead installs a newer launcher from a
-published GitHub release (a `CTR-Launcher.zip`), for when there are releases.
+Check for Update looks where `launcher.ini` says, under `[update]`:
+
+- `source = releases`, a package's default: the newest published GitHub release
+  of BearddOddity/ctr-native whose tag is a newer version than this launcher
+  (`v1.0.1` after 1.0.0; drafts and pre-releases are never offered). Its
+  `CTR-Launcher*.zip` (what `package_windows.py --zip` writes) brings the new
+  `CTR Launcher.exe` (and `WebView2Loader.dll`), the game's `source/` and, when
+  its `compiler/COMPILER.json` differs, its `compiler/`. The launcher restarts,
+  and the next Play recompiles only what changed. Settings, memory cards, logs,
+  mods, fonts and the disc stay. What it replaced is kept (`CTR Launcher.exe.backup`,
+  `source.backup/`, `compiler.backup/`) and Roll back puts it back.
+- `source = merges`, the default when the source is a git checkout: the pull
+  requests merged into `master` since the game's source was made are listed,
+  and taking them in updates the source, so the next Play rebuilds the game with
+  them (only what they changed is recompiled). A package's `source/` is replaced
+  by master's newest commit, the old one kept as `source.backup/`; a source that
+  is a git checkout is fast-forwarded with git, only while it is on `master` with
+  no commits of its own. Roll back puts the earlier source back. When the source
+  is a git checkout and the merges changed `launcher/`, the launcher builds
+  itself again there (Bun and Rust on that PC, as `package_windows.py` builds it;
+  the output goes to `logs/launcher-build.log`), takes the running one's place
+  and restarts; the one it replaced is kept as `CTR Launcher.exe.backup` and
+  comes back with Roll back.
+
+A `launcher.ini` that already names a source keeps it.
+
+## Making a release
+
+A release's tag is the version of the launcher in it, so Update knows the
+launcher it installed is that release:
+
+1. Set the new version in `launcher/src-tauri/Cargo.toml`,
+   `launcher/src-tauri/tauri.conf.json` and `launcher/package.json`, and merge it.
+2. From that commit, in a fresh folder: `python tools/launcher/package_windows.py --zip`
+   (no `--cover`: cover art never goes in a release).
+3. Publish a GitHub release tagged `v<version>` with the zip attached under a name
+   holding `CTR-Launcher` (for example `CTR-Launcher-v1.0.1.zip`). The virus scan
+   workflow scans the published zip.
 
 The package carries no CMake and no Ninja. Play runs
 `tools/launcher/build-recipe.json`: every compile, the SDL archive and the link,

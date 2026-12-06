@@ -121,8 +121,8 @@ export interface UpdateInfo {
   can_rollback: boolean;
   /** the version that would be restored on rollback */
   rollback_version: string;
-  /** launcher.ini's [update] source: "merges" (merged pull requests into the game's source, the default) or
-   * "releases" (a new launcher) */
+  /** launcher.ini's [update] source: "releases" (a published release: the launcher and the game's source, a
+   * package's default) or "merges" (merged pull requests into the game's source, a developer's checkout) */
   source: "merges" | "releases";
   /** whether the launcher starts again after an install (a new launcher: a release, or merges that changed
    * launcher\ and are built on this PC) */
@@ -174,6 +174,9 @@ export interface View {
   /** changes when the game writes its rebuilt letters again (HD text on); empty with none */
   hd_key: string;
   version: string;
+  /** where CHECK FOR UPDATE looks (launcher.ini [update] source): published releases (a package's default) or
+   *  pull requests merged into master (a developer's checkout) */
+  update_source: "merges" | "releases";
   /** update information from GitHub */
   update?: UpdateInfo;
 }

@@ -1,19 +1,25 @@
-//! Update and rollback for CTR Launcher, from one of two places (launcher.ini `[update] source`):
+//! Update and rollback for CTR Launcher, from one of two places (launcher.ini `[update] source`, saved there on
+//! first start):
 //!
-//!   merges     (the default, saved there on first start) merges.rs: the pull requests merged into master
-//!              come into the game's source, and the next Play rebuilds the game with them.
-//!   releases   (for later) this file: a published release replaces the launcher itself.
-//!
-//! In merges mode the launcher changes too, built on this PC from the merged source (rebuild.rs).
+//!   releases   (the default for a package, beard 2026-12-06: players follow the published releases) this
+//!              file: a published release replaces the launcher and the game's source.
+//!   merges     (the default for a developer's git checkout) merges.rs: the pull requests merged into master
+//!              come into the game's source, and the next Play rebuilds the game with them. The launcher
+//!              changes too, built on this PC from the merged source (rebuild.rs).
 //!
 //! Releases: asks GitHub for the fork's latest release (BearddOddity/ctr-native), and when its tag is
-//! newer than this launcher's version (Cargo.toml / tauri.conf.json), downloads the release's
-//! CTR-Launcher*.zip (what `package_windows.py --zip` writes), takes `CTR Launcher.exe` out of it
-//! and puts it in place of this one. The launcher it replaced is kept beside it as
-//! `CTR Launcher.exe.backup` (with its version in `.backup.version`).
+//! newer than this launcher's version (Cargo.toml / tauri.conf.json: a release's tag is the version of the
+//! launcher in it), downloads the release's CTR-Launcher*.zip (what `package_windows.py --zip` writes) and
+//! takes out of it:
+//!   `CTR Launcher.exe` (and the `WebView2Loader.dll` beside it), in place of this one; the launcher it
+//!     replaced is kept as `CTR Launcher.exe.backup` (its version in `.backup.version`);
+//!   `source\`, in place of a package's game source (merges.rs swaps it: the one it replaced is kept as
+//!     `source.backup\`, files with the same bytes keep their times, so Play recompiles only what changed);
+//!   `compiler\`, only when the release's is another one (its COMPILER.json differs); the one it replaced
+//!     is kept as `compiler.backup\`.
+//! Settings, memory cards, logs, mods, fonts and the disc are left alone.
 //!
-//! Rollback: puts that backup back in place. Only the launcher itself changes; the game, its
-//! source, settings and memory cards are left alone.
+//! Rollback: puts those backups back in place.
 //!
 //! A release is offered only when it is not a draft or a pre-release, its tag is a newer version
 //! (`v1.0.1` after 1.0.0), and it has a .zip holding `CTR Launcher.exe`.
@@ -33,7 +39,7 @@ use std::time::{Duration, Instant};
 
 use crate::ini::Ini;
 use crate::merges;
-use crate::paths::Paths;
+use crate::paths::{Mode, Paths};
 
 pub const REPO_OWNER: &str = "BearddOddity";
 pub const REPO_NAME: &str = "ctr-native";
@@ -70,23 +76,61 @@ pub enum Source {
     Releases,
 }
 
-/// The update source launcher.ini names; with none, merges, written there so the default is saved.
-pub fn source(launcher_ini: &Path) -> Source {
-    let mut ini = Ini::load(launcher_ini);
-    match ini.get("update", "source") {
-        Some(v) if v.trim().eq_ignore_ascii_case("releases") => Source::Releases,
-        Some(_) => Source::Merges,
-        None => {
-            ini.set("update", "source", "merges");
-            let _ = ini.save(launcher_ini);
-            Source::Merges
+impl Source {
+    pub fn name(self) -> &'static str {
+        match self {
+            Source::Merges => "merges",
+            Source::Releases => "releases",
         }
     }
 }
 
+/// Where Update looks when launcher.ini names nothing: merged pull requests for a developer (the game's source is
+/// a git checkout, or the launcher runs from one), published releases for everyone else (a package, beard
+/// 2026-12-06: "swap updates on launcher to monitor release builds").
+pub fn default_source(paths: &Paths) -> Source {
+    let checkout = paths.src_root.as_ref().is_some_and(|src| src.join(".git").exists());
+    if checkout || paths.mode == Mode::Dev {
+        Source::Merges
+    } else {
+        Source::Releases
+    }
+}
+
+/// The update source launcher.ini names, without writing anything (the window's view).
+pub fn source_named(paths: &Paths) -> Source {
+    match Ini::load(&paths.launcher_ini).get("update", "source") {
+        Some(v) if v.trim().eq_ignore_ascii_case("releases") => Source::Releases,
+        Some(v) if v.trim().eq_ignore_ascii_case("merges") => Source::Merges,
+        _ => default_source(paths),
+    }
+}
+
+/// The update source launcher.ini names; with none, the default, written there so it is saved (a package's
+/// launcher.ini that says merges, written by an older launcher, keeps it).
+pub fn source(paths: &Paths) -> Source {
+    let mut ini = Ini::load(&paths.launcher_ini);
+    let named = ini.get("update", "source").map(|v| v.trim().to_ascii_lowercase());
+    match named.as_deref() {
+        Some("releases") => Source::Releases,
+        Some("merges") => Source::Merges,
+        _ => {
+            let s = default_source(paths);
+            ini.set("update", "source", s.name());
+            let _ = ini.save(&paths.launcher_ini);
+            s
+        }
+    }
+}
+
+/// The game source a release replaces: a package's own copy (source\ beside the launcher), never a git checkout.
+fn package_source(paths: &Paths) -> Option<PathBuf> {
+    paths.src_root.clone().filter(|src| paths.mode == Mode::Package && !src.join(".git").exists())
+}
+
 /// What the update menu shows, from launcher.ini's source.
 pub fn check(paths: &Paths) -> Result<UpdateInfo, String> {
-    match source(&paths.launcher_ini) {
+    match source(paths) {
         Source::Merges => merges::check(paths),
         Source::Releases => check_for_update(),
     }
@@ -94,17 +138,17 @@ pub fn check(paths: &Paths) -> Result<UpdateInfo, String> {
 
 /// Installs the update; returns what to tell the player.
 pub fn apply(paths: &Paths) -> Result<String, String> {
-    match source(&paths.launcher_ini) {
+    match source(paths) {
         Source::Merges => merges::apply(paths),
-        Source::Releases => apply_update().map(|_| "Update installed. Restarting...".to_string()),
+        Source::Releases => apply_update(paths).map(|_| "Update installed. Restarting...".to_string()),
     }
 }
 
 pub fn rollback(paths: &Paths) -> Result<String, String> {
     stage("Rolling back", 0, 100, 3);
-    match source(&paths.launcher_ini) {
+    match source(paths) {
         Source::Merges => merges::rollback(paths),
-        Source::Releases => rollback_update().map(|_| "Rolled back. Restarting...".to_string()),
+        Source::Releases => rollback_update(paths).map(|_| "Rolled back. Restarting...".to_string()),
     }
 }
 
@@ -160,6 +204,7 @@ pub fn init() -> Option<String> {
     let args: Vec<String> = std::env::args().collect();
     let Some(pid) = after_update_pid(&args) else {
         let _ = std::fs::remove_file(old_path(&exe));
+        let _ = std::fs::remove_file(old_path(&exe.with_file_name(LOADER)));
         return None;
     };
     let started = Instant::now();
@@ -173,6 +218,7 @@ pub fn init() -> Option<String> {
             std::thread::sleep(Duration::from_millis(200));
         }
     }
+    let _ = std::fs::remove_file(old_path(&exe.with_file_name(LOADER)));
     Some(format!(
         "started after an update: the old launcher (process {pid}) {}, its window's data {}, {} ({} ms)",
         if exited { "had exited" } else { "was still running" },
@@ -424,11 +470,14 @@ fn check_at(exe: &Path, url: &str, current: &str) -> Result<UpdateInfo, String> 
     Ok(info)
 }
 
-pub fn apply_update() -> Result<(), String> {
-    apply_at(&exe_path()?, &release_url(), CURRENT_VERSION)
+pub fn apply_update(paths: &Paths) -> Result<(), String> {
+    apply_at(&exe_path()?, &release_url(), CURRENT_VERSION, package_source(paths).as_deref())
 }
 
-fn apply_at(exe: &Path, url: &str, current: &str) -> Result<(), String> {
+/// The DLL a windows-gnu launcher loads WebView2 through, beside it in the package (package_windows.py).
+const LOADER: &str = "WebView2Loader.dll";
+
+fn apply_at(exe: &Path, url: &str, current: &str, src: Option<&Path>) -> Result<(), String> {
     let info = check_at(exe, url, current)?;
     if !info.available {
         return Err("No update available".into());
@@ -439,13 +488,127 @@ fn apply_at(exe: &Path, url: &str, current: &str) -> Result<(), String> {
     let temp_dir = beside.join(format!("update-download-{}-{}", std::process::id(), stamp));
     let _ = std::fs::remove_dir_all(&temp_dir);
     std::fs::create_dir_all(&temp_dir).map_err(|e| format!("Failed to create temp dir: {}", e))?;
-    let result = download_and_swap(&info, exe, &temp_dir);
+    let result = download_and_swap(&info, exe, &temp_dir, src);
     let _ = std::fs::remove_dir_all(&temp_dir);
     result
 }
 
-fn download_and_swap(info: &UpdateInfo, exe: &Path, temp_dir: &Path) -> Result<(), String> {
-    stage("Downloading the update", 0, 85, 30);
+/// What a release's zip brings, unpacked: the launcher always; for a package also its game source, and its
+/// compiler when it is another one than the package's.
+struct Unpacked {
+    exe: PathBuf,
+    loader: Option<PathBuf>,
+    source: Option<PathBuf>,
+    compiler: Option<PathBuf>,
+}
+
+fn compiler_dir(src: &Path) -> PathBuf {
+    src.parent().map(|p| p.join("compiler")).unwrap_or_else(|| PathBuf::from("compiler"))
+}
+
+fn unpack_release(zip_path: &Path, temp_dir: &Path, src: Option<&Path>) -> Result<Unpacked, String> {
+    use std::io::Read;
+    let zip_file = std::fs::File::open(zip_path).map_err(|e| format!("Failed to open zip file: {}", e))?;
+    let mut archive = zip::ZipArchive::new(zip_file).map_err(|e| format!("The download is not a zip: {}", e))?;
+    // The launcher's place in the zip is the package's top folder (CTR-Launcher\ in package_windows.py's zip).
+    let top = (0..archive.len())
+        .find_map(|i| {
+            let f = archive.by_index(i).ok()?;
+            let name = f.enclosed_name()?.to_path_buf();
+            (name.file_name()? == "CTR Launcher.exe").then(|| name.parent().map(Path::to_path_buf).unwrap_or_default())
+        })
+        .ok_or("The update has no CTR Launcher.exe in it")?;
+    // The compiler comes along only when the release's isn't the one here (COMPILER.json names its build).
+    let take_compiler = match src {
+        Some(src) => {
+            let about = archive.by_name(&top.join("compiler").join("COMPILER.json").to_string_lossy().replace('\\', "/")).ok().map(|mut f| {
+                let mut v = Vec::new();
+                let _ = f.read_to_end(&mut v);
+                v
+            });
+            about.is_some_and(|a| std::fs::read(compiler_dir(src).join("COMPILER.json")).ok().as_deref() != Some(a.as_slice()))
+        }
+        None => false,
+    };
+    let mut got = Unpacked { exe: temp_dir.join("CTR Launcher.exe"), loader: None, source: None, compiler: None };
+    let mut have_exe = false;
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i).map_err(|e| format!("Failed to read the zip: {}", e))?;
+        if entry.is_dir() {
+            continue;
+        }
+        let Some(rel) = entry.enclosed_name().and_then(|n| n.strip_prefix(&top).ok().map(Path::to_path_buf)) else { continue };
+        let first = rel.components().next().map(|c| c.as_os_str().to_string_lossy().into_owned()).unwrap_or_default();
+        let single = rel.components().count() == 1;
+        let out = match first.as_str() {
+            "CTR Launcher.exe" if single => {
+                have_exe = true;
+                got.exe.clone()
+            }
+            LOADER if single => {
+                got.loader = Some(temp_dir.join(LOADER));
+                temp_dir.join(LOADER)
+            }
+            "source" if src.is_some() && !single => {
+                got.source = Some(temp_dir.join("source"));
+                temp_dir.join(&rel)
+            }
+            "compiler" if take_compiler && !single => {
+                got.compiler = Some(temp_dir.join("compiler"));
+                temp_dir.join(&rel)
+            }
+            _ => continue,
+        };
+        if let Some(dir) = out.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| format!("Failed to unpack the update: {}", e))?;
+        }
+        let mut f = std::fs::File::create(&out).map_err(|e| format!("Failed to unpack the update: {}", e))?;
+        std::io::copy(&mut entry, &mut f).map_err(|e| format!("Failed to unpack the update: {}", e))?;
+    }
+    if !have_exe {
+        return Err("The update has no CTR Launcher.exe in it".into());
+    }
+    Ok(got)
+}
+
+/// `dir` -> `dir.backup`, `new` -> `dir`; on failure `dir` is put back.
+fn swap_dir(dir: &Path, new: &Path) -> Result<(), String> {
+    let backup = sibling_dir(dir, "backup");
+    if backup.exists() {
+        std::fs::remove_dir_all(&backup).map_err(|e| format!("Failed to remove the older backup {}: {e}", backup.display()))?;
+    }
+    if dir.exists() {
+        std::fs::rename(dir, &backup).map_err(|e| format!("Failed to move {} aside (a file in it open?): {e}", dir.display()))?;
+    }
+    if let Err(e) = std::fs::rename(new, dir) {
+        let _ = std::fs::rename(&backup, dir);
+        return Err(format!("Failed to put the new {} in place: {e}", dir.display()));
+    }
+    Ok(())
+}
+
+fn sibling_dir(dir: &Path, what: &str) -> PathBuf {
+    let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    dir.with_file_name(format!("{name}.{what}"))
+}
+
+/// Puts the release's WebView2Loader.dll beside the launcher. The running launcher may have its own loaded,
+/// which Windows lets be renamed but not written over: it moves aside (removed at the next start, `init`).
+fn put_loader(exe: &Path, loader: &Path) -> Result<(), String> {
+    let here = exe.with_file_name(LOADER);
+    if crate::merges::same_bytes(&here, loader) {
+        return Ok(());
+    }
+    if here.exists() {
+        let old = old_path(&here);
+        let _ = std::fs::remove_file(&old);
+        std::fs::rename(&here, &old).map_err(|e| format!("Failed to move {LOADER} aside: {e}"))?;
+    }
+    std::fs::copy(loader, &here).map(|_| ()).map_err(|e| format!("Failed to put {LOADER} in: {e}"))
+}
+
+fn download_and_swap(info: &UpdateInfo, exe: &Path, temp_dir: &Path, src: Option<&Path>) -> Result<(), String> {
+    stage("Downloading the update", 0, 75, 30);
     let zip_path = temp_dir.join("update.zip");
     let mut response = client()?
         .get(&info.download_url)
@@ -459,33 +622,72 @@ fn download_and_swap(info: &UpdateInfo, exe: &Path, temp_dir: &Path) -> Result<(
         std::io::copy(&mut response, &mut file).map_err(|e| format!("Failed to save the download: {}", e))?;
     }
 
-    // Only the launcher comes out of the zip: the package's game source and compiler stay as they are.
-    let zip_file = std::fs::File::open(&zip_path).map_err(|e| format!("Failed to open zip file: {}", e))?;
-    let mut archive = zip::ZipArchive::new(zip_file).map_err(|e| format!("The download is not a zip: {}", e))?;
-    let index = (0..archive.len())
-        .find(|&i| {
-            archive
-                .by_index(i)
-                .ok()
-                .and_then(|f| f.enclosed_name().and_then(|p| p.file_name().map(|n| n == "CTR Launcher.exe")))
-                .unwrap_or(false)
-        })
-        .ok_or("The update has no CTR Launcher.exe in it")?;
-    let new_exe = temp_dir.join("CTR Launcher.exe");
-    {
-        let mut entry = archive.by_index(index).map_err(|e| format!("Failed to read the zip: {}", e))?;
-        let mut out = std::fs::File::create(&new_exe).map_err(|e| format!("Failed to unpack the launcher: {}", e))?;
-        std::io::copy(&mut entry, &mut out).map_err(|e| format!("Failed to unpack the launcher: {}", e))?;
+    stage("Unpacking the update", 75, 90, 10);
+    let new = unpack_release(&zip_path, temp_dir, src)?;
+    // Nothing changes until the new source is one this launcher can build.
+    if let Some(new_src) = &new.source {
+        crate::merges::usable(new_src)?;
     }
 
-    stage("Putting the new launcher in", 85, 100, 2);
+    stage("Putting the new release in", 90, 100, 4);
     std::fs::copy(exe, backup_path(exe)).map_err(|e| format!("Failed to back up the current launcher: {}", e))?;
     let _ = std::fs::write(backup_version_path(exe), &info.current_version);
-    swap_exe(exe, &new_exe)
+    let mut swapped_source = false;
+    if let (Some(src), Some(new_src)) = (src, &new.source) {
+        crate::merges::keep_times(src, new_src);
+        crate::merges::swap_in(src, new_src)?;
+        swapped_source = true;
+    }
+    let undo_source = |src: Option<&Path>| {
+        if let (true, Some(src)) = (swapped_source, src) {
+            let _ = crate::merges::copy_rollback(src);
+        }
+    };
+    if let (Some(src), Some(new_compiler)) = (src, &new.compiler) {
+        if let Err(e) = swap_dir(&compiler_dir(src), new_compiler) {
+            undo_source(Some(src));
+            return Err(e);
+        }
+    }
+    if let Some(loader) = &new.loader {
+        if let Err(e) = put_loader(exe, loader) {
+            undo_source(src);
+            return Err(e);
+        }
+    }
+    if let Err(e) = swap_exe(exe, &new.exe) {
+        undo_source(src);
+        return Err(e);
+    }
+    Ok(())
 }
 
-pub fn rollback_update() -> Result<(), String> {
-    rollback_at(&exe_path()?)
+pub fn rollback_update(paths: &Paths) -> Result<(), String> {
+    rollback_release(&exe_path()?, package_source(paths).as_deref())
+}
+
+/// Rollback after a release: the launcher it replaced, and the package's game source and compiler it replaced
+/// when it kept them.
+fn rollback_release(exe: &Path, src: Option<&Path>) -> Result<(), String> {
+    rollback_at(exe)?;
+    if let Some(src) = src {
+        if crate::paths::looks_like_source(&sibling_dir(src, "backup")) {
+            crate::merges::copy_rollback(src)?;
+        }
+        let compiler = compiler_dir(src);
+        let kept = sibling_dir(&compiler, "backup");
+        if kept.join("COMPILER.json").is_file() {
+            let gone = sibling_dir(&compiler, "rolled");
+            let _ = std::fs::remove_dir_all(&gone);
+            std::fs::rename(&compiler, &gone).map_err(|e| format!("Failed to move the compiler aside: {e}"))?;
+            if let Err(e) = std::fs::rename(&kept, &compiler) {
+                let _ = std::fs::rename(&gone, &compiler);
+                return Err(format!("Failed to put the earlier compiler back: {e}"));
+            }
+            let _ = std::fs::remove_dir_all(&gone);
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn rollback_at(exe: &Path) -> Result<(), String> {
@@ -720,7 +922,7 @@ mod tests {
         assert_eq!(info.latest_version, "1.0.1");
         assert!(!info.can_rollback);
 
-        apply_at(&exe, &url, "1.0.0").unwrap();
+        apply_at(&exe, &url, "1.0.0", None).unwrap();
         assert_eq!(std::fs::read(&exe).unwrap(), b"launcher 1.0.1");
         assert_eq!(std::fs::read(backup_path(&exe)).unwrap(), b"launcher 1.0.0");
         assert_eq!(rollback_info(&exe), (true, "1.0.0".to_string()));
@@ -742,7 +944,7 @@ mod tests {
         let port = serve(release_json("v1.0.0"), Vec::new(), 1);
         let info = check_at(&exe, &format!("http://127.0.0.1:{port}/release"), "1.0.0").unwrap();
         assert!(!info.available);
-        assert!(apply_at(&exe, "http://127.0.0.1:1/none", "1.0.0").is_err());
+        assert!(apply_at(&exe, "http://127.0.0.1:1/none", "1.0.0", None).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -773,10 +975,147 @@ mod tests {
             z.finish().unwrap();
         }
         let port = serve(release_json("v2.0.0"), buf.into_inner(), 2);
-        let err = apply_at(&exe, &format!("http://127.0.0.1:{port}/release"), "1.0.0").unwrap_err();
+        let err = apply_at(&exe, &format!("http://127.0.0.1:{port}/release"), "1.0.0", None).unwrap_err();
         assert!(err.contains("no CTR Launcher.exe"), "{err}");
         assert_eq!(std::fs::read(&exe).unwrap(), b"launcher 1.0.0");
         assert!(!backup_path(&exe).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A package as package_windows.py lays it out: the launcher, its source\ and compiler\.
+    fn package(dir: &Path, main: &str, compiler: &str) -> PathBuf {
+        let exe = dir.join("CTR Launcher.exe");
+        std::fs::write(&exe, b"launcher 1.0.0").unwrap();
+        crate::merges::tests::write_source(&dir.join("source"), main);
+        std::fs::create_dir_all(dir.join("compiler/bin")).unwrap();
+        std::fs::write(dir.join("compiler/COMPILER.json"), compiler).unwrap();
+        std::fs::write(dir.join("compiler/bin/clang.exe"), compiler).unwrap();
+        exe
+    }
+
+    /// The release's zip of such a package (its top folder CTR-Launcher\, as package_windows.py --zip writes).
+    fn release_zip(main: &str, compiler: &str) -> Vec<u8> {
+        let dir = temp(&format!("relzip-{}-{}", main.len(), compiler.len()));
+        package(&dir, main, compiler);
+        std::fs::write(dir.join("CTR Launcher.exe"), b"launcher 1.0.1").unwrap();
+        std::fs::write(dir.join(LOADER), b"loader").unwrap();
+        std::fs::write(dir.join("README.txt"), b"readme").unwrap();
+        let mut buf = std::io::Cursor::new(Vec::new());
+        {
+            let mut z = zip::ZipWriter::new(&mut buf);
+            let o = zip::write::FileOptions::default();
+            let mut stack = vec![dir.clone()];
+            while let Some(d) = stack.pop() {
+                for e in std::fs::read_dir(&d).unwrap().flatten() {
+                    let p = e.path();
+                    if p.is_dir() {
+                        stack.push(p);
+                        continue;
+                    }
+                    let rel = p.strip_prefix(&dir).unwrap().to_string_lossy().replace('\\', "/");
+                    z.start_file(format!("CTR-Launcher/{rel}"), o).unwrap();
+                    z.write_all(&std::fs::read(&p).unwrap()).unwrap();
+                }
+            }
+            z.finish().unwrap();
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        buf.into_inner()
+    }
+
+    #[test]
+    fn a_release_brings_the_launcher_and_the_game_source_into_a_package() {
+        let dir = temp("relpkg");
+        let exe = package(&dir, "int main(void) { return 0; }\n", "{\"from\": \"llvm-mingw-a\"}");
+        let src = dir.join("source");
+        std::fs::write(dir.join("launcher.ini"), "[update]\nsource = releases\n").unwrap();
+        let port = serve(release_json("v1.0.1"), release_zip("int main(void) { return 1; }\n", "{\"from\": \"llvm-mingw-b\"}"), 2);
+        apply_at(&exe, &format!("http://127.0.0.1:{port}/release"), "1.0.0", Some(&src)).unwrap();
+
+        assert_eq!(std::fs::read(&exe).unwrap(), b"launcher 1.0.1");
+        assert_eq!(std::fs::read(dir.join(LOADER)).unwrap(), b"loader");
+        assert_eq!(std::fs::read_to_string(src.join("main.c")).unwrap(), "int main(void) { return 1; }\n");
+        assert_eq!(std::fs::read_to_string(dir.join("source.backup/main.c")).unwrap(), "int main(void) { return 0; }\n");
+        assert_eq!(std::fs::read_to_string(dir.join("compiler/COMPILER.json")).unwrap(), "{\"from\": \"llvm-mingw-b\"}");
+        assert_eq!(std::fs::read_to_string(dir.join("compiler.backup/COMPILER.json")).unwrap(), "{\"from\": \"llvm-mingw-a\"}");
+        // The player's own files stay: nothing but the launcher, its loader, source\ and compiler\ are touched.
+        assert_eq!(std::fs::read_to_string(dir.join("launcher.ini")).unwrap(), "[update]\nsource = releases\n");
+        assert!(!dir.join("README.txt").exists());
+        assert!(std::fs::read_dir(&dir).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with("update-download-")));
+
+        rollback_release(&exe, Some(&src)).unwrap();
+        assert_eq!(std::fs::read(&exe).unwrap(), b"launcher 1.0.0");
+        assert_eq!(std::fs::read_to_string(src.join("main.c")).unwrap(), "int main(void) { return 0; }\n");
+        assert_eq!(std::fs::read_to_string(dir.join("compiler/COMPILER.json")).unwrap(), "{\"from\": \"llvm-mingw-a\"}");
+        assert!(!dir.join("source.backup").exists());
+        assert!(!dir.join("compiler.backup").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_same_compiler_is_left_as_it_is() {
+        let dir = temp("relsame");
+        let about = "{\"from\": \"llvm-mingw-a\"}";
+        let exe = package(&dir, "int main(void) { return 0; }\n", about);
+        let src = dir.join("source");
+        let port = serve(release_json("v1.0.1"), release_zip("int main(void) { return 2; }\n", about), 2);
+        apply_at(&exe, &format!("http://127.0.0.1:{port}/release"), "1.0.0", Some(&src)).unwrap();
+        assert_eq!(std::fs::read_to_string(src.join("main.c")).unwrap(), "int main(void) { return 2; }\n");
+        assert!(!dir.join("compiler.backup").exists());
+        assert!(dir.join("compiler/bin/clang.exe").is_file());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_release_whose_source_this_launcher_cannot_build_changes_nothing() {
+        let dir = temp("relbad");
+        let exe = package(&dir, "int main(void) { return 0; }\n", "a");
+        let src = dir.join("source");
+        // A release whose recipe is no recipe: the launcher, the source and the compiler stay.
+        let zip = {
+            let d = temp("relbadzip");
+            package(&d, "x", "b");
+            std::fs::write(d.join("source/tools/launcher/build-recipe.json"), "not a recipe").unwrap();
+            let mut buf = std::io::Cursor::new(Vec::new());
+            {
+                let mut z = zip::ZipWriter::new(&mut buf);
+                let o = zip::write::FileOptions::default();
+                for rel in ["CTR Launcher.exe", "source/CMakeLists.txt", "source/main.c", "source/tools/launcher/build-recipe.json", "compiler/COMPILER.json"] {
+                    z.start_file(format!("CTR-Launcher/{rel}"), o).unwrap();
+                    z.write_all(&std::fs::read(d.join(rel)).unwrap()).unwrap();
+                }
+                z.finish().unwrap();
+            }
+            let _ = std::fs::remove_dir_all(&d);
+            buf.into_inner()
+        };
+        let port = serve(release_json("v1.0.1"), zip, 2);
+        let err = apply_at(&exe, &format!("http://127.0.0.1:{port}/release"), "1.0.0", Some(&src)).unwrap_err();
+        assert!(err.contains("needs a newer launcher"), "{err}");
+        assert_eq!(std::fs::read(&exe).unwrap(), b"launcher 1.0.0");
+        assert_eq!(std::fs::read_to_string(src.join("main.c")).unwrap(), "int main(void) { return 0; }\n");
+        assert_eq!(std::fs::read_to_string(dir.join("compiler/COMPILER.json")).unwrap(), "a");
+        assert!(!backup_path(&exe).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_package_follows_releases_and_a_checkout_follows_merges() {
+        let dir = temp("source");
+        package(&dir, "int main(void) { return 0; }\n", "a");
+        let paths = Paths::find(&dir);
+        assert_eq!(paths.mode, Mode::Package);
+        assert_eq!(source_named(&paths), Source::Releases);
+        assert_eq!(source(&paths), Source::Releases);
+        assert_eq!(crate::ini::Ini::load(&paths.launcher_ini).get("update", "source").as_deref(), Some("releases"));
+        // A launcher.ini an older launcher wrote keeps what it says.
+        std::fs::write(&paths.launcher_ini, "[update]\nsource = merges\n").unwrap();
+        assert_eq!(source(&paths), Source::Merges);
+        // A package whose source\ is a git checkout is a developer's: merges.
+        std::fs::remove_file(&paths.launcher_ini).unwrap();
+        std::fs::create_dir_all(dir.join("source/.git")).unwrap();
+        assert_eq!(source_named(&paths), Source::Merges);
+        assert_eq!(package_source(&paths), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
