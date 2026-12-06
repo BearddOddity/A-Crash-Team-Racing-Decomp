@@ -242,6 +242,9 @@ global_variable int s_curVertexBuffer = 0;
 global_variable int s_boundVertexBuffer = -1;
 
 global_variable GLuint s_glVramFramebuffer;
+// 1 once OpenGL's functions are loaded (gladLoadGL): before that every gl* pointer is NULL, so a window or a driver
+// that failed (no OpenGL 3.3) must not reach a gl* call on its way out (NativeRenderer_Shutdown).
+global_variable int s_glLoaded;
 
 
 internal int NativeRenderer_InitialiseGLContext(char *windowName, int fullscreen)
@@ -302,6 +305,7 @@ internal int NativeRenderer_InitialiseGLExt(void)
 	{
 		return 0;
 	}
+	s_glLoaded = 1;
 
 	const char *rend = (const char *)glGetString(GL_RENDERER);
 	const char *vendor = (const char *)glGetString(GL_VENDOR);
@@ -345,6 +349,13 @@ int NativeRenderer_InitialiseRender(char *windowName, int width, int height, int
 
 void NativeRenderer_Shutdown(void)
 {
+	// The window or OpenGL 3.3 failed (Platform_Init's way out, exit 22 NO-WINDOW): nothing was made, and the gl*
+	// pointers are NULL. Calling them crashed the game there instead of saying NO-WINDOW.
+	if (!s_glLoaded)
+	{
+		return;
+	}
+	s_glLoaded = 0;
 	glDeleteVertexArrays(2, s_glVertexArray);
 	glDeleteBuffers(2, s_glVertexBuffer);
 
