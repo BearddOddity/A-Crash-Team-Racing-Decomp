@@ -111,8 +111,8 @@ fn view(app: &Shared) -> View {
 
 fn save_launcher_paths(app: &Shared, inner: &Inner) {
     let mut ini = Ini::load(&app.paths.launcher_ini);
-    ini.set("launcher", "disc", &inner.disc_source);
-    ini.set("launcher", "cover", &inner.cover_path);
+    ini.set("launcher", "disc", &app.paths.to_saved(&inner.disc_source));
+    ini.set("launcher", "cover", &app.paths.to_saved(&inner.cover_path));
     let _ = ini.save(&app.paths.launcher_ini);
 }
 
@@ -433,8 +433,8 @@ fn restart_launcher(handle: tauri::AppHandle, app: State<'_, App>) -> Result<(),
 fn load(paths: Paths, work_area: (i32, i32)) -> Shared {
     let launcher = Ini::load(&paths.launcher_ini);
     let settings = Settings::load(&Ini::load(&paths.game_ini), settings::default_resolution(work_area.0, work_area.1));
-    let disc_source = launcher.get("launcher", "disc").unwrap_or_default();
-    let mut cover_path = launcher.get("launcher", "cover").unwrap_or_default();
+    let disc_source = paths.from_saved(&launcher.get("launcher", "disc").unwrap_or_default());
+    let mut cover_path = paths.from_saved(&launcher.get("launcher", "cover").unwrap_or_default());
 
     let placed = paths.assets().join("ctr-u.bin");
     let source = Path::new(&disc_source);
@@ -493,6 +493,10 @@ fn main() {
     let setting = Ini::load(&paths.launcher_ini).get("window", "webview2").unwrap_or_default();
     let picked = webview::prepare(&dir, &setting, &paths.log_dir);
     webview::note(&paths.log_dir, &format!("window: {}", picked.describe()));
+    // Portable: the window's data beside the launcher, not in %LOCALAPPDATA%.
+    if !webview::keep_data_beside(&paths.data_root) {
+        webview::note(&paths.log_dir, "window data: this folder can't be written to, so WebView2 keeps it in %LOCALAPPDATA%");
+    }
     let log_dir = paths.log_dir.clone();
     let error = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(paths))) {
         Ok(Ok(())) => return,

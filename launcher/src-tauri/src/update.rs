@@ -210,10 +210,11 @@ fn wait_for_exit(pid: u32, limit: Duration) -> bool {
 }
 
 /// The lock file WebView2 (Chromium) holds open in the window's data folder while the old window is up:
-/// %LOCALAPPDATA%\<identifier>\EBWebView\lockfile, where Tauri keeps it.
+/// <data folder>\EBWebView\lockfile, the data folder beside the launcher (webview::data_folder). A launcher from
+/// before that kept it in %LOCALAPPDATA%\<identifier>, which is no folder the new one shares, so nothing to wait for.
 fn webview_lock() -> PathBuf {
-    let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    base.join("dev.ctr-native.launcher").join("EBWebView").join("lockfile")
+    let dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_else(|| PathBuf::from("."));
+    crate::webview::data_folder(&Paths::find(&dir).data_root).join("EBWebView").join("lockfile")
 }
 
 /// Waits until nobody holds `lock` open (Chromium opens it with no sharing), at most `limit`. A missing lock
@@ -433,7 +434,9 @@ fn apply_at(exe: &Path, url: &str, current: &str) -> Result<(), String> {
         return Err("No update available".into());
     }
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    let temp_dir = std::env::temp_dir().join(format!("ctr-launcher-update-{}-{}", std::process::id(), stamp));
+    // Downloaded beside the launcher, not in %TEMP%: a portable package writes nothing outside its folder.
+    let beside = exe.parent().map(Path::to_path_buf).unwrap_or_else(std::env::temp_dir);
+    let temp_dir = beside.join(format!("update-download-{}-{}", std::process::id(), stamp));
     let _ = std::fs::remove_dir_all(&temp_dir);
     std::fs::create_dir_all(&temp_dir).map_err(|e| format!("Failed to create temp dir: {}", e))?;
     let result = download_and_swap(&info, exe, &temp_dir);

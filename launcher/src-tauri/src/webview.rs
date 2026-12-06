@@ -12,6 +12,36 @@ use std::path::{Path, PathBuf};
 /// The environment variable the WebView2 loader reads for a Fixed Version runtime.
 pub const FOLDER_VAR: &str = "WEBVIEW2_BROWSER_EXECUTABLE_FOLDER";
 
+/// The environment variable the WebView2 loader reads for the window's data folder (its cache, cookies and
+/// lock file). It wins over the folder Tauri would pass (%LOCALAPPDATA%\<identifier>), Microsoft's documented
+/// order, so the launcher can keep it beside itself.
+pub const DATA_VAR: &str = "WEBVIEW2_USER_DATA_FOLDER";
+
+/// Where the window keeps its data: `webview-data\` in the launcher's own folder, so the launcher is portable
+/// (beard 2026-12-05: "the user doesn't have to install it ... they can just start the app from the folder as is").
+/// Nothing goes in %LOCALAPPDATA%, and deleting the folder removes everything. A WEBVIEW2_USER_DATA_FOLDER the
+/// person set themselves wins.
+pub fn data_folder(data_root: &Path) -> PathBuf {
+    match std::env::var_os(DATA_VAR).filter(|v| !v.is_empty()) {
+        Some(given) => PathBuf::from(given),
+        None => data_root.join("webview-data"),
+    }
+}
+
+/// Points WebView2 at `data_folder` before the window opens. False, with WebView2's own default left in place,
+/// when the folder can't be made (a read-only copy, a CD): the window still opens, its data in %LOCALAPPDATA%.
+pub fn keep_data_beside(data_root: &Path) -> bool {
+    if !cfg!(windows) || std::env::var_os(DATA_VAR).filter(|v| !v.is_empty()).is_some() {
+        return true;
+    }
+    let dir = data_folder(data_root);
+    if std::fs::create_dir_all(&dir).is_err() {
+        return false;
+    }
+    std::env::set_var(DATA_VAR, &dir);
+    true
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Runtime {
     /// Windows' own (Evergreen) WebView2, with its version.
@@ -201,6 +231,14 @@ pub fn message_box(text: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn window_data_stays_in_the_folder() {
+        if std::env::var_os(DATA_VAR).is_none() {
+            let root = PathBuf::from("CTR Launcher");
+            assert_eq!(data_folder(&root), root.join("webview-data"));
+        }
+    }
 
     #[test]
     fn windows_own_comes_first() {

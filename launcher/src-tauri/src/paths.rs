@@ -62,6 +62,24 @@ impl Paths {
         }
     }
 
+    /// A path as launcher.ini keeps it: relative to the launcher's folder when it is inside it, so the folder can
+    /// be moved or copied whole (portable) and still find its disc and cover; anywhere else, as it is.
+    pub fn to_saved(&self, path: &str) -> String {
+        match Path::new(path).strip_prefix(&self.data_root) {
+            Ok(rel) if !path.is_empty() && !rel.as_os_str().is_empty() => rel.display().to_string(),
+            _ => path.to_string(),
+        }
+    }
+
+    /// A path read from launcher.ini: a relative one is inside the launcher's folder.
+    pub fn from_saved(&self, saved: &str) -> String {
+        let p = Path::new(saved);
+        if saved.is_empty() || !p.is_relative() {
+            return saved.to_string();
+        }
+        self.data_root.join(p).display().to_string()
+    }
+
     /// Mod folders the game reads (platform/native_mods.c), beside the game's data.
     pub fn mods_dir(&self) -> PathBuf {
         self.data_root.join("mods")
@@ -125,6 +143,15 @@ mod tests {
         let p = Paths::find(&pkg);
         assert_eq!((p.mode, p.build_dir.clone()), (Mode::Package, pkg.join("build")));
         assert_eq!(p.game_ini, pkg.join("ctr_native.ini"));
+
+        // Paths inside the folder are kept relative (the folder can move), others as they are.
+        let inside = pkg.join("cover.png").display().to_string();
+        assert_eq!(p.to_saved(&inside), "cover.png");
+        assert_eq!(p.from_saved("cover.png"), inside);
+        let outside = root.join("discs").join("ctr.bin").display().to_string();
+        assert_eq!(p.to_saved(&outside), outside);
+        assert_eq!(p.from_saved(&outside), outside);
+        assert_eq!((p.to_saved(""), p.from_saved("")), (String::new(), String::new()));
 
         let lone = root.join("lone");
         fs::create_dir_all(&lone).unwrap();

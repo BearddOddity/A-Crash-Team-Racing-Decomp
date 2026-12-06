@@ -433,6 +433,12 @@ press Play.
 Your disc file is never changed: it is linked (or, on another drive, copied)
 into assets\\ctr-u.bin. Logs are in logs\\.
 
+Portable: nothing is installed, and nothing is written outside this folder.
+Settings (launcher.ini, ctr_native.ini), saves (memcards\\), logs, crash
+reports (crashes\\) and the launcher window's own data (webview-data\\) all stay
+in it. Run it from any folder, another drive or a USB stick, and move or copy
+the whole folder whenever you like. To remove it, delete the folder.
+
 {cover}
 
 {webview2}
