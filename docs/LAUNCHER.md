@@ -76,15 +76,21 @@ A `launcher.ini` that already names a source keeps it.
 ## Making a release
 
 A release's tag is the version of the launcher in it, so Update knows the
-launcher it installed is that release:
+launcher it installed is that release. Releases are made on GitHub's machines by
+`.github/workflows/release.yml`, never from a PC:
 
 1. Set the new version in `launcher/src-tauri/Cargo.toml`,
    `launcher/src-tauri/tauri.conf.json` and `launcher/package.json`, and merge it.
-2. From that commit, in a fresh folder: `python tools/launcher/package_windows.py --zip`
-   (no `--cover`: cover art never goes in a release).
-3. Publish a GitHub release tagged `v<version>` with the zip attached under a name
-   holding `CTR-Launcher` (for example `CTR-Launcher-v1.0.1.zip`). The virus scan
-   workflow scans the published zip.
+2. Run the **release** workflow on `master` (Actions > release > Run workflow),
+   or push the tag `v<version>`. It checks the three versions agree, builds the
+   package as `package_windows.py --no-webview2 --zip` does (never a cover),
+   tests that zip on a fresh Windows machine, scans it on VirusTotal (with the
+   `VT_API_KEY` secret) and leaves a draft release `v<version>` holding
+   `CTR-Launcher-v<version>.zip` and its notes (`tools/launcher/release-notes.md`).
+   Running it again replaces that draft.
+3. Read the draft and press **Publish release**. Publishing runs the virus scan,
+   virustotal and package test workflows on the published zip, and Check for
+   Update offers it to every packaged launcher.
 
 The package carries no CMake and no Ninja. Play runs
 `tools/launcher/build-recipe.json`: every compile, the SDL archive and the link,

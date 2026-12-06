@@ -1,0 +1,166 @@
+name: release
+
+# Makes a release on GitHub's machines, the same way every time and independent of anyone's PC. Start it by hand
+# (Actions > release > Run workflow, on master) or by pushing a tag v<version>. It:
+#   1. checks the launcher's version is the same in Cargo.toml, tauri.conf.json and package.json (and is the tag's);
+#   2. builds the package on Linux as tools/launcher/package_windows.py makes it: no WebView2 runtime, no cover;
+#   3. tests that zip on a fresh Windows machine (tools/launcher/test_package_windows.py, as the package test does);
+#   4. scans it on VirusTotal when the VT_API_KEY secret is set;
+#   5. leaves a DRAFT release v<version> holding CTR-Launcher-v<version>.zip, its notes from
+#      tools/launcher/release-notes.md and the VirusTotal table. A draft of the same version is replaced; a published
+#      release of it stops the run (raise the version first: docs/LAUNCHER.md, Making a release).
+# Publishing the draft stays a person's click. That publish runs the virus scan, virustotal and package test
+# workflows again on the published zip, and from then on Check for Update offers it to every packaged launcher.
+# A pull request that changes this file runs steps 1 to 3 as a rehearsal (no VirusTotal, no draft).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - .github/scripts/**
+      - tools/launcher/release-notes.md
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event_name == 'pull_request' && github.ref || 'make' }}
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: The launcher's version
+        id: version
+        run: |
+          set -euo pipefail
+          v=$(python3 -c "import tomllib; print(tomllib.load(open('launcher/src-tauri/Cargo.toml', 'rb'))['package']['version'])")
+          for f in launcher/src-tauri/tauri.conf.json launcher/package.json; do
+            fv=$(python3 -c "import json, sys; print(json.load(open(sys.argv[1]))['version'])" "$f")
+            if [ "$fv" != "$v" ]; then echo "::error::$f says $fv but Cargo.toml says $v: set the same version in all three."; exit 1; fi
+          done
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$v" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME, but the launcher is version $v: a release's tag must be v$v."; exit 1
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "Launcher version $v" >> "$GITHUB_STEP_SUMMARY"
+      - uses: oven-sh/setup-bun@v2
+      - name: Rust for Windows and its linker
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-mingw-w64-x86-64
+          rustup target add x86_64-pc-windows-gnu
+      - name: Downloads kept between runs (llvm-mingw)
+        uses: actions/cache@v4
+        with:
+          path: build-package/cache
+          key: package-cache-${{ hashFiles('tools/launcher/toolchain.lock.json') }}
+      - name: Package
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER: x86_64-w64-mingw32-gcc
+          V: ${{ steps.version.outputs.version }}
+        run: |
+          python3 tools/launcher/package_windows.py --no-webview2 --zip --out dist/CTR-Launcher
+          mv dist/CTR-Launcher.zip "dist/CTR-Launcher-v$V.zip"
+          sha256sum "dist/CTR-Launcher-v$V.zip" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-zip
+          path: dist/CTR-Launcher-v*.zip
+          retention-days: 30
+
+  windows:
+    needs: package
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/launcher
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-zip
+          path: zip
+      - name: Test it on this fresh Windows
+        run: python tools/launcher/test_package_windows.py zip
+
+  draft:
+    needs: [package, windows]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: write # to make the draft release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github
+            tools/launcher
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-zip
+          path: zip
+      - name: VirusTotal
+        env:
+          VT_API_KEY: ${{ secrets.VT_API_KEY }}
+        run: |
+          if [ -z "${VT_API_KEY:-}" ]; then
+            echo "::warning::No VT_API_KEY secret: the draft goes out unscanned by VirusTotal."
+            exit 0
+          fi
+          status=0
+          .github/scripts/virustotal.sh vt.md zip/*.zip || status=$?
+          [ "$status" = 0 ] || [ "$status" = 3 ] || exit "$status"
+          cat vt.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ needs.package.outputs.version }}
+        run: |
+          set -euo pipefail
+          tag="v$V"
+          zip="zip/CTR-Launcher-v$V.zip"
+          # The template without its comment line, the version filled in, the VirusTotal table after it.
+          sed -e '1{/^<!--/d}' -e "s/{version}/$V/g" tools/launcher/release-notes.md | sed '/./,$!d' > notes.md
+          if [ -s vt.md ]; then { echo; cat vt.md; } >> notes.md; fi
+
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > releases.json
+          read -r rid draft < <(jq -r --arg t "$tag" '[.[] | select(.tag_name == $t)][0] | "\(.id // "") \(.draft // "")"' releases.json)
+          if [ -n "$rid" ] && [ "$draft" != true ]; then
+            echo "::error::$tag is already published. Raise the launcher's version for a new release."; exit 1
+          fi
+          if [ -n "$rid" ]; then
+            # The earlier draft of this version: its files go, its notes are written again.
+            gh api "repos/$GITHUB_REPOSITORY/releases/$rid/assets" --jq '.[].id' | while read -r aid; do
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$aid"
+            done
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$rid" -f target_commitish="$GITHUB_SHA" \
+              -f name="CTR Launcher $tag" -F body=@notes.md > /dev/null
+          else
+            rid=$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases" -f tag_name="$tag" -f target_commitish="$GITHUB_SHA" \
+              -f name="CTR Launcher $tag" -F draft=true -F prerelease=false -F body=@notes.md --jq .id)
+          fi
+          curl -sS --fail-with-body -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/zip" \
+            --data-binary @"$zip" \
+            "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$rid/assets?name=CTR-Launcher-$tag.zip" \
+            | jq -r '"uploaded \(.name), \(.size) bytes"'
+          url=$(gh api "repos/$GITHUB_REPOSITORY/releases/$rid" --jq .html_url)
+          {
+            echo "### Draft release $tag"
+            echo
+            echo "Read it, then press **Publish release**: $url"
+          } >> "$GITHUB_STEP_SUMMARY"

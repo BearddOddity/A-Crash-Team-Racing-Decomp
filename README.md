@@ -53,8 +53,10 @@ addition is **opt-in**. With everything off, the game plays exactly like the ori
 
 ## Play it
 
-1. Get **CTR Launcher** (the Windows package: the launcher, this source and its own compiler, about 50 MB zipped).
-   It needs nothing else but 64-bit Windows 10 or 11.
+1. Download **CTR Launcher** from the [newest release](https://github.com/BearddOddity/A-Crash-Team-Racing-Decomp/releases/latest):
+   the launcher, this source and its own compiler in one zip of about 70 MB. Unzip it anywhere and start
+   `CTR Launcher.exe`. Nothing is installed: everything it writes stays in its folder. It needs 64-bit Windows 10 or
+   11 with Microsoft Edge WebView2, which Windows 11 and updated Windows 10 already have.
 2. Drop your disc image (`.bin`, its `.cue`, a raw `.iso` or the folder) on the window.
 3. Press **Play**. The launcher compiles the game from source on your PC, then starts it. Later Plays only
    recompile what changed.
