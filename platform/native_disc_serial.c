@@ -168,11 +168,12 @@ int NativeDiscSerial_FromSystemCnf(const unsigned char *data, size_t size, char 
 	}
 	digits[5] = '\0';
 
-	if (strlen(name) >= bootNameSize)
+	size_t nameLen = strlen(name);
+	if (nameLen >= bootNameSize)
 	{
 		return 0;
 	}
-	strcpy(bootName, name);
+	memcpy(bootName, name, nameLen + 1); // the length is checked above (MSVC warns on strcpy)
 	memcpy(serial, name, 4);
 	serial[4] = '-';
 	memcpy(serial + 5, digits, 6);
