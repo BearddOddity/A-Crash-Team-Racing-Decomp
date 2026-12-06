@@ -498,11 +498,15 @@ fn main() {
     let picked = webview::prepare(&dir, &setting, &paths.log_dir);
     webview::note(&paths.log_dir, &format!("window: {}", picked.describe()));
     // Portable: the window's data beside the launcher, not in %LOCALAPPDATA%.
-    if !webview::keep_data_beside(&paths.data_root) {
+    let beside = webview::keep_data_beside(&paths.data_root);
+    if !beside {
         webview::note(&paths.log_dir, "window data: this folder can't be written to, so WebView2 keeps it in %LOCALAPPDATA%");
     }
+    // Tauri makes %LOCALAPPDATA%\<identifier> for any window not given a data folder of its own, so the window is
+    // given that same folder (tauri.conf.json's main window has "create": false and is made in run's setup).
+    let data_dir = (cfg!(windows) && beside).then(|| webview::data_folder(&paths.data_root));
     let log_dir = paths.log_dir.clone();
-    let error = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(paths))) {
+    let error = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(paths, data_dir))) {
         Ok(Ok(())) => return,
         Ok(Err(e)) => e.to_string(),
         Err(panic) => panic
@@ -528,7 +532,7 @@ fn main() {
     std::process::exit(1);
 }
 
-fn run(paths: Paths) -> tauri::Result<()> {
+fn run(paths: Paths, data_dir: Option<PathBuf>) -> tauri::Result<()> {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
@@ -540,6 +544,12 @@ fn run(paths: Paths) -> tauri::Result<()> {
                 .map(|m| (m.work_area().size.width as i32, m.work_area().size.height as i32))
                 .unwrap_or((1920, 1040));
             app.manage::<App>(Arc::new(load(paths.clone(), work)));
+            let config = app.config().app.windows.iter().find(|w| w.label == "main").cloned().ok_or("tauri.conf.json has no main window")?;
+            let mut window = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?;
+            if let Some(dir) = &data_dir {
+                window = window.data_directory(dir.clone());
+            }
+            window.build()?;
             Ok(())
         })
         .on_window_event(|window, event| {

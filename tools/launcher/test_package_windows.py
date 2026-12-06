@@ -165,9 +165,10 @@ def start_launcher(pkg: Path) -> list[str]:
             problems.append("the launcher's log never named the WebView2 it drew with")
         if not (pkg / "webview-data").is_dir():
             problems.append("WebView2 kept no data in webview-data\\ beside the launcher")
-        new = sorted(str(p) for p in app_folders() - before)
-        if new:
-            problems.append("the launcher wrote outside its folder: " + ", ".join(new))
+        for folder in sorted(app_folders() - before):
+            inside = sorted(str(p.relative_to(folder)) for p in folder.rglob("*"))
+            problems.append(f"the launcher wrote outside its folder: {folder} "
+                            f"({len(inside)} entries{': ' + ', '.join(inside[:8]) if inside else ''})")
     finally:
         subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
     if not problems:
