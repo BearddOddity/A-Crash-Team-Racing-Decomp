@@ -109,5 +109,20 @@ class PackageTests(unittest.TestCase):
         self.assertNotIn("{", text)
 
 
+class LauncherEnv(unittest.TestCase):
+    def test_build_paths_are_written_as_names(self):
+        env = pkg.launcher_env({"CARGO_HOME": "/home/some one/.cargo", "RUSTFLAGS": "-C debuginfo=0"})
+        flags = env["CARGO_ENCODED_RUSTFLAGS"].split("\x1f")
+        self.assertEqual(flags[:2], ["-C", "debuginfo=0"])
+        self.assertIn(f"--remap-path-prefix={Path('/home/some one/.cargo').resolve()}=cargo", flags)
+        self.assertIn(f"--remap-path-prefix={pkg.ROOT}=ctr-native", flags)
+
+    def test_encoded_flags_already_set_are_kept(self):
+        env = pkg.launcher_env({"CARGO_ENCODED_RUSTFLAGS": "-Cfoo=a b\x1f-Cbar", "RUSTFLAGS": "ignored"})
+        flags = env["CARGO_ENCODED_RUSTFLAGS"].split("\x1f")
+        self.assertEqual(flags[:2], ["-Cfoo=a b", "-Cbar"])
+        self.assertEqual(len(flags), 4)
+
+
 if __name__ == "__main__":
     unittest.main()

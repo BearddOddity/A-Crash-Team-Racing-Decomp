@@ -1,0 +1,98 @@
+name: package test
+
+# Proves the CTR Launcher package needs nothing outside its folder but Windows and Windows' WebView2 runtime.
+# A pull request that touches the launcher or the packaging builds the package as a release is built (on Linux, with
+# no WebView2 runtime and no cover), then a fresh Windows machine runs tools/launcher/test_package_windows.py on it:
+# unpacked into a folder with a space in its path, only Windows' own DLLs loaded, the game built with the package's
+# compiler alone (only Windows' folders on PATH), the game started with no disc, the launcher started from its folder.
+# A published release's own zip is tested the same way, and by hand any release's (a draft's too: give its tag).
+on:
+  pull_request:
+    paths:
+      - launcher/**
+      - tools/launcher/**
+      - CMakeLists.txt
+      - externals/**
+      - .github/workflows/package-test.yml
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Test this release's zip, a draft's too (empty = build the package from the branch)
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.tag == '')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: oven-sh/setup-bun@v2
+      - name: Rust for Windows and its linker
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-mingw-w64-x86-64
+          rustup target add x86_64-pc-windows-gnu
+      - name: Downloads kept between runs (llvm-mingw)
+        uses: actions/cache@v4
+        with:
+          path: build-package/cache
+          key: package-cache-${{ hashFiles('tools/launcher/toolchain.lock.json') }}
+      - name: Package, as a release is made
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER: x86_64-w64-mingw32-gcc
+        run: python3 tools/launcher/package_windows.py --no-webview2 --zip --out dist/CTR-Launcher
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CTR-Launcher
+          path: dist/CTR-Launcher.zip
+          retention-days: 7
+
+  windows:
+    needs: package
+    if: always() && (needs.package.result == 'success' || needs.package.result == 'skipped')
+    runs-on: windows-2022
+    timeout-minutes: 45
+    permissions:
+      contents: write # only to read a draft release's zip
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/launcher
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: The package built above
+        if: needs.package.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: CTR-Launcher
+          path: zip
+      - name: The release's zip
+        if: needs.package.result == 'skipped'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p zip
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=50" > releases.json
+          rid=$(jq -r --arg t "$TAG" '[.[] | select(.tag_name == $t)][0].id // empty' releases.json)
+          if [ -z "$rid" ]; then echo "::error::No release with the tag '$TAG'."; exit 1; fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/$rid/assets?per_page=100" \
+            --jq '.[] | select(.name | test("CTR-Launcher.*\\.zip$")) | "\(.id)\t\(.name)"' > assets.tsv
+          if [ "$(wc -l < assets.tsv)" -ne 1 ]; then echo "::error::Release $TAG has no single CTR-Launcher zip."; exit 1; fi
+          IFS=$'\t' read -r aid name < assets.tsv
+          gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$aid" > "zip/$name"
+      - name: Test it on this fresh Windows
+        run: python tools/launcher/test_package_windows.py zip
