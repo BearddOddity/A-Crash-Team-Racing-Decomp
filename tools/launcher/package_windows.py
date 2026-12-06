@@ -382,6 +382,20 @@ def audit(out: Path, game: Path | None) -> list[str]:
     return problems
 
 
+def launcher_env(env: dict[str, str]) -> dict[str, str]:
+    """Cargo's environment for the launcher build. Rust writes the source path of every crate into the exe's panic
+    messages; these flags write the build machine's folders (cargo's home with the crates, this checkout) as "cargo"
+    and "ctr-native" instead, so the exe names no folder (or user name) of the PC it was built on. The flags go in
+    CARGO_ENCODED_RUSTFLAGS (0x1f between flags), which keeps a path with spaces whole, after any flags already set."""
+    env = dict(env)
+    cargo_home = Path(env.get("CARGO_HOME") or Path.home() / ".cargo").resolve()
+    encoded = env.pop("CARGO_ENCODED_RUSTFLAGS", "")
+    flags = encoded.split("\x1f") if encoded else env.get("RUSTFLAGS", "").split()
+    flags += [f"--remap-path-prefix={cargo_home}=cargo", f"--remap-path-prefix={ROOT}=ctr-native"]
+    env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(flags)
+    return env
+
+
 def build_launcher(out: Path, given: str | None) -> Path:
     exe = out / "CTR Launcher.exe"
     if given:
@@ -399,7 +413,7 @@ def build_launcher(out: Path, given: str | None) -> Path:
         built = here / "src-tauri" / "target" / target / "release" / "ctr-launcher.exe"
     subprocess.run([bun, "install", "--frozen-lockfile"], cwd=here, check=True)
     subprocess.run([bun, "run", "icons"], cwd=here, check=True)
-    subprocess.run(cmd, cwd=here, check=True)
+    subprocess.run(cmd, cwd=here, check=True, env=launcher_env(os.environ))
     if not built.exists():
         raise SystemExit(f"the launcher build left no {built}")
     shutil.copy2(built, exe)
