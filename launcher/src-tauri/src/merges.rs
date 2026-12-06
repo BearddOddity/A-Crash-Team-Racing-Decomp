@@ -49,6 +49,8 @@ pub const SOURCE_PATHS: &[&str] = &[
     "include/",
     "platform/",
     "externals/SDL/",
+    "externals/cgltf/",
+    "externals/stb/",
 ];
 
 const ROLLBACK_NOTE: &str = "ctr-launcher-rollback";

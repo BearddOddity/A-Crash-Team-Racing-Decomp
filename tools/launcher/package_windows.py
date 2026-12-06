@@ -83,6 +83,8 @@ SOURCE_PATHS = [
     "include/",
     "platform/",
     "externals/SDL/",
+    "externals/cgltf/",
+    "externals/stb/",
 ]
 
 # Microsoft's Edge WebView2, which draws the window (launcher/src-tauri/src/webview.rs): its Fixed Version runtime.
@@ -106,8 +108,18 @@ WINDOWS_DLLS = {
     "windowscodecs.dll", "dxcore.dll", "coremessaging.dll", "sechost.dll", "winusb.dll", "wevtapi.dll", "pdh.dll",
 }
 
-# Made by playing from the folder (the player's disc, builds, logs, settings): never packaged.
-RUN_ONLY = ["assets", "build", "logs", "memcards", "ctr_native.ini", "launcher.ini"]
+# Made by playing from the folder (the player's disc, builds, logs, settings, fonts and mods, crash reports, the
+# window's browser data, Update's downloads and backups): never packaged.
+RUN_ONLY = ["assets", "build", "logs", "memcards", "mods", "fonts", "debug", "crashes", "webview-data",
+            "source.backup", "source.new", "source.download.zip", "ctr_native.ini", "launcher.ini",
+            "CTR Launcher.exe.backup", "CTR Launcher.exe.backup.version", "CTR Launcher.exe.old"]
+RUN_ONLY_PREFIXES = ("update-download-",)
+
+
+def run_only(rel: Path) -> bool:
+    """Whether a path in the package folder was made by playing or updating from it, not by this script."""
+    top = rel.parts[0]
+    return top in RUN_ONLY or top.startswith(RUN_ONLY_PREFIXES) or rel.name == ".ctr-launcher-acl"
 
 
 def tool_urls(version: str) -> dict[str, str]:
@@ -558,13 +570,12 @@ def main() -> int:
             for path in sorted(out.rglob("*")):
                 rel = path.relative_to(out)
                 # A folder someone played from holds their disc and builds: never ship those.
-                if path.is_dir() or rel.parts[0] in RUN_ONLY or path.name == ".ctr-launcher-acl":
+                if path.is_dir() or run_only(rel):
                     continue
                 z.write(path, Path(out.name) / rel)
         print(f"zip: {archive}")
-    for stale in RUN_ONLY:
-        if (out / stale).exists():
-            print(f"note: {stale} in {out} is from a run; it is not in the zip")
+    for stale in sorted(p.name for p in out.iterdir() if run_only(Path(p.name))):
+        print(f"note: {stale} in {out} is from a run; it is not in the zip")
     print(f"done: {out}")
     return 0
 
