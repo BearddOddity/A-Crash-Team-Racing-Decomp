@@ -275,8 +275,8 @@ fn copy_apply(src: &Path, api: &str) -> Result<String, String> {
     if !info.available {
         return Err(if info.release_notes.is_empty() { "The game's source is up to date".into() } else { info.release_notes });
     }
-    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    let zip_path = std::env::temp_dir().join(format!("ctr-launcher-source-{}-{stamp}.zip", std::process::id()));
+    // Downloaded beside the source, not in %TEMP%: a portable package writes nothing outside its folder.
+    let zip_path = sibling(src, "download.zip");
     let new = sibling(src, "new");
     let _ = fs::remove_dir_all(&new);
     stage("Downloading the game's source", 10, 70, 20);
