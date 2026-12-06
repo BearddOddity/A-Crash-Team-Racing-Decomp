@@ -81,6 +81,8 @@ struct View {
     /// Changes when the game writes its rebuilt letters again (HD text on); empty with none.
     hd_key: String,
     version: &'static str,
+    /// Where CHECK FOR UPDATE looks (launcher.ini `[update] source`): "releases" or "merges".
+    update_source: &'static str,
 }
 
 fn view(app: &Shared) -> View {
@@ -106,6 +108,7 @@ fn view(app: &Shared) -> View {
         fonts_found: settings::find_fonts(&app.paths.fonts_dir()),
         hd_key: if inner.settings.hd_text { hdtext::key(&app.paths.fonts_dir()) } else { String::new() },
         version: env!("CARGO_PKG_VERSION"),
+        update_source: update::source_named(&app.paths).name(),
     }
 }
 
@@ -482,8 +485,9 @@ fn main() {
     // Started by an update: waits for the old launcher and its window to be gone first (update::init).
     let restarted = update::init();
     let paths = Paths::find(&dir);
-    // launcher.ini names where CHECK FOR UPDATE looks: merged pull requests unless it says releases.
-    update::source(&paths.launcher_ini);
+    // launcher.ini names where CHECK FOR UPDATE looks: published releases for a package, merged pull requests for a
+    // developer's checkout, unless it says otherwise.
+    update::source(&paths);
     // The window needs WebView2: Windows' own, else the one in webview2\ beside the launcher (webview.rs).
     // After an update the log goes on, so what the update did and how the restart went are read together.
     match &restarted {

@@ -136,6 +136,13 @@ export function playLabel(v: View): string {
   return v.busy ? "CANCEL" : "PLAY";
 }
 
+/** What CHECK FOR UPDATE does, by where it looks (launcher.ini [update] source). */
+export function updateHint(v: View): string {
+  return v.update_source === "merges"
+    ? "Check GitHub for pull requests merged since your game's source was made, and take them in: the next Play rebuilds the game with them. Roll back from here too."
+    : "Check GitHub for a newer release of CTR Launcher and take it in: the launcher and the game's source, then the next Play rebuilds the game. Your settings, saves and disc stay. Roll back from here too.";
+}
+
 export function homeRows(v: View): Row[] {
   // racing, or an update at work (it can't be cancelled halfway: Play waits for it)
   const racing = v.busy && (v.phase === "playing" || v.phase === "launch" || v.phase === "update");
@@ -146,7 +153,7 @@ export function homeRows(v: View): Row[] {
     { id: "settings", kind: "action", label: "SETTINGS", enabled: true, hint: "" },
     { id: "rebuild", kind: "action", label: "REBUILD FROM SCRATCH", enabled: !v.busy && v.has_source, hint: "" },
     { id: "log", kind: "action", label: "SHOW LOG", enabled: v.has_log, hint: "" },
-    { id: "update", kind: "action", label: updateAvailable ? "UPDATE AVAILABLE" : "CHECK FOR UPDATE", enabled: !v.busy, hint: updateAvailable ? "Click to take it in." : "Check GitHub for pull requests merged since your game's source was made, and take them in: the next Play rebuilds the game with them. Roll back from here too." },
+    { id: "update", kind: "action", label: updateAvailable ? "UPDATE AVAILABLE" : "CHECK FOR UPDATE", enabled: !v.busy, hint: updateAvailable ? "Click to take it in." : updateHint(v) },
     { id: "quit", kind: "action", label: "QUIT", enabled: true, hint: "" },
   ];
 }

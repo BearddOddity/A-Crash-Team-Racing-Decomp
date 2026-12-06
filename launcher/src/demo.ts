@@ -115,6 +115,7 @@ export function demoBackend(q: URLSearchParams): Backend {
     fonts_found: ["Crash-a-like.ttf"],
     hd_key: "",
     version: "1.0.0",
+    update_source: q.has("merges") ? "merges" : "releases",
   };
   let timer = 0;
   const send = (e: LauncherEvent) => {
@@ -186,11 +187,11 @@ export function demoBackend(q: URLSearchParams): Backend {
     quit: async () => {},
     pickDisc: async () => "D:\\Games\\PS1\\Crash Team Racing (USA)\\Crash Team Racing (USA).cue",
     pickCover: async () => null,
-    // ?update=1 shows merged pull requests waiting, ?rollback=1 a kept earlier source, ?launcher=1 merges that
-    // change the launcher too (built on this PC), ?releases=1 a new launcher instead (launcher.ini's [update]
-    // source = releases)
+    // ?update=1 shows a newer release waiting, ?rollback=1 a kept earlier one; ?merges=1 merged pull requests
+    // instead (launcher.ini's [update] source = merges), ?launcher=1 merges that change the launcher too (built on
+    // this PC)
     checkUpdate: async () =>
-      q.has("releases")
+      !q.has("merges") && !q.has("launcher")
         ? {
             available: q.has("update"),
             current_version: "1.0.0",

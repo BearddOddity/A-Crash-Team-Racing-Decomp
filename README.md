@@ -149,8 +149,8 @@ one (none is shipped).
 
 It is a Tauri app: the window is TypeScript built with Bun, and the work (the disc check, settings, the build,
 starting the game) is Rust. The package carries its own trimmed compiler (llvm-mingw cut to the files the build
-reads) and Microsoft's WebView2 runtime, so a player installs nothing. **Check for Update** takes in what was merged
-here and rebuilds; **Roll back** puts the earlier source back. Details: [docs/LAUNCHER.md](docs/LAUNCHER.md).
+reads), so a player installs nothing. **Check for Update** takes in the newest release (the launcher and the game's
+source) and rebuilds; **Roll back** puts the earlier one back. Details: [docs/LAUNCHER.md](docs/LAUNCHER.md).
 
 ## Build it yourself
 

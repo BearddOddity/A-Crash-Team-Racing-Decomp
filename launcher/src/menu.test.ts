@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Settings, View } from "./api";
-import { BIND, CHEATS, fontRow, CHEATS_TAB, CRASH, DEFAULT_KEYS, DEFAULT_PAD, bind, bindRows, keyName, mouseName, padAxisName, padButtonName, PAD_NAMES, resetBinds, stepPad, change, fixRow, fixTab, homeRows, newProgress, onPhase, onStage, onStep, playLabel, settingsRows, shownTabs, stepRow, stepTab, targetPct, tick } from "./menu";
+import { BIND, CHEATS, fontRow, CHEATS_TAB, CRASH, DEFAULT_KEYS, DEFAULT_PAD, bind, bindRows, keyName, mouseName, padAxisName, padButtonName, PAD_NAMES, resetBinds, stepPad, change, fixRow, fixTab, homeRows, updateHint, newProgress, onPhase, onStage, onStep, playLabel, settingsRows, shownTabs, stepRow, stepTab, targetPct, tick } from "./menu";
 
 const RES = [
   { w: 1280, h: 800, aspect: "16:10" },
@@ -91,6 +91,7 @@ function view(over: Partial<View> = {}): View {
     fonts_found: [],
     hd_key: "",
     version: "1.0.0",
+    update_source: "releases",
     ...over,
   };
 }
@@ -103,6 +104,12 @@ describe("home menu", () => {
     const racing = homeRows(view({ busy: true, phase: "playing" }));
     expect(racing[0].enabled).toBe(false);
     expect(racing.find((r) => r.id === "disc")!.enabled).toBe(false);
+  });
+
+  test("CHECK FOR UPDATE says where it looks: releases for a package, merges for a checkout", () => {
+    expect(updateHint(view())).toContain("newer release");
+    expect(updateHint(view({ update_source: "merges" }))).toContain("pull requests merged");
+    expect(homeRows(view()).find((r) => r.id === "update")?.hint).toBe(updateHint(view()));
   });
 
   test("rebuild needs the source and an idle launcher; the log needs a log", () => {
