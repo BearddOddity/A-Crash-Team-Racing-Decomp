@@ -1,9 +1,10 @@
 """Draws the README's pictures: docs/images/banner.svg, progress.svg, ai-assisted.svg and badges/*.svg.
 
-Every picture is our own: the launcher's waving checkered flag (launcher/src/flag.ts, after game/RaceFlag.c), its
-menu colours (launcher/src/style.css: the ORANGE gradient, the PERIWINKLE second colour, the teal box edge) and
-lettering in Inter (SIL Open Font License), turned into outlines so GitHub draws them the same everywhere. No game
-art, font or logo goes in.
+Every picture is drawn here: the launcher's waving checkered flag (launcher/src/flag.ts, after game/RaceFlag.c), its
+menu colours (launcher/src/style.css: the ORANGE gradient, the PERIWINKLE second colour, the teal box edge), the
+game's built-in HD text letters (platform/native_font_traced.inc) for the titles, Inter and JetBrains Mono for the
+small print, and Anton and League Gothic (SIL Open Font License) on the AI ASSISTED label. Letters are turned into
+outlines so GitHub draws them the same everywhere. The screenshots in docs/images/screens/ are taken from the game.
 
     pip install fonttools
     python tools/readme/make_images.py [--fonts DIR]
@@ -272,7 +273,7 @@ def svg(w, h, label, body) -> str:
 # ----------------------------------------------------------------------------------------------- pictures
 
 
-def banner(F, title_font: str = "game", cards_on: bool = True) -> str:
+def banner(F, title_font: str = "game") -> str:
     W, H = 1280, 640
     T = F[title_font]
     st = STATUS

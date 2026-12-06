@@ -89,7 +89,18 @@ On Linux, or to build without the launcher, see [Build it yourself](#build-it-yo
 </tr>
 </table>
 
-<!-- screenshots: in-game HD text and HUD, captured on PC (docs/images/screens/) -->
+<table>
+<tr>
+<td width="50%"><img src="docs/images/screens/title-menu.webp" alt="The title screen at 1920x1080 with the main menu in HD text"><br><sub><b>HD text</b> · the main menu's letters rebuilt smooth</sub></td>
+<td width="50%"><img src="docs/images/screens/race-hud.webp" alt="A race on Crash Cove at sunset with the HD HUD: time, weapon, wumpa, lap, place and map"><br><sub><b>HD HUD</b> · Crash Cove in 16:9 at 4x internal resolution</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/images/screens/track-select.webp" alt="The Select Level menu with Crash Cove highlighted, its preview and track map"><br><sub><b>Menus</b> · the track list in HD text</sub></td>
+<td width="50%"><img src="docs/images/screens/race-drift.webp" alt="Sliding through a beach turn on Crash Cove with the full HUD"><br><sub><b>Racing</b> · true widescreen with a 16:9 HUD</sub></td>
+</tr>
+</table>
+
+<sub>Captured from this repository's master at 1920x1080: render scale 4x, FSR, FXAA, HD text and HD HUD on.</sub>
 
 Each setting is in the launcher's Settings and in [`ctr_native.ini`](docs/SETTINGS.md).
 
@@ -116,7 +127,12 @@ The launcher is drawn in the game's own menu style: the waving checkered flag, t
 shadow, the orange lettering and the pulsing highlight. The left side shows a picture of your cover if you add
 one (none is shipped).
 
-<!-- screenshots: launcher home and settings (docs/images/screens/) -->
+<table>
+<tr>
+<td width="50%"><img src="docs/images/screens/launcher-home.webp" alt="The launcher's home screen: your disc found, Play, Choose Disc, Settings and the progress bar"><br><sub><b>Home</b> · disc found, ready to Play</sub></td>
+<td width="50%"><img src="docs/images/screens/launcher-settings.webp" alt="The launcher's Settings, Display tab: resolution, fullscreen, widescreen, VSync, frame rate, field of view"><br><sub><b>Settings</b> · Display, Graphics, Controls, Extras, Mods, Crashes</sub></td>
+</tr>
+</table>
 
 It is a Tauri app: the window is TypeScript built with Bun, and the work (the disc check, settings, the build,
 starting the game) is Rust. The package carries its own trimmed compiler (llvm-mingw cut to the files the build
