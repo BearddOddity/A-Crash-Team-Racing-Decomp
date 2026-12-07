@@ -8,6 +8,10 @@
 // (the game clears its cheats on the way into the main menu, and a profile load replaces the unlocks).
 void NativeExtras_Frame(void);
 
+// Once a race's racers are born (game/MAIN/MainInit_Drivers.c), with any cheat on: one log line naming the cheats
+// the race runs with, the AI difficulty they gave it and what each player kart started with. Reads only.
+void NativeExtras_RaceLog(void);
+
 // 1 when the intro (the Naughty Dog crate, the "Sony Computer Entertainment presents" voice) is skipped.
 int NativeExtras_SkipIntro(void);
 

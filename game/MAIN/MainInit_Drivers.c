@@ -1,5 +1,9 @@
 #include <common.h>
 
+#if defined(CTR_NATIVE)
+#include <platform/native_extras.h>
+#endif
+
 void MainInit_Drivers(struct GameTracker *gGT)
 {
 	s32 i;
@@ -110,4 +114,9 @@ void MainInit_Drivers(struct GameTracker *gGT)
 		gGT->threadBuckets[PLAYER].thread->inst->model = data.driverModelExtras[0].model;
 #endif
 	}
+
+#if defined(CTR_NATIVE)
+	// The log says which cheats this race runs with and what they gave the racers (platform/native_extras.c).
+	NativeExtras_RaceLog();
+#endif
 }

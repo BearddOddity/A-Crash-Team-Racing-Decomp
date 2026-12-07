@@ -60,6 +60,85 @@ void NativeExtras_Frame(void)
 	gGT->gameMode2 |= flags;
 }
 
+// The cheats as the log names them, in the order of the launcher's Cheats tab.
+static const struct
+{
+	u32 flag;
+	const char *name;
+} s_nativeCheatNames[] = {
+	{CHEAT_WUMPA, "99 wumpa"},        {CHEAT_MASK, "infinite masks"},     {CHEAT_TURBO, "infinite turbos"},
+	{CHEAT_BOMBS, "infinite bombs"},  {CHEAT_INVISIBLE, "invisibility"},  {CHEAT_ENGINE, "super engine"},
+	{CHEAT_ICY, "icy tracks"},        {CHEAT_TURBOPAD, "super turbo pads"}, {CHEAT_TURBOCOUNT, "turbo counter"},
+	{CHEAT_ONELAP, "one lap"},        {CHEAT_SUPERHARD, "super hard"},    {CHEAT_ADV, "hard adventure"},
+};
+
+void NativeExtras_RaceLog(void)
+{
+	struct GameTracker *gGT = GAME_TRACKER;
+	char names[256];
+	u32 used = 0;
+	const s16 *ai = sdata->arcade_difficultyParams;
+	const s16 *cup = sdata->cup_difficultyParams;
+	const char *mode;
+
+	if ((gGT == NULL) || ((gGT->gameMode2 & CHEAT_ALL) == 0) || ((gGT->gameMode1 & (GAME_CUTSCENE | MAIN_MENU)) != 0))
+	{
+		return;
+	}
+	names[0] = '\0';
+	for (u32 i = 0; i < sizeof(s_nativeCheatNames) / sizeof(s_nativeCheatNames[0]); i++)
+	{
+		if (((gGT->gameMode2 & s_nativeCheatNames[i].flag) != 0) && (used < sizeof(names)))
+		{
+			used += (u32)snprintf(names + used, sizeof(names) - used, "%s%s", (used != 0) ? ", " : "", s_nativeCheatNames[i].name);
+		}
+	}
+	if ((gGT->gameMode1 & ADVENTURE_BOSS) != 0)
+	{
+		mode = "adventure boss";
+	}
+	else if ((gGT->gameMode1 & ADVENTURE_CUP) != 0)
+	{
+		mode = "adventure cup";
+	}
+	else if ((gGT->gameMode1 & ADVENTURE_ARENA) != 0)
+	{
+		mode = "adventure hub";
+	}
+	else if ((gGT->gameMode1 & ADVENTURE_MODE) != 0)
+	{
+		mode = "adventure";
+	}
+	else if ((gGT->gameMode1 & TIME_TRIAL) != 0)
+	{
+		mode = "time trial";
+	}
+	else if ((gGT->gameMode1 & BATTLE_MODE) != 0)
+	{
+		mode = "battle";
+	}
+	else if ((gGT->gameMode1 & ARCADE_MODE) != 0)
+	{
+		mode = ((gGT->gameMode2 & CUP_ANY_KIND) != 0) ? "arcade cup" : "arcade";
+	}
+	else
+	{
+		mode = "versus";
+	}
+	// The AI's speed rows (BOTS_Adv_AdjustDifficulty): what super hard and hard adventure raise.
+	Platform_Log("[CTR Extras] race (%s, level %d, %d laps): cheats %s; AI speed %d %d %d %d, cup %d %d %d %d\n", mode, (int)gGT->levelID,
+	             (int)gGT->numLaps, names, ai[0], ai[1], ai[2], ai[7], cup[0], cup[1], cup[2], cup[7]);
+	for (int i = 0; i < gGT->numPlyrCurrGame && i < 4; i++)
+	{
+		const struct Driver *d = gGT->drivers[i];
+		if (d != NULL)
+		{
+			Platform_Log("[CTR Extras]   player %d: wumpa %d, item %d x%d, invisible %d ms, super engine %d ms\n", i + 1, (int)d->numWumpas,
+			             (int)d->heldItemID, (int)d->numHeldItems, d->invisibleTimer, (int)d->superEngineTimer);
+		}
+	}
+}
+
 // The main menu's rows (game/230/D230.c) with QUIT below them: the game's own pause-menu word, so every language
 // reads it. Up from QUIT is the last row above it, down from that row is QUIT; nothing else changes.
 static struct MenuRow s_mainMenuQuitBasic[] = {
