@@ -19,6 +19,8 @@ static const u32 s_nativeCheatFlags[NATIVE_CHEAT_COUNT] = {
 // The cheats the game itself turns off for Adventure and Time Trial (game/230/MM_MenuFlow.c): kept off there.
 #define NATIVE_EXTRAS_ITEM_CHEATS (CHEAT_WUMPA | CHEAT_TURBO | CHEAT_MASK | CHEAT_ENGINE | CHEAT_BOMBS)
 
+static void NativeExtras_RaceLogLater(const struct GameTracker *gGT);
+
 int NativeExtras_SkipIntro(void)
 {
 	return g_nativeConfig.skipIntro != 0;
@@ -42,6 +44,8 @@ void NativeExtras_Frame(void)
 		UNLOCK_ADV_BIT(GAME_PROGRESS.unlocks, GAME_UNLOCK_BIT_SCRAPBOOK);
 	}
 
+	NativeExtras_RaceLogLater(gGT);
+
 	if (g_nativeConfig.cheats == 0)
 	{
 		return;
@@ -58,6 +62,120 @@ void NativeExtras_Frame(void)
 		flags &= ~(u32)NATIVE_EXTRAS_ITEM_CHEATS;
 	}
 	gGT->gameMode2 |= flags;
+}
+
+// The cheats as the log names them, in the order of the launcher's Cheats tab.
+static const struct
+{
+	u32 flag;
+	const char *name;
+} s_nativeCheatNames[] = {
+	{CHEAT_WUMPA, "99 wumpa"},        {CHEAT_MASK, "infinite masks"},     {CHEAT_TURBO, "infinite turbos"},
+	{CHEAT_BOMBS, "infinite bombs"},  {CHEAT_INVISIBLE, "invisibility"},  {CHEAT_ENGINE, "super engine"},
+	{CHEAT_ICY, "icy tracks"},        {CHEAT_TURBOPAD, "super turbo pads"}, {CHEAT_TURBOCOUNT, "turbo counter"},
+	{CHEAT_ONELAP, "one lap"},        {CHEAT_SUPERHARD, "super hard"},    {CHEAT_ADV, "hard adventure"},
+};
+
+static int s_raceLogStage; // 0: no race logged; 1, 2: the race's 5 s and 30 s lines still to come
+
+// Each player kart's cheat state: what the cheats gave it (wumpa, item and count, invisibility, super engine).
+static void NativeExtras_LogPlayers(const struct GameTracker *gGT, const char *when)
+{
+	for (int i = 0; i < gGT->numPlyrCurrGame && i < 4; i++)
+	{
+		const struct Driver *d = gGT->drivers[i];
+		if (d != NULL)
+		{
+			Platform_Log("[CTR Extras]   %s, player %d: wumpa %d, item %d x%d, invisible %d ms, super engine %d ms, lap %d of %d\n", when, i + 1,
+			             (int)d->numWumpas, (int)d->heldItemID, (int)d->numHeldItems, d->invisibleTimer, (int)d->superEngineTimer,
+			             (int)d->lapIndex + 1, (int)gGT->numLaps);
+		}
+	}
+}
+
+// The race log's later lines: the players again 5 s and 30 s into the race, once the cheats had their go.
+static void NativeExtras_RaceLogLater(const struct GameTracker *gGT)
+{
+	if ((s_raceLogStage == 0) || ((gGT->gameMode2 & CHEAT_ALL) == 0))
+	{
+		return;
+	}
+	if ((gGT->gameMode1 & (MAIN_MENU | GAME_CUTSCENE | LOADING)) != 0)
+	{
+		// Left the race (or loading the next): its karts may be gone, so its later lines are dropped.
+		s_raceLogStage = 0;
+		return;
+	}
+	if ((s_raceLogStage == 1) && (gGT->elapsedEventTime >= 5000))
+	{
+		NativeExtras_LogPlayers(gGT, "5 s in");
+		s_raceLogStage = 2;
+	}
+	else if ((s_raceLogStage == 2) && (gGT->elapsedEventTime >= 30000))
+	{
+		NativeExtras_LogPlayers(gGT, "30 s in");
+		s_raceLogStage = 0;
+	}
+}
+
+void NativeExtras_RaceLog(void)
+{
+	struct GameTracker *gGT = GAME_TRACKER;
+	char names[256];
+	u32 used = 0;
+	const s16 *ai = sdata->arcade_difficultyParams;
+	const s16 *cup = sdata->cup_difficultyParams;
+	const char *mode;
+
+	if ((gGT == NULL) || ((gGT->gameMode2 & CHEAT_ALL) == 0) || ((gGT->gameMode1 & (GAME_CUTSCENE | MAIN_MENU)) != 0))
+	{
+		return;
+	}
+	names[0] = '\0';
+	for (u32 i = 0; i < sizeof(s_nativeCheatNames) / sizeof(s_nativeCheatNames[0]); i++)
+	{
+		if (((gGT->gameMode2 & s_nativeCheatNames[i].flag) != 0) && (used < sizeof(names)))
+		{
+			used += (u32)snprintf(names + used, sizeof(names) - used, "%s%s", (used != 0) ? ", " : "", s_nativeCheatNames[i].name);
+		}
+	}
+	if ((gGT->gameMode1 & ADVENTURE_BOSS) != 0)
+	{
+		mode = "adventure boss";
+	}
+	else if ((gGT->gameMode1 & ADVENTURE_CUP) != 0)
+	{
+		mode = "adventure cup";
+	}
+	else if ((gGT->gameMode1 & ADVENTURE_ARENA) != 0)
+	{
+		mode = "adventure hub";
+	}
+	else if ((gGT->gameMode1 & ADVENTURE_MODE) != 0)
+	{
+		mode = "adventure";
+	}
+	else if ((gGT->gameMode1 & TIME_TRIAL) != 0)
+	{
+		mode = "time trial";
+	}
+	else if ((gGT->gameMode1 & BATTLE_MODE) != 0)
+	{
+		mode = "battle";
+	}
+	else if ((gGT->gameMode1 & ARCADE_MODE) != 0)
+	{
+		mode = ((gGT->gameMode2 & CUP_ANY_KIND) != 0) ? "arcade cup" : "arcade";
+	}
+	else
+	{
+		mode = "versus";
+	}
+	// The AI's speed rows (BOTS_Adv_AdjustDifficulty): what super hard and hard adventure raise.
+	Platform_Log("[CTR Extras] race (%s, level %d, %d laps as set at the start): cheats %s; AI speed %d %d %d %d, cup %d %d %d %d\n", mode, (int)gGT->levelID,
+	             (int)gGT->numLaps, names, ai[0], ai[1], ai[2], ai[7], cup[0], cup[1], cup[2], cup[7]);
+	NativeExtras_LogPlayers(gGT, "start");
+	s_raceLogStage = 1;
 }
 
 // The main menu's rows (game/230/D230.c) with QUIT below them: the game's own pause-menu word, so every language
