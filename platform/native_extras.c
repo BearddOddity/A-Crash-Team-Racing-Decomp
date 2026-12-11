@@ -19,6 +19,8 @@ static const u32 s_nativeCheatFlags[NATIVE_CHEAT_COUNT] = {
 // The cheats the game itself turns off for Adventure and Time Trial (game/230/MM_MenuFlow.c): kept off there.
 #define NATIVE_EXTRAS_ITEM_CHEATS (CHEAT_WUMPA | CHEAT_TURBO | CHEAT_MASK | CHEAT_ENGINE | CHEAT_BOMBS)
 
+static void NativeExtras_RaceLogLater(const struct GameTracker *gGT);
+
 int NativeExtras_SkipIntro(void)
 {
 	return g_nativeConfig.skipIntro != 0;
@@ -41,6 +43,8 @@ void NativeExtras_Frame(void)
 		GAME_PROGRESS.unlocks[0] |= UNLOCK_CHARACTERS | GAME_UNLOCK_TRACKS_MASK;
 		UNLOCK_ADV_BIT(GAME_PROGRESS.unlocks, GAME_UNLOCK_BIT_SCRAPBOOK);
 	}
+
+	NativeExtras_RaceLogLater(gGT);
 
 	if (g_nativeConfig.cheats == 0)
 	{
@@ -71,6 +75,48 @@ static const struct
 	{CHEAT_ICY, "icy tracks"},        {CHEAT_TURBOPAD, "super turbo pads"}, {CHEAT_TURBOCOUNT, "turbo counter"},
 	{CHEAT_ONELAP, "one lap"},        {CHEAT_SUPERHARD, "super hard"},    {CHEAT_ADV, "hard adventure"},
 };
+
+static int s_raceLogStage; // 0: no race logged; 1, 2: the race's 5 s and 30 s lines still to come
+
+// Each player kart's cheat state: what the cheats gave it (wumpa, item and count, invisibility, super engine).
+static void NativeExtras_LogPlayers(const struct GameTracker *gGT, const char *when)
+{
+	for (int i = 0; i < gGT->numPlyrCurrGame && i < 4; i++)
+	{
+		const struct Driver *d = gGT->drivers[i];
+		if (d != NULL)
+		{
+			Platform_Log("[CTR Extras]   %s, player %d: wumpa %d, item %d x%d, invisible %d ms, super engine %d ms, lap %d of %d\n", when, i + 1,
+			             (int)d->numWumpas, (int)d->heldItemID, (int)d->numHeldItems, d->invisibleTimer, (int)d->superEngineTimer,
+			             (int)d->lapIndex + 1, (int)gGT->numLaps);
+		}
+	}
+}
+
+// The race log's later lines: the players again 5 s and 30 s into the race, once the cheats had their go.
+static void NativeExtras_RaceLogLater(const struct GameTracker *gGT)
+{
+	if ((s_raceLogStage == 0) || ((gGT->gameMode2 & CHEAT_ALL) == 0))
+	{
+		return;
+	}
+	if ((gGT->gameMode1 & (MAIN_MENU | GAME_CUTSCENE | LOADING)) != 0)
+	{
+		// Left the race (or loading the next): its karts may be gone, so its later lines are dropped.
+		s_raceLogStage = 0;
+		return;
+	}
+	if ((s_raceLogStage == 1) && (gGT->elapsedEventTime >= 5000))
+	{
+		NativeExtras_LogPlayers(gGT, "5 s in");
+		s_raceLogStage = 2;
+	}
+	else if ((s_raceLogStage == 2) && (gGT->elapsedEventTime >= 30000))
+	{
+		NativeExtras_LogPlayers(gGT, "30 s in");
+		s_raceLogStage = 0;
+	}
+}
 
 void NativeExtras_RaceLog(void)
 {
@@ -126,17 +172,10 @@ void NativeExtras_RaceLog(void)
 		mode = "versus";
 	}
 	// The AI's speed rows (BOTS_Adv_AdjustDifficulty): what super hard and hard adventure raise.
-	Platform_Log("[CTR Extras] race (%s, level %d, %d laps): cheats %s; AI speed %d %d %d %d, cup %d %d %d %d\n", mode, (int)gGT->levelID,
+	Platform_Log("[CTR Extras] race (%s, level %d, %d laps as set at the start): cheats %s; AI speed %d %d %d %d, cup %d %d %d %d\n", mode, (int)gGT->levelID,
 	             (int)gGT->numLaps, names, ai[0], ai[1], ai[2], ai[7], cup[0], cup[1], cup[2], cup[7]);
-	for (int i = 0; i < gGT->numPlyrCurrGame && i < 4; i++)
-	{
-		const struct Driver *d = gGT->drivers[i];
-		if (d != NULL)
-		{
-			Platform_Log("[CTR Extras]   player %d: wumpa %d, item %d x%d, invisible %d ms, super engine %d ms\n", i + 1, (int)d->numWumpas,
-			             (int)d->heldItemID, (int)d->numHeldItems, d->invisibleTimer, (int)d->superEngineTimer);
-		}
-	}
+	NativeExtras_LogPlayers(gGT, "start");
+	s_raceLogStage = 1;
 }
 
 // The main menu's rows (game/230/D230.c) with QUIT below them: the game's own pause-menu word, so every language
